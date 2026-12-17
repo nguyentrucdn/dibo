@@ -1,0 +1,59 @@
+import { describe, it, expect } from 'vitest';
+import { loadFixtureMap, FIXTURE_BBOX } from '../fixtures';
+import { parseOverpass } from '../../src/map/parseOverpass';
+
+describe('parseOverpass', () => {
+  const map = loadFixtureMap();
+  const areas = (k: string) => map.areas.filter(a => a.kind === k);
+
+  it('keeps drivable roads, drops footways and ways with missing nodes', () => {
+    expect(map.roads.map(r => r.id).sort()).toEqual(['w100', 'w101', 'w103', 'w105', 'w106']);
+  });
+  it('maps road classes and widths', () => {
+    const byId = Object.fromEntries(map.roads.map(r => [r.id, r]));
+    expect(byId.w100).toMatchObject({ cls: 'major', widthM: 10 });
+    expect(byId.w101).toMatchObject({ cls: 'minor', widthM: 7 });
+    expect(byId.w105).toMatchObject({ cls: 'alley', widthM: 4 });
+  });
+  it('flags roundabouts', () => {
+    expect(map.roads.find(r => r.id === 'w103')!.roundabout).toBe(true);
+    expect(map.roads.find(r => r.id === 'w100')!.roundabout).toBe(false);
+  });
+  it('builds areas incl. a water multipolygon from joined outer ways', () => {
+    expect(areas('building')).toHaveLength(1);
+    expect(areas('park')).toHaveLength(1);
+    const water = areas('water');
+    expect(water).toHaveLength(1);
+    expect(water[0].id).toBe('r300');
+    expect(water[0].ring).toHaveLength(4);
+  });
+  it('keeps named POIs only, with kinds', () => {
+    const kinds = Object.fromEntries(map.pois.map(p => [p.name, p.kind]));
+    expect(kinds).toEqual({ 'Shop A': 'shop', 'Cafe B': 'food', 'Market C': 'market', 'Temple D': 'landmark', 'Bench E': 'other', 'Pagoda G': 'landmark' });
+    expect(map.pois.find(p => p.name === 'Shop A')!.id).toBe('n60');
+  });
+  it('turns named POI-tagged areas into POIs at their centroid', () => {
+    const g = map.pois.find(p => p.name === 'Pagoda G')!;
+    expect(g.id).toBe('w120');
+    const b = map.areas.find(a => a.id === 'w120')!;
+    const cx = b.ring.reduce((s, p) => s + p.x, 0) / b.ring.length;
+    expect(g.pos.x).toBeCloseTo(cx);
+  });
+  it('sets center and bounds from bbox', () => {
+    expect(map.center.lat).toBeCloseTo(21.0305);
+    expect(map.bounds.w).toBeGreaterThan(1100); expect(map.bounds.w).toBeLessThan(1160);
+    expect(map.bounds.h).toBeGreaterThan(1200); expect(map.bounds.h).toBeLessThan(1230);
+  });
+  it('does not throw on garbage input', () => {
+    expect(parseOverpass(null, FIXTURE_BBOX).roads).toEqual([]);
+    expect(parseOverpass({ elements: [{ type: 'way', id: 1 }, 42, { type: 'relation', id: 2, tags: { type: 'multipolygon', natural: 'water' }, members: [{ type: 'way', ref: 777, role: 'outer' }] }] }, FIXTURE_BBOX).areas).toEqual([]);
+  });
+  it('skips multipolygons whose outer ways do not close', () => {
+    const raw = { elements: [
+      { type: 'node', id: 1, lat: 21.03, lon: 105.85 }, { type: 'node', id: 2, lat: 21.031, lon: 105.85 }, { type: 'node', id: 3, lat: 21.031, lon: 105.851 },
+      { type: 'way', id: 10, nodes: [1, 2, 3] },
+      { type: 'relation', id: 20, tags: { type: 'multipolygon', natural: 'water' }, members: [{ type: 'way', ref: 10, role: 'outer' }] },
+    ] };
+    expect(parseOverpass(raw, FIXTURE_BBOX).areas).toEqual([]);
+  });
+});

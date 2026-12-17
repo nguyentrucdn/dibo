@@ -1,0 +1,55 @@
+import Phaser from 'phaser';
+import { STRINGS } from '../strings';
+import type { Fact } from './context';
+
+export type ResultData = { delivered: boolean; stars: number; coins: number; totalCoins: number; explored: number; areaName: string; fact?: Fact };
+const FONT = 'system-ui, -apple-system, sans-serif';
+
+export class ResultScene extends Phaser.Scene {
+  constructor() { super('result'); }
+
+  create(d: ResultData) {
+    const W = this.scale.width, H = this.scale.height;
+    this.add.rectangle(0, 0, W, H, 0x000000, 0.35).setOrigin(0).setDepth(-2);
+    const panelW = Math.min(360, W - 32);
+    const cx = W / 2;
+    let y = Math.max(24, H / 2 - (d.fact ? 220 : 130));
+    const panel = this.add.graphics();
+    const text = (t: string, size: number, color = '#222', bold = true) =>
+      this.add.text(cx, y, t, { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: bold ? 'bold' : 'normal', align: 'center', wordWrap: { width: panelW - 32 } }).setOrigin(0.5, 0);
+
+    const top = y;
+    y += 20; const title = text(d.delivered ? STRINGS.delivered : STRINGS.failed, 28, d.delivered ? '#2e7d32' : '#c62828');
+    y += title.height + 6; const stars = text(STRINGS.stars(d.stars), 34, '#f9a825');
+    y += stars.height + 4; const coins = text(`${STRINGS.coins(d.coins)}  ·  ${STRINGS.totalCoins(d.totalCoins)}`, 16, '#444', false);
+    y += coins.height + 4; const ex = text(STRINGS.explored(d.explored, d.areaName), 14, '#555', false);
+    y += ex.height + 16;
+
+    if (d.fact) {
+      const card = this.add.container(0, 0);
+      const cardTop = y;
+      const head = this.add.text(cx, y + 12, `${STRINGS.readMore} ${d.fact.title}`, { fontFamily: FONT, fontSize: '15px', color: '#5d4037', fontStyle: 'bold', align: 'center', wordWrap: { width: panelW - 56 } }).setOrigin(0.5, 0);
+      const body = this.add.text(cx, head.y + head.height + 6, d.fact.fact, { fontFamily: FONT, fontSize: '13px', color: '#4e342e', align: 'center', wordWrap: { width: panelW - 56 } }).setOrigin(0.5, 0);
+      const h = body.y + body.height + 12 - cardTop;
+      const bg = this.add.graphics().fillStyle(0xfff3e0, 1).fillRoundedRect(cx - panelW / 2 + 12, cardTop, panelW - 24, h, 10);
+      const close = this.add.text(cx + panelW / 2 - 20, cardTop + 6, '✕', { fontFamily: FONT, fontSize: '14px', color: '#8d6e63' }).setOrigin(1, 0).setInteractive({ useHandCursor: true });
+      card.add([bg, head, body, close]);
+      close.on('pointerdown', () => card.setVisible(false));
+      y += h + 14;
+    }
+
+    const btnY = y + 22;
+    const btn = this.add.rectangle(cx, btnY, 180, 46, 0xff7a1a).setStrokeStyle(2, 0x7a3200).setInteractive({ useHandCursor: true });
+    this.add.text(cx, btnY, STRINGS.nextRun, { fontFamily: FONT, fontSize: '18px', color: '#fff', fontStyle: 'bold' }).setOrigin(0.5);
+    y = btnY + 23 + 18;
+    panel.fillStyle(0xffffff, 0.97).fillRoundedRect(cx - panelW / 2, top, panelW, y - top, 16).setDepth(-1);
+
+    const next = () => { this.scene.stop(); this.scene.start('run'); };
+    btn.on('pointerdown', next);
+    this.input.keyboard?.once('keydown-ENTER', next);
+    // Rebuild the layout on rotate/resize (keeps the fact card state simple: it reappears).
+    const relayout = () => this.scene.restart(d);
+    this.scale.once('resize', relayout);
+    this.events.once('shutdown', () => this.scale.off('resize', relayout));
+  }
+}

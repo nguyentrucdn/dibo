@@ -1,0 +1,369 @@
+{
+ "version": 0.6,
+ "elements": [
+  {
+   "type": "node",
+   "id": 70,
+   "lat": 21.0293,
+   "lon": 105.852
+  },
+  {
+   "type": "node",
+   "id": 71,
+   "lat": 21.0293,
+   "lon": 105.854
+  },
+  {
+   "type": "node",
+   "id": 1,
+   "lat": 21.03,
+   "lon": 105.847
+  },
+  {
+   "type": "node",
+   "id": 2,
+   "lat": 21.03,
+   "lon": 105.851
+  },
+  {
+   "type": "node",
+   "id": 3,
+   "lat": 21.03,
+   "lon": 105.855
+  },
+  {
+   "type": "node",
+   "id": 4,
+   "lat": 21.034,
+   "lon": 105.851
+  },
+  {
+   "type": "node",
+   "id": 5,
+   "lat": 21.026,
+   "lon": 105.851
+  },
+  {
+   "type": "node",
+   "id": 6,
+   "lat": 21.031,
+   "lon": 105.849
+  },
+  {
+   "type": "node",
+   "id": 7,
+   "lat": 21.032,
+   "lon": 105.849
+  },
+  {
+   "type": "node",
+   "id": 8,
+   "lat": 21.0345,
+   "lon": 105.8555
+  },
+  {
+   "type": "node",
+   "id": 9,
+   "lat": 21.0335,
+   "lon": 105.8555
+  },
+  {
+   "type": "node",
+   "id": 10,
+   "lat": 21.034,
+   "lon": 105.8562
+  },
+  {
+   "type": "node",
+   "id": 11,
+   "lat": 21.034,
+   "lon": 105.855
+  },
+  {
+   "type": "node",
+   "id": 12,
+   "lat": 21.031,
+   "lon": 105.848
+  },
+  {
+   "type": "node",
+   "id": 13,
+   "lat": 21.031,
+   "lon": 105.8483
+  },
+  {
+   "type": "node",
+   "id": 14,
+   "lat": 21.0313,
+   "lon": 105.8483
+  },
+  {
+   "type": "node",
+   "id": 15,
+   "lat": 21.0313,
+   "lon": 105.848
+  },
+  {
+   "type": "node",
+   "id": 40,
+   "lat": 21.027,
+   "lon": 105.852
+  },
+  {
+   "type": "node",
+   "id": 41,
+   "lat": 21.027,
+   "lon": 105.854
+  },
+  {
+   "type": "node",
+   "id": 42,
+   "lat": 21.029,
+   "lon": 105.854
+  },
+  {
+   "type": "node",
+   "id": 43,
+   "lat": 21.029,
+   "lon": 105.852
+  },
+  {
+   "type": "node",
+   "id": 44,
+   "lat": 21.033,
+   "lon": 105.847
+  },
+  {
+   "type": "node",
+   "id": 45,
+   "lat": 21.033,
+   "lon": 105.848
+  },
+  {
+   "type": "node",
+   "id": 46,
+   "lat": 21.034,
+   "lon": 105.848
+  },
+  {
+   "type": "node",
+   "id": 47,
+   "lat": 21.034,
+   "lon": 105.847
+  },
+  {
+   "type": "node",
+   "id": 60,
+   "lat": 21.0302,
+   "lon": 105.8475,
+   "tags": {
+    "shop": "convenience",
+    "name": "Shop A"
+   }
+  },
+  {
+   "type": "node",
+   "id": 61,
+   "lat": 21.0338,
+   "lon": 105.8545,
+   "tags": {
+    "amenity": "cafe",
+    "name": "Cafe B"
+   }
+  },
+  {
+   "type": "node",
+   "id": 62,
+   "lat": 21.0262,
+   "lon": 105.8508,
+   "tags": {
+    "amenity": "marketplace",
+    "name": "Market C"
+   }
+  },
+  {
+   "type": "node",
+   "id": 63,
+   "lat": 21.0298,
+   "lon": 105.8548,
+   "tags": {
+    "historic": "monument",
+    "name": "Temple D"
+   }
+  },
+  {
+   "type": "node",
+   "id": 64,
+   "lat": 21.0301,
+   "lon": 105.85,
+   "tags": {
+    "shop": "bakery"
+   }
+  },
+  {
+   "type": "node",
+   "id": 65,
+   "lat": 21.0299,
+   "lon": 105.849,
+   "tags": {
+    "amenity": "bench",
+    "name": "Bench E"
+   }
+  },
+  {
+   "type": "way",
+   "id": 100,
+   "nodes": [
+    1,
+    2,
+    3
+   ],
+   "tags": {
+    "highway": "primary",
+    "name": "Main St"
+   }
+  },
+  {
+   "type": "way",
+   "id": 101,
+   "nodes": [
+    4,
+    2,
+    5
+   ],
+   "tags": {
+    "highway": "residential"
+   }
+  },
+  {
+   "type": "way",
+   "id": 102,
+   "nodes": [
+    6,
+    7
+   ],
+   "tags": {
+    "highway": "footway"
+   }
+  },
+  {
+   "type": "way",
+   "id": 103,
+   "nodes": [
+    8,
+    9,
+    10,
+    8
+   ],
+   "tags": {
+    "highway": "tertiary",
+    "junction": "roundabout"
+   }
+  },
+  {
+   "type": "way",
+   "id": 104,
+   "nodes": [
+    4,
+    999
+   ],
+   "tags": {
+    "highway": "residential"
+   }
+  },
+  {
+   "type": "way",
+   "id": 105,
+   "nodes": [
+    3,
+    11
+   ],
+   "tags": {
+    "highway": "service"
+   }
+  },
+  {
+   "type": "way",
+   "id": 120,
+   "nodes": [
+    12,
+    13,
+    14,
+    15,
+    12
+   ],
+   "tags": {
+    "building": "yes",
+    "amenity": "place_of_worship",
+    "name": "Pagoda G"
+   }
+  },
+  {
+   "type": "way",
+   "id": 131,
+   "nodes": [
+    40,
+    41,
+    42
+   ],
+   "tags": {}
+  },
+  {
+   "type": "way",
+   "id": 132,
+   "nodes": [
+    42,
+    43,
+    40
+   ],
+   "tags": {}
+  },
+  {
+   "type": "way",
+   "id": 150,
+   "nodes": [
+    44,
+    45,
+    46,
+    47,
+    44
+   ],
+   "tags": {
+    "leisure": "park",
+    "name": "Park F"
+   }
+  },
+  {
+   "type": "relation",
+   "id": 300,
+   "members": [
+    {
+     "type": "way",
+     "ref": 131,
+     "role": "outer"
+    },
+    {
+     "type": "way",
+     "ref": 132,
+     "role": "outer"
+    }
+   ],
+   "tags": {
+    "type": "multipolygon",
+    "natural": "water"
+   }
+  },
+  {
+   "type": "way",
+   "id": 106,
+   "nodes": [
+    70,
+    71
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "Lake Rd"
+   }
+  }
+ ]
+}

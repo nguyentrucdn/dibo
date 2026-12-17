@@ -1,0 +1,68 @@
+import Phaser from 'phaser';
+import type { RunInput } from '../game/run';
+import { joystickToDrive } from './joystick';
+
+const STICK_R = 60;
+
+/** Keyboard (arrows/WASD + Space) and touch (left-side floating joystick + honk button). */
+export class Controls {
+  private keys: Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd' | 'space', Phaser.Input.Keyboard.Key> | null;
+  private stick: { id: number; base: Phaser.Math.Vector2; cur: Phaser.Math.Vector2 } | null = null;
+  private honkQueued = false;
+  private g: Phaser.GameObjects.Graphics;
+  private honkBtn: Phaser.GameObjects.Arc;
+
+  constructor(scene: Phaser.Scene) {
+    const kb = scene.input.keyboard;
+    this.keys = kb ? kb.addKeys({ up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT', w: 'W', a: 'A', s: 'S', d: 'D', space: 'SPACE' }) as never : null;
+    // Event-based so a tap shorter than one frame still counts.
+    kb?.on('keydown-SPACE', (e: KeyboardEvent) => { if (!e.repeat) this.honkQueued = true; });
+    scene.input.addPointer(2);
+    this.g = scene.add.graphics().setDepth(10);
+    this.honkBtn = scene.add.circle(0, 0, 34, 0xffffff, 0.75).setStrokeStyle(3, 0x333333, 0.6).setDepth(10).setInteractive();
+    this.honkBtn.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => { this.honkQueued = true; e.stopPropagation(); });
+    const label = scene.add.text(0, 0, 'BEEP', { fontFamily: 'system-ui, sans-serif', fontSize: '14px', color: '#333', fontStyle: 'bold' }).setOrigin(0.5).setDepth(11);
+    const place = () => {
+      this.honkBtn.setPosition(scene.scale.width - 60, scene.scale.height - 90); label.setPosition(this.honkBtn.x, this.honkBtn.y);
+      const touch = scene.sys.game.device.input.touch;
+      this.honkBtn.setVisible(touch); label.setVisible(touch);
+    };
+    place();
+    scene.scale.on('resize', place);
+    scene.events.once('shutdown', () => scene.scale.off('resize', place));
+
+    scene.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (this.stick || p.x > scene.scale.width * 0.6) return;
+      this.stick = { id: p.id, base: new Phaser.Math.Vector2(p.x, p.y), cur: new Phaser.Math.Vector2(p.x, p.y) };
+    });
+    scene.input.on('pointermove', (p: Phaser.Input.Pointer) => { if (this.stick?.id === p.id) this.stick.cur.set(p.x, p.y); });
+    const release = (p: Phaser.Input.Pointer) => { if (this.stick?.id === p.id) this.stick = null; };
+    scene.input.on('pointerup', release);
+    scene.input.on('pointerupoutside', release);
+  }
+
+  read(heading: number): RunInput {
+    const k = this.keys;
+    const honk = this.honkQueued;
+    this.honkQueued = false;
+    this.drawStick();
+    if (this.stick) {
+      const v = { x: this.stick.cur.x - this.stick.base.x, y: this.stick.cur.y - this.stick.base.y };
+      return { ...joystickToDrive(v, STICK_R, heading), honk };
+    }
+    if (!k) return { throttle: 0, steer: 0, honk };
+    const on = (...ks: Phaser.Input.Keyboard.Key[]) => (ks.some(x => x.isDown) ? 1 : 0);
+    return { throttle: on(k.up, k.w) - on(k.down, k.s), steer: on(k.right, k.d) - on(k.left, k.a), honk };
+  }
+
+  private drawStick() {
+    this.g.clear();
+    if (!this.stick) return;
+    const { base, cur } = this.stick;
+    const d = Phaser.Math.Clamp(Phaser.Math.Distance.Between(base.x, base.y, cur.x, cur.y), 0, STICK_R);
+    const a = Math.atan2(cur.y - base.y, cur.x - base.x);
+    this.g.fillStyle(0xffffff, 0.25).fillCircle(base.x, base.y, STICK_R);
+    this.g.lineStyle(2, 0x333333, 0.4).strokeCircle(base.x, base.y, STICK_R);
+    this.g.fillStyle(0xffffff, 0.8).fillCircle(base.x + Math.cos(a) * d, base.y + Math.sin(a) * d, 24);
+  }
+}
