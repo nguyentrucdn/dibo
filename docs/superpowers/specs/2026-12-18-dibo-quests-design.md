@@ -1,6 +1,6 @@
 # Dibo — Quests (and the road to multiplayer) — Design
 
-*Date: 2026-12-18 · Status: awaiting owner approval*
+*Date: 2026-12-18 · Status: approved*
 *Builds on: `2026-12-17-dibo-design.md` (milestone 1) and the work shipped since (menu, three cities,
 Anywhere places, follow view, easier driving, longer timers).*
 
