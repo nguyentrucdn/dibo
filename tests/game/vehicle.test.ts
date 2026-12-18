@@ -23,6 +23,15 @@ describe('stepVehicle', () => {
     expect(drive(v0(0, 0), 3).v.speed).toBeGreaterThan(MAX_SPEED * 0.9);
     expect(MAX_SPEED).toBe(14);
   });
+  it('top speed follows the pedal: half throttle settles near half speed', () => {
+    const { v } = drive(v0(0, 0), 6, 0.5);
+    expect(v.speed).toBeGreaterThan(MAX_SPEED * 0.5 - 0.5);
+    expect(v.speed).toBeLessThan(MAX_SPEED * 0.5 + 0.5);
+  });
+  it('easing off the pedal at speed slows you down', () => {
+    const { v } = drive(v0(0, 0, 0, 14), 4, 0.3);
+    expect(v.speed).toBeLessThan(MAX_SPEED * 0.3 + 0.5);
+  });
   it('offroad caps at 40% of max (5.6 m/s)', () => {
     const { v } = drive(v0(0, 100, Math.PI), 3);
     expect(surfaceAt(idx, v.pos)).toBe('offroad');

@@ -31,3 +31,11 @@ export function keysToDrive(k: DirKeys, heading: number): DriveInput {
 export function carKeysToDrive(k: DirKeys): DriveInput {
   return { throttle: (k.up ? 1 : 0) - (k.down ? 1 : 0), steer: (k.right ? 1 : 0) - (k.left ? 1 : 0) };
 }
+
+/** Holding a move key presses the pedal further: a fresh press starts gently, full after PEDAL_FULL_SEC. */
+export const PEDAL_START = 0.3;
+export const PEDAL_FULL_SEC = 2;
+export function pedalStep(level: number, pressed: boolean, dtSec: number): number {
+  if (!pressed) return 0;
+  return Math.min(1, Math.max(level, PEDAL_START) + ((1 - PEDAL_START) / PEDAL_FULL_SEC) * dtSec);
+}

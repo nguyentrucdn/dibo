@@ -11,6 +11,7 @@ const MAX_REVERSE = 4;
 const ACCEL = 8;                    // m/s²
 const BRAKE = 14;
 const DRAG = 1.5;
+const EASE_OFF = 4;                 // m/s² when the pedal is eased back below the current speed
 const OVERSPEED_DECEL = 12;         // pulling down to the surface cap (e.g. entering offroad)
 const TURN_RATE = 2.8;              // rad/s at full steer
 const TURN_FULL_AT = 2;             // m/s: full turn rate from walking pace up
@@ -39,7 +40,16 @@ export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index:
   const cap = MAX_SPEED * mods.speedMul * (surface === 'offroad' ? OFFROAD_MUL : 1);
 
   // Longitudinal
-  if (throttle > 0) speed += (speed < 0 ? BRAKE * mods.grip : ACCEL) * throttle * dt;
+  if (throttle > 0) {
+    // The pedal sets the speed you settle at: part throttle = part speed; easing off slows you gently.
+    const target = cap * throttle;
+    if (speed < 0) speed += BRAKE * mods.grip * throttle * dt;
+    else if (speed < target) speed = Math.min(target, speed + ACCEL * throttle * dt);
+    else if (speed <= cap) speed = Math.max(target, speed - EASE_OFF * dt);
+    // Above the surface cap (e.g. just left the road): keep pushing as before, so OVERSPEED_DECEL below
+    // nets a gentle slowdown instead of a hard stop.
+    else speed += ACCEL * throttle * dt;
+  }
   else if (throttle < 0) speed += (speed > 0 ? BRAKE * mods.grip : ACCEL) * throttle * dt;
   else speed -= Math.sign(speed) * Math.min(Math.abs(speed), DRAG * dt);
   if (speed > cap) speed = Math.max(cap, speed - OVERSPEED_DECEL * dt);

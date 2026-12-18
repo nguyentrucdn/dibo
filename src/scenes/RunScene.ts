@@ -129,7 +129,7 @@ export class RunScene extends Phaser.Scene {
     const cam = this.cameras.main;
     const shooting = s.quest.kind === 'fight';
     this.hud.controls.setActionLabel(shooting ? STRINGS.fire : 'BEEP');
-    this.state = stepRun(s, this.hud.controls.read(s.vehicle.heading, this.view, this.camRot, shooting), deltaMs / 1000, this.env);
+    this.state = stepRun(s, this.hud.controls.read(s.vehicle.heading, this.view, this.camRot, shooting, deltaMs / 1000), deltaMs / 1000, this.env);
     const v = this.state.vehicle;
     this.fogLayer.revealAt(v.pos);
     this.scooter.setPosition(v.pos.x, v.pos.y).setRotation(v.heading + (v.wobbleSec > 0 ? Math.sin(v.wobbleSec * 40) * 0.25 : 0));

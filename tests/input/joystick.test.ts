@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { joystickToDrive, keysToDrive, carKeysToDrive } from '../../src/input/joystick';
+import { joystickToDrive, keysToDrive, carKeysToDrive, pedalStep, PEDAL_START, PEDAL_FULL_SEC } from '../../src/input/joystick';
 
 describe('joystickToDrive', () => {
   it('dead zone gives no input', () => expect(joystickToDrive({ x: 5, y: 0 }, 60, 0)).toEqual({ throttle: 0, steer: 0 }));
@@ -68,5 +68,22 @@ describe('carKeysToDrive (follow view)', () => {
   it('Left/Right steer', () => {
     expect(carKeysToDrive({ ...none, left: true, up: true })).toEqual({ throttle: 1, steer: -1 });
     expect(carKeysToDrive({ ...none, right: true })).toEqual({ throttle: 0, steer: 1 });
+  });
+});
+
+describe('pedalStep (holding the move key presses the pedal further)', () => {
+  const hold = (secs: number) => { let p = 0; for (let t = 0; t < secs; t += 1 / 60) p = pedalStep(p, true, 1 / 60); return p; };
+  it('a fresh press starts gently', () => {
+    expect(pedalStep(0, true, 1 / 60)).toBeCloseTo(PEDAL_START, 1);
+    expect(PEDAL_START).toBe(0.3);
+  });
+  it('keeps rising while held and is full after PEDAL_FULL_SEC', () => {
+    expect(hold(1)).toBeGreaterThan(hold(0.3));
+    expect(hold(PEDAL_FULL_SEC)).toBeCloseTo(1, 2);
+    expect(hold(5)).toBe(1);
+    expect(PEDAL_FULL_SEC).toBe(2);
+  });
+  it('letting go resets it', () => {
+    expect(pedalStep(0.9, false, 1 / 60)).toBe(0);
   });
 });

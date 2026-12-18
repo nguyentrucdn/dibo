@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import type { RunInput } from '../game/run';
-import { carKeysToDrive, joystickToDrive, keysToDrive } from './joystick';
+import { carKeysToDrive, joystickToDrive, keysToDrive, pedalStep } from './joystick';
 import { rotateVec, type ViewMode } from '../render/view';
 
 const STICK_R = 60;
@@ -14,6 +14,7 @@ export class Controls {
   private honkBtn: Phaser.GameObjects.Arc;
   private honkLabel: Phaser.GameObjects.Text;
   private btnHeld = false;
+  private pedal = 0;
 
   constructor(scene: Phaser.Scene) {
     const kb = scene.input.keyboard;
@@ -48,7 +49,7 @@ export class Controls {
 
   /** camRotation turns screen directions back into the world when the follow view rotates the map. */
   /** `autoFire`: holding Space / the button keeps firing (the quest limits the rate). */
-  read(heading: number, view: ViewMode = 'map', camRotation = 0, autoFire = false): RunInput {
+  read(heading: number, view: ViewMode = 'map', camRotation = 0, autoFire = false, dtSec = 1 / 60): RunInput {
     const k = this.keys;
     const honk = this.honkQueued || (autoFire && (this.btnHeld || !!k?.space.isDown));
     this.honkQueued = false;
@@ -60,7 +61,11 @@ export class Controls {
     if (!k) return { throttle: 0, steer: 0, honk };
     const on = (...ks: Phaser.Input.Keyboard.Key[]) => ks.some(x => x.isDown);
     const dir = { up: on(k.up, k.w), down: on(k.down, k.s), left: on(k.left, k.a), right: on(k.right, k.d) };
-    return { ...(view === 'follow' ? carKeysToDrive(dir) : keysToDrive(dir, heading)), honk };
+    // Keys are on/off, so holding them works the pedal: the longer you hold, the faster you go.
+    const going = view === 'follow' ? dir.up && !dir.down : dir.up || dir.down || dir.left || dir.right;
+    this.pedal = pedalStep(this.pedal, going, dtSec);
+    const drive = view === 'follow' ? carKeysToDrive(dir) : keysToDrive(dir, heading);
+    return { ...drive, throttle: drive.throttle > 0 ? drive.throttle * this.pedal : drive.throttle, honk };
   }
 
   /** BEEP normally; FIRE in quests that shoot. */
