@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { QUESTS } from '../../../src/game/quests';
-import { FIGHT_TIME_SEC, HEARTS, FIRE_COOLDOWN_SEC, SPAWN_MIN_M, SPAWN_MAX_M, maxAlive } from '../../../src/game/quests/fight';
+import { FIGHT_TIME_SEC, HEARTS, FIRE_COOLDOWN_SEC, MUZZLE_M, SPAWN_MIN_M, SPAWN_MAX_M, maxAlive } from '../../../src/game/quests/fight';
 import { startRun, stepRun } from '../../../src/game/run';
 import { createFog } from '../../../src/game/fog';
 import { createSpatialIndex, surfaceAt } from '../../../src/map/spatial';
@@ -64,6 +64,14 @@ describe('fight quest (Monster mayhem)', () => {
     tick(q, FIRE_COOLDOWN_SEC, { x: 0, y: 0 });
     F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: true });
     expect(q.fight!.shots).toHaveLength(2);
+  });
+  it('shots leave from the tank barrel, a few metres ahead', () => {
+    const q = quiet();
+    F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: Math.PI / 2, fire: true });
+    const s = q.fight!.shots[0];
+    expect(s.pos.x).toBeCloseTo(0);
+    expect(s.pos.y).toBeGreaterThanOrEqual(MUZZLE_M);       // fired from the barrel tip, then moved this frame
+    expect(MUZZLE_M).toBe(5);
   });
   it('a shot zaps a slime ahead: it goes poof and counts', () => {
     const q = quiet(); mon(q, 'slime', { x: 20, y: 0 });

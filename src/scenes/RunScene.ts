@@ -58,7 +58,19 @@ export class RunScene extends Phaser.Scene {
     body.fillRoundedRect(-2.2, -1.1, 4.4, 2.2, 0.8).strokeRoundedRect(-2.2, -1.1, 4.4, 2.2, 0.8);
     body.fillStyle(0xfff3c4, 1).fillCircle(1.4, 0, 0.6);           // headlight / rider helmet
     body.fillStyle(0x7a3200, 1).fillRect(-2.0, -0.7, 1.2, 1.4);     // delivery box
-    this.scooter = this.add.container(this.state.vehicle.pos.x, this.state.vehicle.pos.y, [body]).setDepth(6).setScale(SCOOTER_SCALE);
+    // Monster mayhem drives a cartoon tank instead; its barrel tip is MUZZLE_M ahead (2.3 × 2.2 ≈ 5 m).
+    const tank = this.add.graphics();
+    tank.fillStyle(0x000000, 0.2).fillEllipse(0.3, 0.5, 5.2, 3.6);
+    tank.fillStyle(0x3b3b3b, 1).fillRoundedRect(-2.2, -1.55, 4.0, 0.75, 0.3).fillRoundedRect(-2.2, 0.8, 4.0, 0.75, 0.3);   // tracks
+    tank.fillStyle(0x6b6b6b, 1);
+    for (let x = -1.9; x < 1.7; x += 0.6) tank.fillRect(x, -1.5, 0.22, 0.65).fillRect(x, 0.85, 0.22, 0.65);              // track links
+    tank.fillStyle(0x5fa04e, 1).lineStyle(0.3, 0x2e5a24, 1).fillRoundedRect(-1.9, -1.0, 3.5, 2.0, 0.4).strokeRoundedRect(-1.9, -1.0, 3.5, 2.0, 0.4);
+    tank.fillStyle(0x4c8a3c, 1).fillRect(0.4, -0.2, 1.9, 0.4).strokeRect(0.4, -0.2, 1.9, 0.4);                          // barrel
+    tank.fillStyle(0x7cc26a, 1).fillCircle(-0.2, 0, 0.85).strokeCircle(-0.2, 0, 0.85);                                  // turret
+    tank.fillStyle(0xfff3c4, 1).fillCircle(-0.2, 0, 0.3);                                                               // hatch
+    const isTank = this.state.quest.kind === 'fight';
+    body.setVisible(!isTank); tank.setVisible(isTank);
+    this.scooter = this.add.container(this.state.vehicle.pos.x, this.state.vehicle.pos.y, [body, tank]).setDepth(6).setScale(SCOOTER_SCALE);
 
     const cam = this.cameras.main;
     this.look = { x: 0, y: 0 };

@@ -8,6 +8,8 @@ import type { Monster, QuestDef, QuestEnv, QuestState } from './types';
 export const FIGHT_TIME_SEC = 120;
 export const HEARTS = 3;
 export const FIRE_COOLDOWN_SEC = 0.25;
+/** The tank's barrel tip, ahead of its centre: shots start there. */
+export const MUZZLE_M = 5;
 export const SPAWN_MIN_M = 60, SPAWN_MAX_M = 150;
 /** Hit/touch radii match the drawn size (monsters are drawn ~1.7× life size so they read on a phone). */
 const SHOT_SPEED = 40, SHOT_RANGE_M = 60, HIT_R = 3.2, TOUCH_R = 3, INVULN_SEC = 1, POOF_SEC = 0.5;
@@ -77,7 +79,8 @@ export const fight: QuestDef = {
     f.poofs = f.poofs.map(p => ({ ...p, ttl: p.ttl - dt })).filter(p => p.ttl > 0);
 
     if (fire && f.cooldownSec === 0) {
-      f.shots.push({ pos: { ...pos }, dir: { x: Math.cos(heading), y: Math.sin(heading) }, leftM: SHOT_RANGE_M });
+      const dir = { x: Math.cos(heading), y: Math.sin(heading) };
+      f.shots.push({ pos: { x: pos.x + dir.x * MUZZLE_M, y: pos.y + dir.y * MUZZLE_M }, dir, leftM: SHOT_RANGE_M });
       f.cooldownSec = FIRE_COOLDOWN_SEC;
     }
 
