@@ -83,14 +83,14 @@ describe('menu helpers', () => {
 
 import { loadSettings, writeSettings, SETTINGS_KEY } from '../../src/game/save';
 describe('settings', () => {
-  it('defaults to the north-up map view', () => expect(loadSettings(new MemStorage())).toEqual({ view: 'map' }));
+  it('defaults to the north-up map view', () => expect(loadSettings(new MemStorage())).toEqual({ view: 'map', quest: 'classic' }));
   it('remembers the follow view', () => {
-    const st = new MemStorage(); writeSettings(st, { view: 'follow' });
-    expect(loadSettings(st)).toEqual({ view: 'follow' });
+    const st = new MemStorage(); writeSettings(st, { view: 'follow', quest: 'classic' });
+    expect(loadSettings(st)).toEqual({ view: 'follow', quest: 'classic' });
   });
   it('junk falls back to the default', () => {
     const st = new MemStorage(); st.setItem(SETTINGS_KEY, '{"view":"sideways"}');
-    expect(loadSettings(st)).toEqual({ view: 'map' });
+    expect(loadSettings(st)).toEqual({ view: 'map', quest: 'classic' });
   });
   it('is separate from progress: New game keeps it', () => expect(SETTINGS_KEY).not.toBe(SAVE_KEY));
 });
@@ -114,5 +114,51 @@ describe('recent places', () => {
     writeSave(st, s); expect(loadSave(st)).toEqual(s);
     st.setItem(SAVE_KEY, JSON.stringify({ ...defaultSave(), places: [{ id: 1 }] }));
     expect(loadSave(st)).toEqual(defaultSave());
+  });
+});
+
+import { resolveQuest, recordChain } from '../../src/game/save';
+import { createRng } from '../../src/game/rng';
+describe('quest settings and best chain', () => {
+  it('settings without quest load with quest classic and keep the view', () => {
+    const st = new MemStorage(); st.setItem(SETTINGS_KEY, '{"view":"follow"}');
+    expect(loadSettings(st)).toEqual({ view: 'follow', quest: 'classic' });
+  });
+  it('the fight quest choice is remembered', () => {
+    const st = new MemStorage(); writeSettings(st, { view: 'map', quest: 'fight' });
+    expect(loadSettings(st).quest).toBe('fight');
+  });
+  it('an unknown quest value falls back to classic but keeps the view', () => {
+    const st = new MemStorage(); st.setItem(SETTINGS_KEY, '{"view":"follow","quest":"jetpack"}');
+    expect(loadSettings(st)).toEqual({ view: 'follow', quest: 'classic' });
+  });
+  it('writing the quest choice keeps the view (and vice versa)', () => {
+    const st = new MemStorage();
+    writeSettings(st, { ...loadSettings(st), view: 'follow' });
+    writeSettings(st, { ...loadSettings(st), quest: 'combo' });
+    expect(loadSettings(st)).toEqual({ view: 'follow', quest: 'combo' });
+    writeSettings(st, { ...loadSettings(st), view: 'map' });
+    expect(loadSettings(st)).toEqual({ view: 'map', quest: 'combo' });
+  });
+  it('resolveQuest: surprise picks each of classic/batch/combo/fight across seeds; others pass through', () => {
+    const seen = new Set(Array.from({ length: 80 }, (_, i) => resolveQuest('surprise', createRng(i))));
+    expect([...seen].sort()).toEqual(['batch', 'classic', 'combo', 'fight']);
+    expect(resolveQuest('batch', createRng(1))).toBe('batch');
+  });
+  it('recordChain: first chain is a new best; lower is not; per city', () => {
+    let r = recordChain(defaultSave(), 'hanoi', 5);
+    expect(r).toMatchObject({ best: 5, isNewBest: true });
+    r = recordChain(r.save, 'hanoi', 3);
+    expect(r).toMatchObject({ best: 5, isNewBest: false });
+    r = recordChain(r.save, 'lisbon', 2);
+    expect(r.save.bestChain).toEqual({ hanoi: 5, lisbon: 2 });
+    expect(recordChain(r.save, 'hanoi', 0).isNewBest).toBe(false);
+  });
+  it('a save with bad bestChain values falls back to default; older saves without it load', () => {
+    const st = new MemStorage();
+    st.setItem(SAVE_KEY, JSON.stringify({ ...defaultSave(), bestChain: { hanoi: 'lots' } }));
+    expect(loadSave(st)).toEqual(defaultSave());
+    const ok = recordChain(defaultSave(), 'hanoi', 4).save;
+    writeSave(st, ok); expect(loadSave(st)).toEqual(ok);
   });
 });

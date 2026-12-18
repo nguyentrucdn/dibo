@@ -1,8 +1,10 @@
 import Phaser from 'phaser';
 import { revealedKeys, percentRevealed } from '../game/fog';
-import { finishRun, goalArrow, startRun, stepRun, type RunState } from '../game/run';
-import { applyRun, loadSettings, writeSave, writeSettings } from '../game/save';
-import { scoreRun } from '../game/score';
+import { goalArrows, isOver, startRun, stepRun, type RunState } from '../game/run';
+import { QUESTS, type QuestEnv } from '../game/quests';
+import { applyRun, loadSettings, recordChain, resolveQuest, writeSave, writeSettings } from '../game/save';
+import { createRng } from '../game/rng';
+import { STRINGS } from '../strings';
 import { buildMapTiles, worldBounds } from '../render/drawMap';
 import { addStreetLabels, type StreetLabel } from '../render/streetLabels';
 import { followRotation, smoothAngle, uprightAngle, worldToScreen, type ViewMode } from '../render/view';
@@ -29,6 +31,8 @@ export class RunScene extends Phaser.Scene {
   private labels: StreetLabel[] = [];
   private labelRot = 0;
   private camRot = 0;
+  private env!: QuestEnv;
+  private markerNums: Phaser.GameObjects.Text[] = [];
 
   constructor() { super('run'); }
 
@@ -41,7 +45,12 @@ export class RunScene extends Phaser.Scene {
     this.dyn = this.add.graphics().setDepth(4);
     this.fogLayer = new FogLayer(this, ctx.map, ctx.fog);
 
-    this.state = startRun(ctx.map, ctx.index, ctx.fog, (Date.now() ^ (Math.random() * 1e9)) >>> 0, ctx.save.level, new Set(Object.keys(ctx.facts)));
+    this.env = { map: ctx.map, index: ctx.index, featured: new Set(Object.keys(ctx.facts)), level: ctx.save.level };
+    const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
+    // Surprise me is resolved per run, so Next run can bring a different quest.
+    this.state = startRun(this.env, ctx.fog, seed, resolveQuest(loadSettings(ctx.storage).quest, createRng(seed ^ 0x9e3779b9)));
+    this.markerNums = Array.from({ length: 4 }, () => this.add.text(0, 0, '', { fontFamily: 'system-ui, sans-serif', fontSize: '40px', color: '#fff', fontStyle: 'bold' })
+      .setStroke('#000', 6).setOrigin(0.5).setScale(0.12).setDepth(4.5).setVisible(false));
 
     const body = this.add.graphics();
     body.fillStyle(0x000000, 0.2).fillEllipse(0.4, 0.5, 5, 2.6);
@@ -74,7 +83,7 @@ export class RunScene extends Phaser.Scene {
     };
     const toggleView = () => {
       this.applyView(this.view === 'map' ? 'follow' : 'map');
-      writeSettings(getCtx().storage, { view: this.view });
+      writeSettings(getCtx().storage, { ...loadSettings(getCtx().storage), view: this.view });
     };
     this.hud.events.on('menu', toMenu);
     this.hud.events.on('view', toggleView);
@@ -106,7 +115,9 @@ export class RunScene extends Phaser.Scene {
     const s = this.state;
     const ctx = getCtx();
     const cam = this.cameras.main;
-    this.state = stepRun(s, this.hud.controls.read(s.vehicle.heading, this.view, this.camRot), deltaMs / 1000, ctx.index);
+    const shooting = s.quest.kind === 'fight';
+    this.hud.controls.setActionLabel(shooting ? STRINGS.fire : 'BEEP');
+    this.state = stepRun(s, this.hud.controls.read(s.vehicle.heading, this.view, this.camRot, shooting), deltaMs / 1000, this.env);
     const v = this.state.vehicle;
     this.fogLayer.revealAt(v.pos);
     this.scooter.setPosition(v.pos.x, v.pos.y).setRotation(v.heading + (v.wobbleSec > 0 ? Math.sin(v.wobbleSec * 40) * 0.25 : 0));
@@ -124,12 +135,11 @@ export class RunScene extends Phaser.Scene {
       cam.setFollowOffset(-this.look.x, -this.look.y);
     }
     this.keepLabelsUpright(this.camRot);
-    const target = this.state.phase === 'toPickup' ? this.state.targets.pickup : this.state.targets.dropoff;
     const screen = worldToScreen(v.pos, cam.midPoint, this.camRot, cam.zoom, this.scale.width, this.scale.height);
-    this.hud.render(this.state, screen, goalArrow(this.state) + this.camRot,
-      Math.hypot(target.x - v.pos.x, target.y - v.pos.y), streetNameAt(ctx.index, v.pos));
+    const arrows = goalArrows(this.state).map(a => ({ ...a, angle: a.angle + this.camRot }));
+    this.hud.render(this.state, screen, arrows, streetNameAt(ctx.index, v.pos));
 
-    if (this.state.phase === 'delivered' || this.state.phase === 'failed') this.finish();
+    if (isOver(this.state)) this.finish();
   }
 
   private keepLabelsUpright(rot: number) {
@@ -147,9 +157,16 @@ export class RunScene extends Phaser.Scene {
       g.lineStyle(0.8, color, active ? 1 : 0.4).strokeCircle(p.x, p.y, 15 * (active ? pulse : 1));
       g.fillStyle(color, 1).fillCircle(p.x, p.y, 2.5);
     };
-    if (s.phase === 'toPickup') marker(s.targets.pickup, 0x2e7d32, true);
-    marker(s.targets.dropoff, 0xd81b60, s.phase === 'toDropoff');
+    let li = 0;
+    for (const st of s.quest.stops) {
+      if (st.status === 'done') continue;
+      marker(st.target, st.role === 'pickup' ? 0x2e7d32 : 0xd81b60, st.status === 'active');
+      // Numbered drops (batch): label stays upright in the follow view.
+      if (st.num && li < this.markerNums.length) this.markerNums[li++].setVisible(true).setText(String(st.num)).setPosition(st.target.x, st.target.y).setRotation(-this.camRot);
+    }
+    for (; li < this.markerNums.length; li++) this.markerNums[li].setVisible(false);
 
+    this.drawFight(g, t);
     for (const ev of s.chaos) {
       if (!ev.active) continue;
       for (const o of ev.obstacles) {
@@ -177,15 +194,64 @@ export class RunScene extends Phaser.Scene {
     }
   }
 
+  /** Cartoon monsters (no gore): slimes, zombies, ghosts; goo shots; sparkly poofs. */
+  private drawFight(g: Phaser.GameObjects.Graphics, t: number) {
+    const f = this.state.quest.fight;
+    if (!f) return;
+    const eyes = (x: number, y: number, r: number) => {
+      g.fillStyle(0xffffff, 1).fillCircle(x - r * 0.35, y - r * 0.2, r * 0.28).fillCircle(x + r * 0.35, y - r * 0.2, r * 0.28);
+      g.fillStyle(0x111111, 1).fillCircle(x - r * 0.3, y - r * 0.15, r * 0.13).fillCircle(x + r * 0.4, y - r * 0.15, r * 0.13);
+    };
+    for (const m of f.monsters) {
+      // Drawn in a local 1.7× space around the monster so it reads on a phone.
+      const S = 1.7, cx0 = m.pos.x, cy0 = m.pos.y;
+      const x = 0, y = 0, wob = Math.sin(t * 6 + m.id) * 0.15;
+      g.save(); g.translateCanvas(cx0, cy0); g.scaleCanvas(S, S);
+      if (m.kind === 'slime') {
+        const r = 2.4 * (1 + wob * 0.5);
+        g.fillStyle(0x7cd957, 1).lineStyle(0.4, 0x2f7a1c, 1).fillEllipse(x, y, r * 2.2, r * 1.7).strokeEllipse(x, y, r * 2.2, r * 1.7);
+        eyes(x, y, r);
+      } else if (m.kind === 'zombie') {
+        g.fillStyle(0x8fbf8f, 1).lineStyle(0.4, 0x3d5c3d, 1);
+        g.fillRect(x - 3.2, y - 0.5 + wob, 1.6, 0.8).fillRect(x + 1.6, y - 0.5 - wob, 1.6, 0.8);   // reaching arms
+        g.fillCircle(x, y, 2.2).strokeCircle(x, y, 2.2);
+        g.fillStyle(0x6a4c93, 1).fillRect(x - 1.6, y + 1.2, 3.2, 1.2);                               // purple shirt
+        eyes(x, y - 0.3, 2.2);
+        if (m.hp > 1) g.fillStyle(0xffd54f, 1).fillCircle(x, y - 3, 0.5);                            // 2 hits left
+      } else {
+        g.fillStyle(0xffffff, 0.8).lineStyle(0.3, 0x9aa7c7, 1).fillCircle(x, y - 0.5, 2.2).fillRect(x - 2.2, y - 0.5, 4.4, 2.4);
+        g.strokeCircle(x, y - 0.5, 2.2);
+        eyes(x, y - 0.6, 2.2);
+      }
+      g.restore();
+    }
+    for (const s of f.shots) g.fillStyle(0xb6ff3b, 1).lineStyle(0.3, 0x4c7a00, 1).fillCircle(s.pos.x, s.pos.y, 1.3).strokeCircle(s.pos.x, s.pos.y, 1.3);
+    for (const p of f.poofs) {
+      const k = 1 - p.ttl / 0.5;
+      g.lineStyle(0.5, 0xfff176, 1 - k);
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2, r = 2 + k * 6;
+        g.lineBetween(p.pos.x + Math.cos(a) * r * 0.5, p.pos.y + Math.sin(a) * r * 0.5, p.pos.x + Math.cos(a) * r, p.pos.y + Math.sin(a) * r);
+      }
+    }
+  }
+
   private finish() {
     this.done = true;
     const ctx = getCtx();
-    const score = scoreRun(finishRun(this.state));
-    ctx.save = applyRun(ctx.save, ctx.city.id, score.coins, revealedKeys(ctx.fog), percentRevealed(ctx.fog));
+    const q = this.state.quest;
+    const res = QUESTS[q.kind].result(q, this.state.packageMood);
+    let lines = res.lines;
+    if (q.kind === 'combo') {
+      const rec = recordChain(ctx.save, ctx.city.id, res.chain ?? 0);
+      ctx.save = rec.save;
+      lines = [STRINGS.comboLine(res.chain ?? 0, rec.best), ...(rec.isNewBest ? [STRINGS.newBest] : []), ...res.lines.slice(1)];
+    }
+    ctx.save = applyRun(ctx.save, ctx.city.id, res.coins, revealedKeys(ctx.fog), percentRevealed(ctx.fog));
     writeSave(ctx.storage, ctx.save);
-    const fact = this.state.phase === 'delivered' ? ctx.facts[this.state.order.dropoff.id] : undefined;
+    const fact = res.factPoiId ? ctx.facts[res.factPoiId] : undefined;
     const data: ResultData = {
-      delivered: this.state.phase === 'delivered', stars: score.stars, coins: score.coins, totalCoins: ctx.save.coins,
+      delivered: res.success, title: q.kind === 'combo' ? STRINGS.chainOver : q.kind === 'fight' ? STRINGS.questFight : res.success ? STRINGS.delivered : STRINGS.failed, lines, stars: res.stars, coins: res.coins, totalCoins: ctx.save.coins,
       explored: percentRevealed(ctx.fog), areaName: ctx.city.areaName, fact,
     };
     this.scene.stop('hud');

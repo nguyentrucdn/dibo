@@ -12,6 +12,8 @@ export class Controls {
   private honkQueued = false;
   private g: Phaser.GameObjects.Graphics;
   private honkBtn: Phaser.GameObjects.Arc;
+  private honkLabel: Phaser.GameObjects.Text;
+  private btnHeld = false;
 
   constructor(scene: Phaser.Scene) {
     const kb = scene.input.keyboard;
@@ -21,8 +23,10 @@ export class Controls {
     scene.input.addPointer(2);
     this.g = scene.add.graphics().setDepth(10);
     this.honkBtn = scene.add.circle(0, 0, 34, 0xffffff, 0.75).setStrokeStyle(3, 0x333333, 0.6).setDepth(10).setInteractive();
-    this.honkBtn.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => { this.honkQueued = true; e.stopPropagation(); });
-    const label = scene.add.text(0, 0, 'BEEP', { fontFamily: 'system-ui, sans-serif', fontSize: '14px', color: '#333', fontStyle: 'bold' }).setOrigin(0.5).setDepth(11);
+    this.honkBtn.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => { this.honkQueued = true; this.btnHeld = true; e.stopPropagation(); });
+    this.honkBtn.on('pointerup', () => { this.btnHeld = false; });
+    this.honkBtn.on('pointerout', () => { this.btnHeld = false; });
+    const label = this.honkLabel = scene.add.text(0, 0, 'BEEP', { fontFamily: 'system-ui, sans-serif', fontSize: '14px', color: '#333', fontStyle: 'bold' }).setOrigin(0.5).setDepth(11);
     const place = () => {
       this.honkBtn.setPosition(scene.scale.width - 60, scene.scale.height - 90); label.setPosition(this.honkBtn.x, this.honkBtn.y);
       const touch = scene.sys.game.device.input.touch;
@@ -43,9 +47,10 @@ export class Controls {
   }
 
   /** camRotation turns screen directions back into the world when the follow view rotates the map. */
-  read(heading: number, view: ViewMode = 'map', camRotation = 0): RunInput {
+  /** `autoFire`: holding Space / the button keeps firing (the quest limits the rate). */
+  read(heading: number, view: ViewMode = 'map', camRotation = 0, autoFire = false): RunInput {
     const k = this.keys;
-    const honk = this.honkQueued;
+    const honk = this.honkQueued || (autoFire && (this.btnHeld || !!k?.space.isDown));
     this.honkQueued = false;
     this.drawStick();
     if (this.stick) {
@@ -57,6 +62,9 @@ export class Controls {
     const dir = { up: on(k.up, k.w), down: on(k.down, k.s), left: on(k.left, k.a), right: on(k.right, k.d) };
     return { ...(view === 'follow' ? carKeysToDrive(dir) : keysToDrive(dir, heading)), honk };
   }
+
+  /** BEEP normally; FIRE in quests that shoot. */
+  setActionLabel(text: string) { if (this.honkLabel.text !== text) this.honkLabel.setText(text); }
 
   private drawStick() {
     this.g.clear();

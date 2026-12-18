@@ -1,3 +1,5 @@
+import type { QuestKind } from './quests/types';
+import type { Rng } from './rng';
 export type SaveData = {
   version: 1; coins: number; level: number; runs: number; fog: Record<string, string[]>;
   /** Explored % per city, for the menu (added after milestone 1, so optional). */
@@ -5,6 +7,8 @@ export type SaveData = {
   lastCity?: string;
   /** Places picked with "Anywhere", newest first (max 5). */
   places?: SavedPlace[];
+  /** Longest combo chain per city/place. */
+  bestChain?: Record<string, number>;
 };
 export type SavedPlace = { id: string; name: string; lat: number; lon: number };
 
@@ -21,6 +25,7 @@ function isSave(v: unknown): v is SaveData {
     Object.values(s.fog).every(a => Array.isArray(a) && a.every(k => typeof k === 'string')) &&
     (s.explored === undefined || (typeof s.explored === 'object' && s.explored !== null && Object.values(s.explored).every(num))) &&
     (s.lastCity === undefined || typeof s.lastCity === 'string') &&
+    (s.bestChain === undefined || (typeof s.bestChain === 'object' && s.bestChain !== null && Object.values(s.bestChain).every(num))) &&
     (s.places === undefined || (Array.isArray(s.places) && s.places.every(p =>
       typeof p === 'object' && p !== null && typeof p.id === 'string' && typeof p.name === 'string' && num(p.lat) && num(p.lon))));
 }
@@ -63,19 +68,35 @@ export function addRecentPlace(s: SaveData, place: SavedPlace): SaveData {
 }
 
 /** Preferences live apart from progress, so New game doesn't reset them. */
-export type Settings = { view: 'map' | 'follow' };
+export type QuestChoice = QuestKind | 'surprise';
+export type Settings = { view: 'map' | 'follow'; quest: QuestChoice };
 export const SETTINGS_KEY = 'dibo.settings';
-const defaultSettings = (): Settings => ({ view: 'map' });
+const QUEST_KINDS: QuestKind[] = ['classic', 'batch', 'combo', 'fight'];
+const QUEST_CHOICES: readonly string[] = [...QUEST_KINDS, 'surprise'];
 
+/** Each field falls back on its own, so an unknown quest never costs you your view choice. */
 export function loadSettings(storage: Storage): Settings {
+  let v: Record<string, unknown> = {};
   try {
-    const v = JSON.parse(storage.getItem(SETTINGS_KEY) ?? 'null') as Partial<Settings> | null;
-    return v && (v.view === 'map' || v.view === 'follow') ? { view: v.view } : defaultSettings();
-  } catch {
-    return defaultSettings();
-  }
+    const raw: unknown = JSON.parse(storage.getItem(SETTINGS_KEY) ?? 'null');
+    if (raw && typeof raw === 'object') v = raw as Record<string, unknown>;
+  } catch { /* defaults */ }
+  return {
+    view: v.view === 'follow' ? 'follow' : 'map',
+    quest: typeof v.quest === 'string' && QUEST_CHOICES.includes(v.quest) ? (v.quest as QuestChoice) : 'classic',
+  };
 }
 
 export function writeSettings(storage: Storage, s: Settings): void {
   try { storage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch { /* not kept */ }
+}
+
+/** Surprise me = a different quest each run. */
+export const resolveQuest = (choice: QuestChoice, rng: Rng): QuestKind =>
+  choice === 'surprise' ? QUEST_KINDS[Math.floor(rng() * QUEST_KINDS.length)] : choice;
+
+export function recordChain(s: SaveData, cityId: string, chain: number): { save: SaveData; best: number; isNewBest: boolean } {
+  const prev = s.bestChain?.[cityId] ?? 0;
+  if (chain <= prev) return { save: s, best: prev, isNewBest: false };
+  return { save: { ...s, bestChain: { ...s.bestChain, [cityId]: chain } }, best: chain, isNewBest: true };
 }

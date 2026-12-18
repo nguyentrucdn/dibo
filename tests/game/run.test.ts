@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { startRun, stepRun, finishRun, goalArrow } from '../../src/game/run';
-import { pickupTimeFor } from '../../src/game/orders';
-import { scoreRun } from '../../src/game/score';
+import { startRun, stepRun, isOver, goalArrows, type RunState } from '../../src/game/run';
+import { pickupTimeFor, timeLimitFor } from '../../src/game/orders';
+import { QUESTS } from '../../src/game/quests';
 import { createFog, percentRevealed } from '../../src/game/fog';
 import { createSpatialIndex, surfaceAt, roadAt } from '../../src/map/spatial';
 import { loadFixtureMap } from '../fixtures';
@@ -9,7 +9,10 @@ import { loadFixtureMap } from '../fixtures';
 const map = loadFixtureMap();
 const index = createSpatialIndex(map);
 const idle = { throttle: 0, steer: 0, honk: false };
-const newRun = (seed = 1, level = 1) => startRun(map, index, createFog(map), seed, level);
+const env = { map, index, featured: new Set<string>(), level: 1 };
+const newRun = (seed = 1, level = 1) => startRun({ ...env, level }, createFog(map), seed, 'classic');
+const stop = (r: RunState, id: string) => r.quest.stops.find(s => s.id === id)!;
+const step = (r: RunState, dt = 1 / 60, input = idle) => stepRun(r, input, dt, env);
 
 describe('run', () => {
   it('starts pointing along the street, toward the pickup side', () => {
@@ -18,7 +21,7 @@ describe('run', () => {
       const road = roadAt(index, r.vehicle.pos)!;
       const h = { x: Math.cos(r.vehicle.heading), y: Math.sin(r.vehicle.heading) };
       expect(Math.abs(h.x * road.dir.x + h.y * road.dir.y)).toBeCloseTo(1, 5);
-      const toPickup = { x: r.targets.pickup.x - r.vehicle.pos.x, y: r.targets.pickup.y - r.vehicle.pos.y };
+      const toPickup = { x: stop(r, 'pickup').target.x - r.vehicle.pos.x, y: stop(r, 'pickup').target.y - r.vehicle.pos.y };
       expect(h.x * toPickup.x + h.y * toPickup.y).toBeGreaterThanOrEqual(0);
     }
   });
@@ -27,9 +30,12 @@ describe('run', () => {
     for (let s = 0; s < 20; s++) {
       const r = newRun(s);
       expect(surfaceAt(index, r.vehicle.pos)).toBe('road');
-      expect(r.phase).toBe('toPickup');
-      const toPickup = Math.hypot(r.targets.pickup.x - r.vehicle.pos.x, r.targets.pickup.y - r.vehicle.pos.y);
-      expect(r.timeLeftSec).toBe(r.order.timeLimitSec + pickupTimeFor(toPickup));
+      expect(stop(r, 'pickup').status).toBe('active');
+      const p = stop(r, 'pickup'), d = stop(r, 'dropoff');
+      const toPickup = Math.hypot(p.target.x - r.vehicle.pos.x, p.target.y - r.vehicle.pos.y);
+      const order = Math.hypot(p.poi.pos.x - d.poi.pos.x, p.poi.pos.y - d.poi.pos.y);
+      expect(r.quest.timeLeftSec).toBe(timeLimitFor(order) + pickupTimeFor(toPickup));
+      expect(r.quest.totalTimeSec).toBe(r.quest.timeLeftSec);
     }
   });
   it('a far pickup gets time to reach it (about 4 m/s in a straight line)', () => {
@@ -39,45 +45,50 @@ describe('run', () => {
   });
   it('reaching pickup then dropoff delivers', () => {
     let r = newRun();
-    r.vehicle.pos = { ...r.targets.pickup };
-    r = stepRun(r, idle, 1 / 60, index);
-    expect(r.phase).toBe('toDropoff');
-    r.vehicle.pos = { ...r.targets.dropoff };
-    r = stepRun(r, idle, 1 / 60, index);
-    expect(r.phase).toBe('delivered');
-    expect(scoreRun(finishRun(r)).stars).toBeGreaterThanOrEqual(1);
+    r.vehicle.pos = { ...stop(r, 'pickup').target };
+    r = step(r);
+    expect(stop(r, 'pickup').status).toBe('done');
+    expect(stop(r, 'dropoff').status).toBe('active');
+    r.vehicle.pos = { ...stop(r, 'dropoff').target };
+    r = step(r);
+    expect(r.quest.over).toBe('complete');
+    expect(QUESTS.classic.result(r.quest, r.packageMood).stars).toBeGreaterThanOrEqual(1);
   });
   it('dropoff does not count before pickup', () => {
     let r = newRun();
-    r.vehicle.pos = { ...r.targets.dropoff };
-    r = stepRun(r, idle, 1 / 60, index);
-    expect(r.phase).toBe('toPickup');
+    r.vehicle.pos = { ...stop(r, 'dropoff').target };
+    r = step(r);
+    expect(stop(r, 'dropoff').status).toBe('waiting');
+    expect(isOver(r)).toBe(false);
   });
   it('fails when the timer runs out', () => {
     let r = newRun();
-    r.timeLeftSec = 0.01;
-    r = stepRun(r, idle, 0.05, index);
-    expect(r.phase).toBe('failed');
-    expect(scoreRun(finishRun(r)).stars).toBe(0);
+    r.quest.timeLeftSec = 0.01;
+    r = step(r, 0.05);
+    expect(r.quest.over).toBe('timeout');
+    expect(QUESTS.classic.result(r.quest, r.packageMood).stars).toBe(0);
   });
   it('chaos events activate only after their start time', () => {
     let r = newRun(3, 5);
     const first = Math.min(...r.chaos.map(c => c.startAtSec));
     r.vehicle.pos = { x: 99999, y: 99999 }; // keep away from obstacles
     expect(r.chaos.every(c => !c.active)).toBe(true);
-    while (r.elapsedSec + 0.05 < first) r = stepRun(r, idle, 0.05, index);
+    while (r.elapsedSec + 0.05 < first) r = step(r, 0.05);
     expect(r.chaos.every(c => !c.active)).toBe(true);
-    r = stepRun(r, idle, 0.05, index); r = stepRun(r, idle, 0.05, index);
+    r = step(r, 0.05); r = step(r, 0.05);
     expect(r.chaos.some(c => c.active)).toBe(true);
   });
   it('reveals fog as it drives', () => {
-    const r = stepRun(newRun(), idle, 1 / 60, index);
+    const r = step(newRun());
     expect(percentRevealed(r.fog)).toBeGreaterThan(0);
   });
-  it('goal arrow points at the current target', () => {
-    const r = newRun();
-    r.vehicle.pos = { x: r.targets.pickup.x - 100, y: r.targets.pickup.y };
-    expect(goalArrow(r)).toBeCloseTo(0);
+  it('goalArrows: one per active stop, angle and distance from the scooter', () => {
+    const r = newRun(3); const p = stop(r, 'pickup').target;
+    r.vehicle.pos = { x: p.x - 100, y: p.y };
+    expect(goalArrows(r)).toEqual([{ angle: 0, distM: 100, role: 'pickup', num: 0 }]);
+  });
+  it('same seed, same run (quest logic is deterministic)', () => {
+    expect(JSON.stringify(newRun(9).quest)).toBe(JSON.stringify(newRun(9).quest));
   });
   it('pressing into a wall costs at most one bump per second', () => {
     let r = newRun();
@@ -86,9 +97,9 @@ describe('run', () => {
     const cy = b.ring.reduce((s, p) => s + p.y, 0) / b.ring.length;
     r.vehicle = { pos: { x: minX - 2, y: cy }, heading: 0, speed: 5, wobbleSec: 0 };
     r.chaos = []; r.chaosStarted = [];
-    const before = r.timeLeftSec;
-    for (let i = 0; i < 120; i++) r = stepRun(r, { throttle: 1, steer: 0, honk: false }, 1 / 60, index);
-    expect(before - r.timeLeftSec).toBeLessThanOrEqual(2 + 3 * 2 + 0.01);
+    const before = r.quest.timeLeftSec;
+    for (let i = 0; i < 120; i++) r = step(r, 1 / 60, { throttle: 1, steer: 0, honk: false });
+    expect(before - r.quest.timeLeftSec).toBeLessThanOrEqual(2 + 3 * 2 + 0.01);
     expect(r.packageMood).toBeGreaterThanOrEqual(100 - 3 * 5);
   });
   const atWall = (speed: number) => {
@@ -102,16 +113,16 @@ describe('run', () => {
   };
   it('nudging a wall at walking pace is free', () => {
     let r = atWall(0);
-    const before = r.timeLeftSec;
-    for (let i = 0; i < 120; i++) r = stepRun(r, { throttle: 1, steer: 0, honk: false }, 1 / 60, index);
-    expect(before - r.timeLeftSec).toBeCloseTo(2, 1);
+    const before = r.quest.timeLeftSec;
+    for (let i = 0; i < 120; i++) r = step(r, 1 / 60, { throttle: 1, steer: 0, honk: false });
+    expect(before - r.quest.timeLeftSec).toBeCloseTo(2, 1);
     expect(r.packageMood).toBe(100);
   });
   it('a real crash still costs time and mood', () => {
     let r = atWall(10);
-    const before = r.timeLeftSec;
-    for (let i = 0; i < 10; i++) r = stepRun(r, { throttle: 1, steer: 0, honk: false }, 1 / 60, index);
-    expect(before - r.timeLeftSec).toBeGreaterThan(1);
+    const before = r.quest.timeLeftSec;
+    for (let i = 0; i < 10; i++) r = step(r, 1 / 60, { throttle: 1, steer: 0, honk: false });
+    expect(before - r.quest.timeLeftSec).toBeGreaterThan(1);
     expect(r.packageMood).toBeLessThan(100);
   });
   it('low frame rates cover the same distance as 60 fps', () => {
@@ -120,7 +131,7 @@ describe('run', () => {
       r.chaos = []; r.chaosStarted = [];
       r.vehicle = { pos: { x: -400, y: map.roads.find(x => x.id === 'w100')!.pts[0].y }, heading: 0, speed: 0, wobbleSec: 0 };
       const x0 = r.vehicle.pos.x;
-      for (let i = 0; i < 3 * fps; i++) r = stepRun(r, { throttle: 1, steer: 0, honk: false }, 1 / fps, index);
+      for (let i = 0; i < 3 * fps; i++) r = step(r, 1 / fps, { throttle: 1, steer: 0, honk: false });
       return r.vehicle.pos.x - x0;
     };
     const d60 = drive(60), d10 = drive(10);
@@ -129,10 +140,64 @@ describe('run', () => {
   });
   it('finished runs ignore further steps', () => {
     let r = newRun();
-    r.timeLeftSec = 0.01;
-    r = stepRun(r, idle, 0.05, index);
-    const t = r.timeLeftSec;
-    r = stepRun(r, { throttle: 1, steer: 0, honk: false }, 0.05, index);
-    expect(r.timeLeftSec).toBe(t);
+    r.quest.timeLeftSec = 0.01;
+    r = step(r, 0.05);
+    const t = r.quest.timeLeftSec;
+    r = step(r, 0.05, { throttle: 1, steer: 0, honk: false });
+    expect(r.quest.timeLeftSec).toBe(t);
+  });
+});
+
+import { readFileSync } from 'node:fs';
+import type { MapData } from '../../src/map/types';
+describe('combo through the run loop', () => {
+  const hanoi: MapData = JSON.parse(readFileSync('public/cities/hanoi-old-quarter.json', 'utf8'));
+  const henv = { map: hanoi, index: createSpatialIndex(hanoi), featured: new Set<string>(), level: 5 };
+  const active = (r: RunState) => r.quest.stops.find(s => s.status === 'active')!;
+  const reach = (r: RunState) => { r.vehicle.pos = { ...active(r).target }; return stepRun(r, idle, 1 / 60, henv); };
+  it('combo: mood resets each order; unstarted chaos is dropped, started chaos carries on', () => {
+    let r = startRun(henv, createFog(hanoi), 11, 'combo');
+    expect(r.chaos.length).toBeGreaterThanOrEqual(2);
+    r.chaosStarted[0] = true; r.chaos[0].active = true;
+    const started = r.chaos[0], unstarted = r.chaos.slice(1);
+    r.packageMood = 40;
+    r = reach(r); r = reach(r);                       // pickup, then dropoff → next order
+    expect(r.quest.counters.chain).toBe(1);
+    expect(r.packageMood).toBe(100);
+    expect(r.chaos).toContain(started);
+    for (const u of unstarted) expect(r.chaos).not.toContain(u);
+    expect(r.chaos.length).toBe(r.chaosStarted.length);
+    for (const ev of r.chaos) if (ev !== started) expect(ev.startAtSec).toBeGreaterThanOrEqual(r.elapsedSec);
+  });
+  it('combo: after 10 deliveries chaos stays bounded (≤ 3 new + those still active)', () => {
+    let r = startRun(henv, createFog(hanoi), 12, 'combo');
+    for (let i = 0; i < 10; i++) { r = reach(r); r = reach(r); }
+    expect(r.quest.counters.chain).toBe(10);
+    expect(r.chaos.filter((_, i) => !r.chaosStarted[i]).length).toBeLessThanOrEqual(3);
+    expect(r.chaos.length).toBeLessThanOrEqual(3 + r.chaosStarted.filter(x => x).length);
+  });
+});
+
+describe('combo chaos over a long chain (review fix)', () => {
+  const hanoi: MapData = JSON.parse(readFileSync('public/cities/hanoi-old-quarter.json', 'utf8'));
+  const henv = { map: hanoi, index: createSpatialIndex(hanoi), featured: new Set<string>(), level: 6 };
+  const active = (r: RunState) => r.quest.stops.find(s => s.status === 'active')!;
+  it('after 10 orders with time passing: at most one giant cat, and spent events are cleared', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      let r = startRun(henv, createFog(hanoi), seed, 'combo');
+      for (let i = 0; i < 10; i++) {
+        // Let every pending event start (park far away so nothing is bumped), then finish the order.
+        const until = Math.max(r.elapsedSec, ...r.chaos.map(c => c.startAtSec)) + 0.2;
+        const parked = { x: 99999, y: 99999 };
+        while (r.elapsedSec < until) { r.vehicle.pos = { ...parked }; r.quest.timeLeftSec = 999; r = stepRun(r, idle, 0.1, henv); }
+        r.vehicle.pos = { ...active(r).target }; r = stepRun(r, idle, 1 / 60, henv);
+        r.vehicle.pos = { ...active(r).target }; r = stepRun(r, idle, 1 / 60, henv);
+      }
+      expect(r.quest.counters.chain).toBe(10);
+      const cats = r.chaos.filter((c, i) => c.kind === 'giantCat' && r.chaosStarted[i] && c.active && c.obstacles.length > 0);
+      expect(cats.length, `seed ${seed}`).toBeLessThanOrEqual(1);
+      const spent = r.chaos.filter((c, i) => r.chaosStarted[i] && (!c.active || c.obstacles.length === 0));
+      expect(spent, `seed ${seed}`).toHaveLength(0);
+    }
   });
 });

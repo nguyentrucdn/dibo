@@ -1,23 +1,20 @@
-import { nearestDrivablePoint, type SpatialIndex, roadAt } from '../map/spatial';
-import type { MapData, Poi, Vec2 } from '../map/types';
-import { pickChaos } from './chaos/select';
+import { roadAt } from '../map/spatial';
+import type { Vec2 } from '../map/types';
+import { CHAOS_DEFS, pickChaos } from './chaos/select';
 import type { ChaosEvent } from './chaos/types';
 import { revealAround, type Fog } from './fog';
-import { createOrder, type Order, pickupTimeFor } from './orders';
-import { createRng, pick } from './rng';
-import type { RunResult } from './score';
+import { QUESTS } from './quests';
+import { dist, takeRng } from './quests/common';
+import type { QuestEnv, QuestKind, QuestState, Stop } from './quests/types';
 import { stepVehicle, type DriveInput, type Vehicle } from './vehicle';
 
-export type Phase = 'toPickup' | 'toDropoff' | 'delivered' | 'failed';
+export { poiTarget } from './quests/common';
+
 export type RunInput = DriveInput & { honk: boolean };
+/** Everything that isn't quest-specific: the quest plug-in owns stops, clock and scoring. */
 export type RunState = {
-  phase: Phase;
-  order: Order;
-  /** Road points the player must reach (POIs can sit inside buildings). */
-  targets: { pickup: Vec2; dropoff: Vec2 };
+  quest: QuestState;
   vehicle: Vehicle;
-  timeLeftSec: number;
-  totalTimeSec: number;
   elapsedSec: number;
   packageMood: number;
   chaos: ChaosEvent[];
@@ -29,56 +26,36 @@ export type RunState = {
 
 export const ARRIVE_M = 15;
 export const CRASH_SPEED = 4;   // m/s: slower wall contact is a nudge, not a crash
-const MAX_POI_ROAD_DIST_M = 40;
-/** Landmarks with fact cards may sit further from a road (Ngọc Sơn Temple is on an island ~110 m away). */
-const MAX_FEATURED_ROAD_DIST_M = 150;
 const VEHICLE_MAX_DT = 0.05;
-const MIN_START_DIST_M = 150;
 const MAX_DT = 0.1;
 const BUMP_PENALTY_SEC = 2, BUMP_MOOD = -5;
+const MAX_ARROWS = 4;
 
-const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
-
-const targetCache = new WeakMap<SpatialIndex, Map<string, Vec2 | null>>();
-
-/** Drivable road point where a POI is picked up/delivered, or null if it's too far from any road. */
-export function poiTarget(index: SpatialIndex, poi: Poi, featured = false): Vec2 | null {
-  let cache = targetCache.get(index);
-  if (!cache) targetCache.set(index, (cache = new Map()));
-  const key = `${poi.id}|${featured}`;
-  if (!cache.has(key)) cache.set(key, nearestDrivablePoint(index, poi.pos, featured ? MAX_FEATURED_ROAD_DIST_M : MAX_POI_ROAD_DIST_M)?.p ?? null);
-  return cache.get(key)!;
-}
-
-export function startRun(map: MapData, index: SpatialIndex, fog: Fog, seed: number, level: number, featured: ReadonlySet<string> = new Set()): RunState {
-  const rng = createRng(seed);
-  const target = (p: Poi) => poiTarget(index, p, featured.has(p.id));
-  const order = createOrder(map, rng, p => target(p) !== null, featured);
-  const targets = { pickup: target(order.pickup)!, dropoff: target(order.dropoff)! };
-
-  const starts = map.pois.filter(p => p.id !== order.pickup.id && dist(p.pos, order.pickup.pos) >= MIN_START_DIST_M && poiTarget(index, p) !== null);
-  const startPos = starts.length ? poiTarget(index, pick(rng, starts))! : nearestDrivablePoint(index, map.roads[0].pts[0], 1000)?.p ?? map.roads[0].pts[0];
-  // Face along the street (whichever way is closer to the pickup), not straight at it through buildings.
-  const bearing = Math.atan2(targets.pickup.y - startPos.y, targets.pickup.x - startPos.x);
-  const street = roadAt(index, startPos);
+export function startRun(env: QuestEnv, fog: Fog, seed: number, kind: QuestKind): RunState {
+  const { quest, start } = QUESTS[kind].start(env, seed);
+  // Face along the street (whichever way is closer to the first target), not straight at it through buildings.
+  const first = quest.stops.find(s => s.status === 'active')?.target ?? start;
+  const bearing = Math.atan2(first.y - start.y, first.x - start.x);
+  const street = roadAt(env.index, start);
   let heading = bearing;
   if (street) {
     const along = Math.atan2(street.dir.y, street.dir.x);
     heading = Math.cos(along - bearing) >= 0 ? along : along + Math.PI;
   }
-
-  const totalTimeSec = order.timeLimitSec + pickupTimeFor(dist(startPos, targets.pickup));
-  const chaos = pickChaos(map, rng, level, totalTimeSec);
+  const chaos = QUESTS[kind].noChaos ? [] : pickChaos(env.map, takeRng(quest), env.level, quest.totalTimeSec);
   return {
-    phase: 'toPickup', order, targets,
-    vehicle: { pos: { ...startPos }, heading, speed: 0, wobbleSec: 0 },
-    timeLeftSec: totalTimeSec, totalTimeSec, elapsedSec: 0, packageMood: 100,
+    quest,
+    vehicle: { pos: { ...start }, heading, speed: 0, wobbleSec: 0 },
+    elapsedSec: 0, packageMood: 100,
     chaos, chaosStarted: chaos.map(() => false), bumpCooldownSec: 0, fog,
   };
 }
 
-export function stepRun(s: RunState, input: RunInput, dtSec: number, index: SpatialIndex): RunState {
-  if (s.phase === 'delivered' || s.phase === 'failed') return s;
+export const isOver = (s: RunState) => s.quest.over !== false;
+export const activeStops = (s: RunState): Stop[] => s.quest.stops.filter(st => st.status === 'active');
+
+export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestEnv): RunState {
+  if (isOver(s)) return s;
   const dt = Math.min(Math.max(dtSec, 0), MAX_DT);
   s.elapsedSec += dt;
 
@@ -87,7 +64,7 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, index: Spat
   // Only a real crash costs anything; leaning on a wall at walking pace while turning is free.
   let bumped = false;
   for (let i = 0; i < n; i++) {
-    const moved = stepVehicle(s.vehicle, input, dt / n, index);
+    const moved = stepVehicle(s.vehicle, input, dt / n, env.index);
     s.vehicle = moved.v;
     bumped ||= moved.impactSpeed >= CRASH_SPEED;
   }
@@ -104,20 +81,41 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, index: Spat
   });
 
   s.packageMood = Math.max(0, Math.min(100, s.packageMood + mood));
-  s.timeLeftSec = Math.max(0, s.timeLeftSec - dt - penalty);
+  s.quest.timeLeftSec = Math.max(0, s.quest.timeLeftSec - dt - penalty);
   revealAround(s.fog, s.vehicle.pos);
 
-  if (s.phase === 'toPickup' && dist(s.vehicle.pos, s.targets.pickup) <= ARRIVE_M) s.phase = 'toDropoff';
-  else if (s.phase === 'toDropoff' && dist(s.vehicle.pos, s.targets.dropoff) <= ARRIVE_M) s.phase = 'delivered';
-  if (s.phase !== 'delivered' && s.timeLeftSec <= 0) s.phase = 'failed';
+  const def = QUESTS[s.quest.kind];
+  // Space doubles as the fire button in quests that shoot; elsewhere it's the beep.
+  def.tick?.(s.quest, dt, env, { pos: s.vehicle.pos, heading: s.vehicle.heading, fire: input.honk });
+  for (const stop of s.quest.stops.slice()) {
+    if (s.quest.over !== false) break;
+    if (stop.status !== 'active' || dist(s.vehicle.pos, stop.target) > ARRIVE_M) continue;
+    const fx = def.onArrive(s.quest, stop, env, { pos: s.vehicle.pos, packageMood: s.packageMood });
+    if (fx.resetMood) s.packageMood = 100;
+    if (fx.newChaosWindowSec !== undefined) {
+      // New order: drop hazards that haven't started yet or are already over; keep the ones still out there.
+      const keep = s.chaos.map((ev, i) => s.chaosStarted[i] && ev.active && ev.obstacles.length > 0);
+      s.chaos = s.chaos.filter((_, i) => keep[i]);
+      s.chaosStarted = s.chaos.map(() => true);
+      // A sleeping cat never leaves on its own, so don't add another while one is still out there.
+      const catOut = s.chaos.some(ev => ev.kind === 'giantCat');
+      const defs = catOut ? CHAOS_DEFS.filter(d => d.kind !== 'giantCat') : CHAOS_DEFS;
+      const fresh = pickChaos(env.map, takeRng(s.quest), env.level, fx.newChaosWindowSec, defs, s.elapsedSec);
+      s.chaos.push(...fresh);
+      s.chaosStarted.push(...fresh.map(() => false));
+    }
+  }
+  if (s.quest.over === false && s.quest.timeLeftSec <= 0) s.quest.over = 'timeout';
   return s;
 }
 
-export function goalArrow(s: RunState): number {
-  const t = s.phase === 'toPickup' ? s.targets.pickup : s.targets.dropoff;
-  return Math.atan2(t.y - s.vehicle.pos.y, t.x - s.vehicle.pos.x);
+/** Arrows for the active stops, nearest first (at most 4). Angles are world angles. */
+export function goalArrows(s: RunState): { angle: number; distM: number; role: Stop['role']; num: number }[] {
+  const p = s.vehicle.pos;
+  return activeStops(s)
+    .map(st => ({ angle: Math.atan2(st.target.y - p.y, st.target.x - p.x), distM: dist(p, st.target), role: st.role, num: st.num }))
+    .sort((a, b) => a.distM - b.distM)
+    .slice(0, MAX_ARROWS);
 }
 
-export function finishRun(s: RunState): RunResult {
-  return { delivered: s.phase === 'delivered', timeLeftSec: s.timeLeftSec, timeLimitSec: s.totalTimeSec, packageMood: s.packageMood };
-}
+export type { Vec2 };

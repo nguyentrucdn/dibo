@@ -65,7 +65,7 @@ export class PlaceScene extends Phaser.Scene {
     const recent = loadSave(safeStorage()).places ?? [];
     if (recent.length) {
       panel.append(el('div', css.h2, STRINGS.recentPlaces));
-      for (const p of recent) panel.append(this.item(p.name, '', () => this.play(p, status)));
+      for (const p of recent) panel.append(this.item(p.name, '', () => this.toQuest(p)));
     }
     const back = el('button', css.back, STRINGS.back);
     back.onclick = () => { if (!this.busy) this.scene.start('menu'); };
@@ -81,7 +81,7 @@ export class PlaceScene extends Phaser.Scene {
         const hits = await searchPlaces(q);
         status.textContent = hits.length ? '' : STRINGS.noResults;
         for (const h of hits) results.append(this.item(h.name, h.detail, () =>
-          this.play({ id: placeId(h.lat, h.lon), name: h.name, lat: h.lat, lon: h.lon }, status)));
+          this.toQuest({ id: placeId(h.lat, h.lon), name: h.name, lat: h.lat, lon: h.lon })));
       } catch {
         status.textContent = STRINGS.searchFailed;
       }
@@ -93,7 +93,7 @@ export class PlaceScene extends Phaser.Scene {
       navigator.geolocation.getCurrentPosition(
         pos => {
           const { latitude: lat, longitude: lon } = pos.coords;
-          this.play({ id: placeId(lat, lon), name: STRINGS.myLocation, lat, lon }, status);
+          this.toQuest({ id: placeId(lat, lon), name: STRINGS.myLocation, lat, lon });
         },
         () => { status.textContent = STRINGS.locateFailed; },
         { enableHighAccuracy: false, timeout: 15000 },
@@ -102,6 +102,11 @@ export class PlaceScene extends Phaser.Scene {
 
     if (data?.place) this.play(data.place, status);
     else input.focus();
+  }
+
+  /** Choose the quest first; the picker comes back here with the place to download and play. */
+  private toQuest(place: SavedPlace) {
+    if (!this.busy) this.scene.start('quest', { target: { place } });
   }
 
   private item(title: string, detail: string, onClick: () => void) {

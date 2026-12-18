@@ -1,9 +1,11 @@
 import Phaser from 'phaser';
 import type { RunState } from '../game/run';
+import { QUESTS } from '../game/quests';
 import { Controls } from '../input/controls';
 import { STRINGS } from '../strings';
 
 const FONT = 'system-ui, -apple-system, sans-serif';
+export type HudArrow = { angle: number; distM: number; role: 'pickup' | 'dropoff'; num: number };
 
 /** Screen-space overlay scene: timer, task, package mood, goal arrow, OSM credit, controls. */
 export class HudScene extends Phaser.Scene {
@@ -11,8 +13,10 @@ export class HudScene extends Phaser.Scene {
   private timer!: Phaser.GameObjects.Text;
   private task!: Phaser.GameObjects.Text;
   private mood!: Phaser.GameObjects.Graphics;
+  private moodLabel!: Phaser.GameObjects.Text;
   private arrow!: Phaser.GameObjects.Graphics;
-  private dist!: Phaser.GameObjects.Text;
+  private dists: Phaser.GameObjects.Text[] = [];
+  private badge!: Phaser.GameObjects.Text;
   private credit!: Phaser.GameObjects.Text;
   private hint!: Phaser.GameObjects.Text;
   private street!: Phaser.GameObjects.Text;
@@ -26,9 +30,10 @@ export class HudScene extends Phaser.Scene {
     this.timer = this.add.text(0, 14, '', style(30)).setOrigin(0.5, 0).setStroke('#fff', 5);
     this.task = this.add.text(0, 54, '', { ...style(17), align: 'center' }).setOrigin(0.5, 0).setStroke('#fff', 4);
     this.mood = this.add.graphics();
-    this.add.text(18, 16, STRINGS.mood, { fontFamily: FONT, fontSize: '11px', color: '#333', fontStyle: 'bold' }).setDepth(1);
+    this.moodLabel = this.add.text(18, 16, STRINGS.mood, { fontFamily: FONT, fontSize: '11px', color: '#333', fontStyle: 'bold' }).setDepth(1);
     this.arrow = this.add.graphics();
-    this.dist = this.add.text(0, 0, '', style(13)).setOrigin(0.5).setStroke('#fff', 3);
+    this.dists = Array.from({ length: 4 }, () => this.add.text(0, 0, '', style(13)).setOrigin(0.5).setStroke('#fff', 3).setVisible(false));
+    this.badge = this.add.text(0, 18, '', { ...style(16, '#fff'), backgroundColor: '#ff7a1a', padding: { x: 8, y: 3 } }).setOrigin(0, 0).setVisible(false);
     this.credit = this.add.text(0, 0, STRINGS.osmCredit, { fontFamily: FONT, fontSize: '11px', color: '#333', backgroundColor: '#ffffffaa', padding: { x: 4, y: 2 } }).setOrigin(1, 1);
     this.hint = this.add.text(12, 0, STRINGS.honkHint, { fontFamily: FONT, fontSize: '12px', color: '#333', backgroundColor: '#ffffffaa', padding: { x: 4, y: 2 } }).setOrigin(0, 1);
     this.street = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '18px', color: '#fff', fontStyle: 'bold', backgroundColor: '#2b3440dd', padding: { x: 12, y: 6 } }).setOrigin(0.5, 1);
@@ -56,13 +61,27 @@ export class HudScene extends Phaser.Scene {
     this.hint.setText(view === 'follow' ? STRINGS.followHint : STRINGS.honkHint);
   }
 
-  render(s: RunState, scooterScreen: { x: number; y: number }, arrowAngle: number, distM: number, street: string | null) {
+  /** `arrows` angles are screen angles (camera rotation already added). */
+  render(s: RunState, scooterScreen: { x: number; y: number }, arrows: HudArrow[], street: string | null) {
     const W = this.scale.width, H = this.scale.height;
-    this.timer.setPosition(W / 2, 14).setText(`${Math.ceil(s.timeLeftSec)}s`).setColor(s.timeLeftSec < 15 ? '#d33' : '#222');
-    const name = s.phase === 'toPickup' ? s.order.pickup.name : s.order.dropoff.name;
-    this.task.setPosition(W / 2, 54).setWordWrapWidth(W - 40)
-      .setText(s.phase === 'toPickup' ? STRINGS.pickupAt(name) : STRINGS.deliverTo(name));
+    const left = s.quest.timeLeftSec;
+    const hud = QUESTS[s.quest.kind].hud(s.quest);
+    this.timer.setPosition(W / 2, 14).setText(`${Math.ceil(left)}s`).setColor(left < 15 ? '#d33' : '#222');
+    // Phones: no room beside the timer (Menu/View buttons), so the combo badge goes under it.
+    const narrowHud = W < 520;
+    const taskY = narrowHud && hud.badge ? 84 : 54;
+    this.task.setPosition(W / 2, taskY).setWordWrapWidth(W - 40)
+      .setText(hud.task);
+    this.badge.setVisible(!!hud.badge).setText(hud.badge ?? '');
+    if (narrowHud) this.badge.setOrigin(0.5, 0).setPosition(W / 2, 54);
+    else this.badge.setOrigin(0, 0).setPosition(W / 2 + this.timer.width / 2 + 10, 20);
     this.credit.setPosition(W - 6, H - 4);
+    // Narrow screens (phones): short button labels so they don't cover the timer.
+    const narrow = W < 520;
+    const menuLabel = narrow ? '☰' : `☰ ${STRINGS.menu}`;
+    if (this.menuBtn.text !== menuLabel) this.menuBtn.setText(menuLabel);
+    const viewLabel = narrow ? STRINGS.viewShort(this.pendingView) : STRINGS.viewButton(this.pendingView);
+    if (this.viewBtn.text !== viewLabel) this.viewBtn.setText(viewLabel);
     this.menuBtn.setPosition(W - 12, 14);
     this.viewBtn.setPosition(this.menuBtn.x - this.menuBtn.width - 8, 14);
     this.hint.setPosition(6, H - 4).setWordWrapWidth(W - 190);
@@ -72,17 +91,34 @@ export class HudScene extends Phaser.Scene {
 
     // Package mood bar (top-left)
     this.mood.clear();
-    this.mood.fillStyle(0xffffff, 0.85).fillRoundedRect(12, 14, 124, 30, 8);
+    // Fights have hearts (in the badge) instead of a package, and Space fires instead of beeping.
+    const fighting = s.quest.kind === 'fight';
+    this.moodLabel.setVisible(!fighting);
+    const hint = fighting ? (this.pendingView === 'follow' ? STRINGS.fightFollowHint : STRINGS.fightHint)
+      : this.pendingView === 'follow' ? STRINGS.followHint : STRINGS.honkHint;
+    if (this.hint.text !== hint) this.hint.setText(hint);
+    if (!fighting) this.mood.fillStyle(0xffffff, 0.85).fillRoundedRect(12, 14, 124, 30, 8);
     const m = s.packageMood / 100;
-    this.mood.fillStyle(m > 0.7 ? 0x4caf50 : m > 0.4 ? 0xffb300 : 0xe53935, 1).fillRoundedRect(18, 30, 112 * m, 8, 4);
+    if (!fighting) this.mood.fillStyle(m > 0.7 ? 0x4caf50 : m > 0.4 ? 0xffb300 : 0xe53935, 1).fillRoundedRect(18, 30, 112 * m, 8, 4);
 
-    // Goal arrow orbiting the scooter
-    const r = 66, ax = scooterScreen.x + Math.cos(arrowAngle) * r, ay = scooterScreen.y + Math.sin(arrowAngle) * r;
+    // Goal arrows orbiting the scooter: one per active stop (batch shows its drop numbers).
+    const r = 66;
     this.arrow.clear();
-    const color = s.phase === 'toPickup' ? 0x2e7d32 : 0xd81b60;
-    const tip = (a: number, d: number) => ({ x: ax + Math.cos(arrowAngle + a) * d, y: ay + Math.sin(arrowAngle + a) * d });
-    const p1 = tip(0, 14), p2 = tip(2.5, 11), p3 = tip(-2.5, 11);
-    this.arrow.fillStyle(color, 0.95).lineStyle(2, 0xffffff, 1).fillTriangle(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y).strokeTriangle(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
-    this.dist.setPosition(scooterScreen.x + Math.cos(arrowAngle) * (r + 22), scooterScreen.y + Math.sin(arrowAngle) * (r + 22)).setText(`${Math.round(distM)} m`);
+    this.dists.forEach(t => t.setVisible(false));
+    arrows.forEach((a, i) => {
+      const ax = scooterScreen.x + Math.cos(a.angle) * r, ay = scooterScreen.y + Math.sin(a.angle) * r;
+      const tip = (o: number, d: number) => ({ x: ax + Math.cos(a.angle + o) * d, y: ay + Math.sin(a.angle + o) * d });
+      const p1 = tip(0, 14), p2 = tip(2.5, 11), p3 = tip(-2.5, 11);
+      const color = a.role === 'pickup' ? 0x2e7d32 : 0xd81b60;
+      this.arrow.fillStyle(color, 0.95).lineStyle(2, 0xffffff, 1).fillTriangle(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y).strokeTriangle(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+      const label = this.dists[i].setVisible(true).setText(a.num ? `${a.num} · ${Math.round(a.distM)} m` : `${Math.round(a.distM)} m`);
+      // Push the label outward until it no longer overlaps an earlier one (arrows can point the same way).
+      for (let push = 0; push < 6; push++) {
+        const lr = r + 24 + push * 18;
+        label.setPosition(scooterScreen.x + Math.cos(a.angle) * lr, scooterScreen.y + Math.sin(a.angle) * lr);
+        const b = label.getBounds();
+        if (!this.dists.slice(0, i).some(o => Phaser.Geom.Intersects.RectangleToRectangle(b, o.getBounds()))) break;
+      }
+    });
   }
 }

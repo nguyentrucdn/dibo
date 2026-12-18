@@ -51,7 +51,7 @@ export class MenuScene extends Phaser.Scene {
       this.add.text(cx + panelW / 2 - 16, y + 34, STRINGS.cityExplored(save.explored?.[city.id] ?? 0, (save.fog[city.id]?.length ?? 0) > 0), { fontFamily: FONT, fontSize: '13px', color: '#2e7d32', fontStyle: 'bold' }).setOrigin(1, 0.5);
       card.on('pointerover', () => card.setFillStyle(0xfff3e0, 1));
       card.on('pointerout', () => card.setFillStyle(0xffffff, 0.95));
-      card.on('pointerdown', () => play(city.id));
+      card.on('pointerdown', () => this.scene.start('quest', { target: { cityId: city.id } }));
       y += 78;
     }
 

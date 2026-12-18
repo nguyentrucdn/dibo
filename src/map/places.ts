@@ -2,7 +2,7 @@ import type { BBox, MapData } from './types';
 import type { SpatialIndex } from './spatial';
 import { createOrder } from '../game/orders';
 import { createRng } from '../game/rng';
-import { poiTarget } from '../game/run';
+import { poiTarget } from '../game/quests/common';
 
 /** Side of the square played around a picked point; about the size of the built-in cities. */
 export const PLACE_SIZE_M = 1200;

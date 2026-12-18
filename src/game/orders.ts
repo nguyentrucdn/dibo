@@ -9,6 +9,10 @@ const dist = (a: Poi, b: Poi) => Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y
 
 // Generous on purpose: ~4 m/s as the crow flies leaves room for detours, chaos and wrong turns.
 export const timeLimitFor = (distM: number) => Math.min(300, Math.max(90, Math.round(distM / 4 + 40)));
+/** Batch run: whole delivery route (nearest-neighbour tour), same pace, higher cap for 3–4 drops. */
+export const batchTimeFor = (routeM: number) => Math.min(480, Math.max(90, Math.round(routeM / 4 + 40)));
+/** Combo chain: one order (to the pickup + on to the drop), shorter than Classic so the chain keeps moving. */
+export const comboTimeFor = (distM: number) => Math.min(240, Math.max(40, Math.round(distM / 4 + 20)));
 /** Time for the ride from the start to the pickup, scaled by how far it is. */
 export const pickupTimeFor = (distM: number) => Math.min(240, Math.max(40, Math.round(distM / 4 + 20)));
 
