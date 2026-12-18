@@ -32,3 +32,22 @@ describe('Hanoi Old Quarter data', () => {
     for (const id of Object.keys(facts)) expect(ids.has(id), id).toBe(true);
   });
 });
+
+import { CITIES } from '../../src/map/cities';
+describe('every city', () => {
+  for (const city of CITIES) {
+    it(`${city.name}: loads, starts runs on a road, and its facts point at real places`, () => {
+      const map = JSON.parse(readFileSync(`public/${city.dataUrl}`, 'utf8'));
+      const facts = JSON.parse(readFileSync(`public/${city.factsUrl}`, 'utf8')) as Record<string, unknown>;
+      const ids = new Set(map.pois.map((p: { id: string }) => p.id));
+      for (const id of Object.keys(facts)) expect(ids.has(id), id).toBe(true);
+      const index = createSpatialIndex(map);
+      for (let seed = 0; seed < 15; seed++) {
+        const r = startRun(map, index, createFog(map), seed, 1, new Set(Object.keys(facts)));
+        expect(surfaceAt(index, r.vehicle.pos)).toBe('road');
+        expect(surfaceAt(index, r.targets.pickup)).toBe('road');
+        expect(surfaceAt(index, r.targets.dropoff)).toBe('road');
+      }
+    }, 60_000);
+  }
+});

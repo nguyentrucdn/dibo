@@ -7,7 +7,10 @@ export const MIN_ORDER_DIST_M = 300;
 const PICKUP_KINDS = new Set(['shop', 'food', 'market']);
 const dist = (a: Poi, b: Poi) => Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y);
 
-export const timeLimitFor = (distM: number) => Math.min(180, Math.max(60, Math.round(distM / 6 + 30)));
+// Generous on purpose: ~4 m/s as the crow flies leaves room for detours, chaos and wrong turns.
+export const timeLimitFor = (distM: number) => Math.min(300, Math.max(90, Math.round(distM / 4 + 40)));
+/** Time for the ride from the start to the pickup, scaled by how far it is. */
+export const pickupTimeFor = (distM: number) => Math.min(240, Math.max(40, Math.round(distM / 4 + 20)));
 
 /** Share of runs whose dropoff is a featured place (one with a fact card). */
 export const FEATURED_SHARE = 0.25;

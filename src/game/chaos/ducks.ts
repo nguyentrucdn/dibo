@@ -1,5 +1,5 @@
 import { closestOnSeg } from '../../map/spatial';
-import type { Area, Vec2 } from '../../map/types';
+import type { Area, MapData, Vec2 } from '../../map/types';
 import { pick } from '../rng';
 import type { ChaosDef, ChaosEvent, Obstacle } from './types';
 import { dist, makeBumper, nearestRoad, pointAlong, distanceAlong, roadLength, NO_EFFECT } from './common';
@@ -9,20 +9,32 @@ const NEAR_M = 50, DUCKS = 5, DUCK_SPEED = 1, CROSS_M = 12, DURATION_SEC = 25, H
 const distToArea = (p: Vec2, a: Area) =>
   Math.min(...a.ring.map((q, i) => dist(p, closestOnSeg(p, q, a.ring[(i + 1) % a.ring.length]))));
 
+// Spots only depend on the map, so work them out once per city rather than every run.
+const spotCache = new WeakMap<MapData, Vec2[]>();
+function duckSpots(map: MapData): Vec2[] {
+  const hit = spotCache.get(map);
+  if (hit) return hit;
+  const ponds = map.areas.filter(a => a.kind === 'water' || a.kind === 'park').map(a => {
+    const xs = a.ring.map(p => p.x), ys = a.ring.map(p => p.y);
+    return { a, x0: Math.min(...xs) - NEAR_M, y0: Math.min(...ys) - NEAR_M, x1: Math.max(...xs) + NEAR_M, y1: Math.max(...ys) + NEAR_M };
+  });
+  const candidates: Vec2[] = [];
+  if (ponds.length) for (const r of map.roads) {
+    const len = roadLength(r);
+    for (let d = 0; d <= len; d += 10) {
+      const p = pointAlong(r, d).p;
+      if (ponds.some(o => p.x >= o.x0 && p.x <= o.x1 && p.y >= o.y0 && p.y <= o.y1 && distToArea(p, o.a) <= NEAR_M)) candidates.push(p);
+    }
+  }
+  spotCache.set(map, candidates);
+  return candidates;
+}
+
 export const ducks: ChaosDef = {
   kind: 'ducks',
   layer: 'street',
   findSpawn(map, rng) {
-    const ponds = map.areas.filter(a => a.kind === 'water' || a.kind === 'park');
-    if (!ponds.length) return null;
-    const candidates: Vec2[] = [];
-    for (const r of map.roads) {
-      const len = roadLength(r);
-      for (let d = 0; d <= len; d += 10) {
-        const p = pointAlong(r, d).p;
-        if (ponds.some(a => distToArea(p, a) <= NEAR_M)) candidates.push(p);
-      }
-    }
+    const candidates = duckSpots(map);
     return candidates.length ? pick(rng, candidates) : null;
   },
   create(spawn, startAtSec, map): ChaosEvent {

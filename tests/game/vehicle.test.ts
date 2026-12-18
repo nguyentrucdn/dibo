@@ -5,7 +5,8 @@ import type { MapData } from '../../src/map/types';
 
 const map: MapData = {
   center: { lat: 0, lon: 0 }, bounds: { w: 600, h: 300 },
-  roads: [{ id: 'r', cls: 'major', widthM: 10, roundabout: false, pts: [{ x: 0, y: 0 }, { x: 500, y: 0 }] }],
+  // The road stops short of the wall: a building across a road's middle is a passage, not a wall.
+  roads: [{ id: 'r', cls: 'major', widthM: 10, roundabout: false, pts: [{ x: 0, y: 0 }, { x: 180, y: 0 }] }],
   areas: [{ id: 'wall', kind: 'building', ring: [{ x: 200, y: -20 }, { x: 202, y: -20 }, { x: 202, y: 20 }, { x: 200, y: 20 }] }],
   pois: [],
 };
@@ -47,9 +48,18 @@ describe('stepVehicle', () => {
     expect(v.wobbleSec).toBeCloseTo(0.6);
     expect(v.speed).toBeLessThan(0);
   });
+  it('a slow nudge into a wall does not wobble', () => {
+    const { v, bumped } = stepVehicle(v0(199.99, 0, 0, 2), { throttle: 1, steer: 0 }, 1 / 60, idx);
+    expect(bumped).toBe(true);
+    expect(v.wobbleSec).toBe(0);
+  });
   it('steering while stopped does not move', () => {
     const { v } = drive(v0(50, 0), 1, 0, 1);
     expect(v.pos).toEqual({ x: 50, y: 0 });
+  });
+  it('can turn on the spot when stopped', () => {
+    const { v } = drive(v0(50, 0), 1, 0, 1);
+    expect(v.heading).toBeGreaterThan(Math.PI / 2);
   });
   it('a scooter that starts inside a building can drive out', () => {
     let v = v0(201, 0, 0, 0);
@@ -60,5 +70,59 @@ describe('stepVehicle', () => {
     const dry = stepVehicle(v0(50, 0, 0, 10), { throttle: 0, steer: 1 }, 0.05, idx).v.heading;
     const wet = stepVehicle(v0(50, 0, 0, 10), { throttle: 0, steer: 1 }, 0.05, idx, { grip: 0.4, speedMul: 1 }).v.heading;
     expect(Math.abs(wet)).toBeLessThan(Math.abs(dry));
+  });
+});
+
+describe('easier driving', () => {
+  // A long wall along y = 8..10 beside an open area, for glancing hits.
+  const m2: MapData = {
+    center: { lat: 0, lon: 0 }, bounds: { w: 600, h: 300 },
+    roads: [{ id: 'r', cls: 'major', widthM: 20, roundabout: false, pts: [{ x: 0, y: 0 }, { x: 500, y: 0 }] }],
+    areas: [{ id: 'side', kind: 'building', ring: [{ x: 0, y: 8 }, { x: 500, y: 8 }, { x: 500, y: 10 }, { x: 0, y: 10 }] }],
+    pois: [],
+  };
+  const idx2 = createSpatialIndex(m2);
+
+  it('a glancing hit slides along the wall without a bump', () => {
+    let v = v0(50, 7, 0.5, 10), bumped = false;
+    for (let t = 0; t < 30; t++) { const r = stepVehicle(v, { throttle: 1, steer: 0 }, 1 / 60, idx2); v = r.v; bumped ||= r.bumped; }
+    expect(bumped).toBe(false);
+    expect(v.pos.x).toBeGreaterThan(54);
+    expect(surfaceAt(idx2, v.pos)).not.toBe('building');
+    expect(v.speed).toBeGreaterThan(5);
+  });
+  it('a head-on hit still bumps', () => {
+    let bumped = false, v = v0(50, 5, Math.PI / 2, 10);
+    for (let t = 0; t < 30; t++) { const r = stepVehicle(v, { throttle: 1, steer: 0 }, 1 / 60, idx2); v = r.v; bumped ||= r.bumped; }
+    expect(bumped).toBe(true);
+  });
+  it('turns usefully at low speed (3 m/s)', () => {
+    const { v } = stepVehicle(v0(50, 0, 0, 3), { throttle: 0, steer: 1 }, 0.05, idx);
+    expect(v.heading).toBeGreaterThan(0.1);
+  });
+  it('lines up with the street when not steering', () => {
+    const { v } = drive(v0(20, 0, 0.25, 8), 1);
+    expect(Math.abs(v.heading)).toBeLessThan(0.08);
+  });
+  it('does not fight the player when they steer', () => {
+    const { v } = drive(v0(20, 0, 0, 8), 0.3, 1, 1);
+    expect(v.heading).toBeGreaterThan(0.5);
+  });
+  it('does not align when crossing a street at a steep angle', () => {
+    const { v } = drive(v0(20, -3, 1.2, 8), 0.2);
+    expect(v.heading).toBeCloseTo(1.2, 5);
+  });
+});
+
+import { keysToDrive } from '../../src/input/joystick';
+describe('getting unstuck', () => {
+  it('nose against a wall, pressing the other way drives you out within 3 s (offroad here)', () => {
+    let v = v0(199, 0, 0, 0), bumps = 0;
+    for (let t = 0; t < 180; t++) {
+      const r = stepVehicle(v, keysToDrive({ up: false, down: false, left: true, right: false }, v.heading), 1 / 60, idx);
+      v = r.v; if (r.bumped) bumps++;
+    }
+    expect(v.pos.x).toBeLessThan(192);
+    expect(bumps).toBeLessThanOrEqual(1);
   });
 });

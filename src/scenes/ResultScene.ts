@@ -41,11 +41,15 @@ export class ResultScene extends Phaser.Scene {
     const btnY = y + 22;
     const btn = this.add.rectangle(cx, btnY, 180, 46, 0xff7a1a).setStrokeStyle(2, 0x7a3200).setInteractive({ useHandCursor: true });
     this.add.text(cx, btnY, STRINGS.nextRun, { fontFamily: FONT, fontSize: '18px', color: '#fff', fontStyle: 'bold' }).setOrigin(0.5);
-    y = btnY + 23 + 18;
+    const menuBtn = this.add.text(cx, btnY + 40, STRINGS.menu, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    y = btnY + 40 + 12 + 16;
     panel.fillStyle(0xffffff, 0.97).fillRoundedRect(cx - panelW / 2, top, panelW, y - top, 16).setDepth(-1);
 
     const next = () => { this.scene.stop(); this.scene.start('run'); };
+    const toMenu = () => { this.scene.stop('run'); this.scene.start('menu'); };
     btn.on('pointerdown', next);
+    menuBtn.on('pointerdown', toMenu);
+    this.input.keyboard?.once('keydown-ESC', toMenu);
     this.input.keyboard?.once('keydown-ENTER', next);
     // Rebuild the layout on rotate/resize (keeps the fact card state simple: it reappears).
     const relayout = () => this.scene.restart(d);

@@ -1,9 +1,9 @@
-import { nearestDrivablePoint, type SpatialIndex } from '../map/spatial';
+import { nearestDrivablePoint, type SpatialIndex, roadAt } from '../map/spatial';
 import type { MapData, Poi, Vec2 } from '../map/types';
 import { pickChaos } from './chaos/select';
 import type { ChaosEvent } from './chaos/types';
 import { revealAround, type Fog } from './fog';
-import { createOrder, type Order } from './orders';
+import { createOrder, type Order, pickupTimeFor } from './orders';
 import { createRng, pick } from './rng';
 import type { RunResult } from './score';
 import { stepVehicle, type DriveInput, type Vehicle } from './vehicle';
@@ -27,8 +27,8 @@ export type RunState = {
   fog: Fog;
 };
 
-export const PICKUP_LEG_SEC = 20;
 export const ARRIVE_M = 15;
+export const CRASH_SPEED = 4;   // m/s: slower wall contact is a nudge, not a crash
 const MAX_POI_ROAD_DIST_M = 40;
 /** Landmarks with fact cards may sit further from a road (Ngọc Sơn Temple is on an island ~110 m away). */
 const MAX_FEATURED_ROAD_DIST_M = 150;
@@ -58,9 +58,16 @@ export function startRun(map: MapData, index: SpatialIndex, fog: Fog, seed: numb
 
   const starts = map.pois.filter(p => p.id !== order.pickup.id && dist(p.pos, order.pickup.pos) >= MIN_START_DIST_M && poiTarget(index, p) !== null);
   const startPos = starts.length ? poiTarget(index, pick(rng, starts))! : nearestDrivablePoint(index, map.roads[0].pts[0], 1000)?.p ?? map.roads[0].pts[0];
-  const heading = Math.atan2(targets.pickup.y - startPos.y, targets.pickup.x - startPos.x);
+  // Face along the street (whichever way is closer to the pickup), not straight at it through buildings.
+  const bearing = Math.atan2(targets.pickup.y - startPos.y, targets.pickup.x - startPos.x);
+  const street = roadAt(index, startPos);
+  let heading = bearing;
+  if (street) {
+    const along = Math.atan2(street.dir.y, street.dir.x);
+    heading = Math.cos(along - bearing) >= 0 ? along : along + Math.PI;
+  }
 
-  const totalTimeSec = order.timeLimitSec + PICKUP_LEG_SEC;
+  const totalTimeSec = order.timeLimitSec + pickupTimeFor(dist(startPos, targets.pickup));
   const chaos = pickChaos(map, rng, level, totalTimeSec);
   return {
     phase: 'toPickup', order, targets,
@@ -77,11 +84,12 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, index: Spat
 
   // Sub-step the vehicle so slow frames don't lose distance while the clock runs at full speed.
   const n = Math.ceil(dt / VEHICLE_MAX_DT);
+  // Only a real crash costs anything; leaning on a wall at walking pace while turning is free.
   let bumped = false;
   for (let i = 0; i < n; i++) {
     const moved = stepVehicle(s.vehicle, input, dt / n, index);
     s.vehicle = moved.v;
-    bumped ||= moved.bumped;
+    bumped ||= moved.impactSpeed >= CRASH_SPEED;
   }
   let penalty = 0, mood = 0;
   s.bumpCooldownSec = Math.max(0, s.bumpCooldownSec - dt);

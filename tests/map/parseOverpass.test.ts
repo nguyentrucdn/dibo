@@ -57,3 +57,31 @@ describe('parseOverpass', () => {
     expect(parseOverpass(raw, FIXTURE_BBOX).areas).toEqual([]);
   });
 });
+
+import { clipRing, AREA_CLIP_MARGIN_M } from '../../src/map/parseOverpass';
+describe('clipping huge areas', () => {
+  const rect = { x0: 0, y0: 0, x1: 10, y1: 10 };
+  it('clips a ring to a rectangle', () => {
+    const r = clipRing([{ x: -5, y: -5 }, { x: 5, y: -5 }, { x: 5, y: 5 }, { x: -5, y: 5 }], rect);
+    for (const p of r) { expect(p.x).toBeGreaterThanOrEqual(0); expect(p.y).toBeGreaterThanOrEqual(0); expect(p.x).toBeLessThanOrEqual(5); expect(p.y).toBeLessThanOrEqual(5); }
+    let area = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) area += (r[j].x + r[i].x) * (r[j].y - r[i].y);
+    expect(Math.abs(area / 2)).toBeCloseTo(25);
+  });
+  it('drops rings fully outside', () => {
+    expect(clipRing([{ x: 20, y: 20 }, { x: 30, y: 20 }, { x: 30, y: 30 }], rect).length).toBe(0);
+  });
+  it('a river far bigger than the map is cut down to the map plus a margin', () => {
+    const bbox = { south: 0, west: 0, north: 0.01, east: 0.01 };
+    const corners = [[-0.5, -0.5], [-0.5, 0.5], [0.5, 0.5], [0.5, -0.5]];
+    const json = {
+      elements: [
+        ...corners.map(([lat, lon], i) => ({ type: 'node', id: i + 1, lat, lon })),
+        { type: 'way', id: 9, nodes: [1, 2, 3, 4, 1], tags: { natural: 'water' } },
+      ],
+    };
+    const m = parseOverpass(json, bbox);
+    const ring = m.areas[0].ring;
+    const lim = (v: number) => v / 2 + AREA_CLIP_MARGIN_M + 1e-6;
+    for (const p of ring) { expect(Math.abs(p.x)).toBeLessThanOrEqual(lim(m.bounds.w)); expect(Math.abs(p.y)).toBeLessThanOrEqual(lim(m.bounds.h)); }
+  });
+});

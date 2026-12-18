@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { startRun, stepRun, finishRun, goalArrow, PICKUP_LEG_SEC } from '../../src/game/run';
+import { startRun, stepRun, finishRun, goalArrow } from '../../src/game/run';
+import { pickupTimeFor } from '../../src/game/orders';
 import { scoreRun } from '../../src/game/score';
 import { createFog, percentRevealed } from '../../src/game/fog';
-import { createSpatialIndex, surfaceAt } from '../../src/map/spatial';
+import { createSpatialIndex, surfaceAt, roadAt } from '../../src/map/spatial';
 import { loadFixtureMap } from '../fixtures';
 
 const map = loadFixtureMap();
@@ -11,13 +12,30 @@ const idle = { throttle: 0, steer: 0, honk: false };
 const newRun = (seed = 1, level = 1) => startRun(map, index, createFog(map), seed, level);
 
 describe('run', () => {
+  it('starts pointing along the street, toward the pickup side', () => {
+    for (let s = 0; s < 20; s++) {
+      const r = newRun(s);
+      const road = roadAt(index, r.vehicle.pos)!;
+      const h = { x: Math.cos(r.vehicle.heading), y: Math.sin(r.vehicle.heading) };
+      expect(Math.abs(h.x * road.dir.x + h.y * road.dir.y)).toBeCloseTo(1, 5);
+      const toPickup = { x: r.targets.pickup.x - r.vehicle.pos.x, y: r.targets.pickup.y - r.vehicle.pos.y };
+      expect(h.x * toPickup.x + h.y * toPickup.y).toBeGreaterThanOrEqual(0);
+    }
+  });
+
   it('starts on a road with the full timer', () => {
     for (let s = 0; s < 20; s++) {
       const r = newRun(s);
       expect(surfaceAt(index, r.vehicle.pos)).toBe('road');
       expect(r.phase).toBe('toPickup');
-      expect(r.timeLeftSec).toBe(r.order.timeLimitSec + PICKUP_LEG_SEC);
+      const toPickup = Math.hypot(r.targets.pickup.x - r.vehicle.pos.x, r.targets.pickup.y - r.vehicle.pos.y);
+      expect(r.timeLeftSec).toBe(r.order.timeLimitSec + pickupTimeFor(toPickup));
     }
+  });
+  it('a far pickup gets time to reach it (about 4 m/s in a straight line)', () => {
+    expect(pickupTimeFor(150)).toBe(58);
+    expect(pickupTimeFor(1000)).toBe(240);
+    expect(pickupTimeFor(20)).toBe(40);
   });
   it('reaching pickup then dropoff delivers', () => {
     let r = newRun();
@@ -72,6 +90,29 @@ describe('run', () => {
     for (let i = 0; i < 120; i++) r = stepRun(r, { throttle: 1, steer: 0, honk: false }, 1 / 60, index);
     expect(before - r.timeLeftSec).toBeLessThanOrEqual(2 + 3 * 2 + 0.01);
     expect(r.packageMood).toBeGreaterThanOrEqual(100 - 3 * 5);
+  });
+  const atWall = (speed: number) => {
+    const r = newRun();
+    const b = map.areas.find(a => a.kind === 'building')!;
+    const minX = Math.min(...b.ring.map(p => p.x));
+    const cy = b.ring.reduce((s, p) => s + p.y, 0) / b.ring.length;
+    r.vehicle = { pos: { x: minX - 0.5, y: cy }, heading: 0, speed, wobbleSec: 0 };
+    r.chaos = []; r.chaosStarted = [];
+    return r;
+  };
+  it('nudging a wall at walking pace is free', () => {
+    let r = atWall(0);
+    const before = r.timeLeftSec;
+    for (let i = 0; i < 120; i++) r = stepRun(r, { throttle: 1, steer: 0, honk: false }, 1 / 60, index);
+    expect(before - r.timeLeftSec).toBeCloseTo(2, 1);
+    expect(r.packageMood).toBe(100);
+  });
+  it('a real crash still costs time and mood', () => {
+    let r = atWall(10);
+    const before = r.timeLeftSec;
+    for (let i = 0; i < 10; i++) r = stepRun(r, { throttle: 1, steer: 0, honk: false }, 1 / 60, index);
+    expect(before - r.timeLeftSec).toBeGreaterThan(1);
+    expect(r.packageMood).toBeLessThan(100);
   });
   it('low frame rates cover the same distance as 60 fps', () => {
     const drive = (fps: number) => {

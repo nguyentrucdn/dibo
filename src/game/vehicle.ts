@@ -1,5 +1,5 @@
 import type { Vec2 } from '../map/types';
-import { surfaceAt, type SpatialIndex } from '../map/spatial';
+import { roadAt, surfaceAt, type SpatialIndex } from '../map/spatial';
 
 export type Vehicle = { pos: Vec2; heading: number; speed: number; wobbleSec: number };
 export type DriveInput = { throttle: number; steer: number };
@@ -12,16 +12,23 @@ const ACCEL = 8;                    // m/s²
 const BRAKE = 14;
 const DRAG = 1.5;
 const OVERSPEED_DECEL = 12;         // pulling down to the surface cap (e.g. entering offroad)
-const TURN_RATE = 2.6;              // rad/s at full steer
+const TURN_RATE = 2.8;              // rad/s at full steer
+const TURN_FULL_AT = 2;             // m/s: full turn rate from walking pace up
+const PIVOT = 0.9;                  // share of the turn rate available when stopped: a scooter can be walked round
+const ASSIST_RATE = 1.6;            // rad/s pull toward the street's direction when not steering
+const ASSIST_MAX_ANGLE = 0.45;      // rad (~26°): steeper means the player is crossing, leave them be
+const SLIDE_KEEP = 0.97;            // speed kept per frame while scraping along a wall
 const MAX_DT = 0.05;
 const MAX_STEP_M = 1;
 const WOBBLE_SEC = 0.6;
 const BOUNCE = -0.3;
+const WOBBLE_FROM = 4;              // m/s: slower wall contact is a nudge, no wobble
 
 const NORMAL: Modifiers = { grip: 1, speedMul: 1 };
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
-export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index: SpatialIndex, mods: Modifiers = NORMAL): { v: Vehicle; bumped: boolean } {
+export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index: SpatialIndex, mods: Modifiers = NORMAL): { v: Vehicle; bumped: boolean; impactSpeed: number } {
   const dt = clamp(dtSec, 0, MAX_DT);
   const throttle = clamp(input.throttle, -1, 1) * (v.wobbleSec > 0 ? 0.5 : 1);
   const steer = clamp(input.steer, -1, 1);
@@ -38,29 +45,49 @@ export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index:
   if (speed > cap) speed = Math.max(cap, speed - OVERSPEED_DECEL * dt);
   speed = clamp(speed, -MAX_REVERSE, Math.max(cap, speed));
 
-  // Steering scales with speed so a stopped scooter can't spin in place.
-  heading += steer * TURN_RATE * mods.grip * clamp(speed / 4, -1, 1) * dt;
+  const turnScale = speed < 0 ? -Math.max(PIVOT, Math.min(1, -speed / TURN_FULL_AT)) : Math.max(PIVOT, Math.min(1, speed / TURN_FULL_AT));
+  heading += steer * TURN_RATE * mods.grip * turnScale * dt;
+
+  // Street assist: when the player isn't steering, ease the heading onto the street's direction.
+  if (Math.abs(steer) < 0.1 && Math.abs(speed) > 1) {
+    const r = roadAt(index, pos);
+    if (r) {
+      const along = Math.atan2(r.dir.y, r.dir.x);
+      let diff = wrap(along - heading);
+      if (Math.abs(diff) > Math.PI / 2) diff = wrap(diff + Math.PI);   // the street runs both ways
+      if (Math.abs(diff) < ASSIST_MAX_ANGLE) heading += clamp(diff, -ASSIST_RATE * dt, ASSIST_RATE * dt);
+    }
+  }
 
   // Move in sub-steps of ≤ 1 m so we can't tunnel through thin walls.
   const travel = speed * dt;
   const steps = Math.max(1, Math.ceil(Math.abs(travel) / MAX_STEP_M));
   const dx = (Math.cos(heading) * travel) / steps, dy = (Math.sin(heading) * travel) / steps;
-  let bumped = false;
+  let bumped = false, scraped = false;
   const solid = (s: string) => s === 'building' || s === 'water';
+  const blocked = (q: Vec2) => solid(surfaceAt(index, q));
   // If we're already inside something solid (bad spawn, map overlap), let the scooter drive out.
   const stuck = solid(surface);
   for (let i = 0; i < steps; i++) {
     const next = { x: pos.x + dx, y: pos.y + dy };
-    if (!stuck && solid(surfaceAt(index, next))) { bumped = true; break; }
-    pos.x = next.x; pos.y = next.y;
+    if (stuck || !blocked(next)) { pos.x = next.x; pos.y = next.y; continue; }
+    // Glancing hit: slide along the wall on whichever axis is free, as long as it carries real
+    // forward motion. Head-on hits (nothing useful to slide along) are a proper bump.
+    const step = Math.hypot(dx, dy);
+    const options = [{ x: pos.x + dx, y: pos.y }, { x: pos.x, y: pos.y + dy }]
+      .filter(q => Math.hypot(q.x - pos.x, q.y - pos.y) > step * 0.35 && !blocked(q))
+      .sort((a, b) => Math.hypot(b.x - pos.x, b.y - pos.y) - Math.hypot(a.x - pos.x, a.y - pos.y));
+    if (!options.length) { bumped = true; break; }
+    pos.x = options[0].x; pos.y = options[0].y; scraped = true;
   }
 
   return {
     v: {
       pos, heading,
-      speed: bumped ? speed * BOUNCE : speed,
-      wobbleSec: bumped ? WOBBLE_SEC : Math.max(0, v.wobbleSec - dt),
+      speed: bumped ? speed * BOUNCE : scraped ? speed * SLIDE_KEEP : speed,
+      wobbleSec: bumped && Math.abs(speed) >= WOBBLE_FROM ? WOBBLE_SEC : Math.max(0, v.wobbleSec - dt),
     },
     bumped,
+    impactSpeed: bumped ? Math.abs(speed) : 0,
   };
 }

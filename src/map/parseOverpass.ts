@@ -48,12 +48,44 @@ function joinRing(parts: number[][]): number[] | null {
   return ring.length >= 4 && ring[0] === ring[ring.length - 1] ? ring : null;
 }
 
+/** Areas are cut to the map plus this margin, so a 40 km river doesn't cost 12k vertices per lookup. */
+export const AREA_CLIP_MARGIN_M = 100;
+type Rect = { x0: number; y0: number; x1: number; y1: number };
+
+/** Sutherland–Hodgman clip of a ring to an axis-aligned rectangle. Returns [] if nothing is left. */
+export function clipRing(ring: Vec2[], r: Rect): Vec2[] {
+  const edges: [(p: Vec2) => boolean, (a: Vec2, b: Vec2) => Vec2][] = [
+    [p => p.x >= r.x0, (a, b) => ({ x: r.x0, y: a.y + ((b.y - a.y) * (r.x0 - a.x)) / (b.x - a.x) })],
+    [p => p.x <= r.x1, (a, b) => ({ x: r.x1, y: a.y + ((b.y - a.y) * (r.x1 - a.x)) / (b.x - a.x) })],
+    [p => p.y >= r.y0, (a, b) => ({ x: a.x + ((b.x - a.x) * (r.y0 - a.y)) / (b.y - a.y), y: r.y0 })],
+    [p => p.y <= r.y1, (a, b) => ({ x: a.x + ((b.x - a.x) * (r.y1 - a.y)) / (b.y - a.y), y: r.y1 })],
+  ];
+  let out = ring;
+  for (const [inside, cross] of edges) {
+    const input = out;
+    out = [];
+    for (let i = 0; i < input.length; i++) {
+      const cur = input[i], prev = input[(i + input.length - 1) % input.length];
+      if (inside(cur)) { if (!inside(prev)) out.push(cross(prev, cur)); out.push(cur); }
+      else if (inside(prev)) out.push(cross(prev, cur));
+    }
+    if (!out.length) return [];
+  }
+  return out.length >= 3 ? out : [];
+}
+
 export function parseOverpass(json: unknown, bbox: BBox): MapData {
   const center = { lat: (bbox.south + bbox.north) / 2, lon: (bbox.west + bbox.east) / 2 };
   const proj = makeProjection(center);
   const sw = proj.toLocal(bbox.south, bbox.west);
   const ne = proj.toLocal(bbox.north, bbox.east);
   const out: MapData = { center, bounds: { w: ne.x - sw.x, h: sw.y - ne.y }, roads: [], areas: [], pois: [] };
+  const M = AREA_CLIP_MARGIN_M;
+  const clipRect = { x0: sw.x - M, y0: ne.y - M, x1: ne.x + M, y1: sw.y + M };
+  const pushArea = (id: string, kind: AreaKind, ring: Vec2[]) => {
+    const clipped = clipRing(ring, clipRect);
+    if (clipped.length) out.areas.push({ id, kind, ring: clipped });
+  };
 
   const elements = isObj(json) && Array.isArray(json.elements) ? json.elements.filter(isObj) : [];
   const nodes = new Map<number, OsmNode>();
@@ -109,7 +141,7 @@ export function parseOverpass(json: unknown, bbox: BBox): MapData {
     }
     const kind = areaKind(t);
     const ring = toRing(w.nodes);
-    if (kind && ring) out.areas.push({ id: `w${w.id}`, kind, ring });
+    if (kind && ring) pushArea(`w${w.id}`, kind, ring);
     if (ring) addAreaPoi(`w${w.id}`, t, ring);
   }
 
@@ -124,7 +156,7 @@ export function parseOverpass(json: unknown, bbox: BBox): MapData {
     const ids = joinRing(outers as number[][]);
     const ring = ids && toRing(ids);
     if (ring) {
-      out.areas.push({ id: `r${r.id}`, kind, ring });
+      pushArea(`r${r.id}`, kind, ring);
       addAreaPoi(`r${r.id}`, t, ring);
     }
   }

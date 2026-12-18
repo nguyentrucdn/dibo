@@ -4,6 +4,7 @@ import type { Area, MapData, Road } from '../map/types';
 /** Texture pixels per metre. 2 keeps the whole Old Quarter at ~32 MB of GPU memory. */
 export const PX_PER_M = 2;
 const TILE_M = 512;
+const SEAM_M = 1;   // tiles overlap by this much so no hairline gap shows between them when zoomed in
 export const MARGIN_M = 60;
 
 export const COLORS = {
@@ -36,8 +37,8 @@ export function buildMapTiles(scene: Phaser.Scene, map: MapData): void {
 
   for (let ty = wb.y; ty < wb.y + wb.h; ty += TILE_M)
     for (let tx = wb.x; tx < wb.x + wb.w; tx += TILE_M) {
-      const tile = { x0: tx, y0: ty, x1: tx + TILE_M, y1: ty + TILE_M };
-      const P = (p: { x: number; y: number }, dx = 0, dy = 0) => new Phaser.Math.Vector2((p.x + dx - tx) * PX_PER_M, (p.y + dy - ty) * PX_PER_M);
+      const tile = { x0: tx - SEAM_M, y0: ty - SEAM_M, x1: tx + TILE_M + SEAM_M, y1: ty + TILE_M + SEAM_M };
+      const P = (p: { x: number; y: number }, dx = 0, dy = 0) => new Phaser.Math.Vector2((p.x + dx - tx + SEAM_M) * PX_PER_M, (p.y + dy - ty + SEAM_M) * PX_PER_M);
       g.clear();
       const inTile = areas.filter(x => hits(x.bb, tile));
       const fillArea = (a: Area, color: number, dx = 0, dy = 0) => { g.fillStyle(color, 1); g.fillPoints(a.ring.map(p => P(p, dx, dy)), true); };
@@ -59,7 +60,7 @@ export function buildMapTiles(scene: Phaser.Scene, map: MapData): void {
         fillArea(a, COLORS.buildings[hash(a.id) % COLORS.buildings.length]);
         g.lineStyle(1, 0x000000, 0.15); g.strokePoints(a.ring.map(p => P(p)), true);
       }
-      const rt = scene.add.renderTexture(tx, ty, TILE_M * PX_PER_M, TILE_M * PX_PER_M).setOrigin(0).setScale(1 / PX_PER_M);
+      const rt = scene.add.renderTexture(tx - SEAM_M, ty - SEAM_M, (TILE_M + 2 * SEAM_M) * PX_PER_M, (TILE_M + 2 * SEAM_M) * PX_PER_M).setOrigin(0).setScale(1 / PX_PER_M);
       rt.draw(g, 0, 0);
     }
   g.destroy();

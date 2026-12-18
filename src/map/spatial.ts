@@ -1,10 +1,10 @@
-import type { Area, MapData, Vec2 } from './types';
+import type { Area, MapData, Road, Vec2 } from './types';
 
 export type Surface = 'road' | 'offroad' | 'building' | 'water';
 type Seg = { a: Vec2; b: Vec2; half: number; roadId: string };
 type Cell = { segs: Seg[]; areas: Area[] };
 
-export type SpatialIndex = { cellM: number; cells: Map<string, Cell>; segs: Seg[]; map: MapData };
+export type SpatialIndex = { cellM: number; cells: Map<string, Cell>; segs: Seg[]; map: MapData; roads: Map<string, Road> };
 
 const key = (cx: number, cy: number) => `${cx},${cy}`;
 
@@ -20,7 +20,7 @@ function cellsFor(idx: SpatialIndex, x0: number, y0: number, x1: number, y1: num
 }
 
 export function createSpatialIndex(map: MapData, cellM = 20): SpatialIndex {
-  const idx: SpatialIndex = { cellM, cells: new Map(), segs: [], map };
+  const idx: SpatialIndex = { cellM, cells: new Map(), segs: [], map, roads: new Map(map.roads.map(r => [r.id, r])) };
   for (const r of map.roads) {
     for (let i = 0; i + 1 < r.pts.length; i++) {
       const seg: Seg = { a: r.pts[i], b: r.pts[i + 1], half: r.widthM / 2, roadId: r.id };
@@ -56,18 +56,32 @@ export function closestOnSeg(p: Vec2, a: Vec2, b: Vec2): Vec2 {
 
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/**
+ * Half-width of the lane kept open where a street runs under a building. OSM maps archways and
+ * covered passages that way; without this they'd be invisible walls splitting the street.
+ */
+export const PASSAGE_HALF_M = 1.5;
+
 export function surfaceAt(idx: SpatialIndex, p: Vec2): Surface {
   const c = idx.cells.get(key(Math.floor(p.x / idx.cellM), Math.floor(p.y / idx.cellM)));
   if (!c) return 'offroad';
-  let water = false;
+  let building = false, water = false;
   for (const a of c.areas) {
     if (!pointInRing(p, a.ring)) continue;
-    if (a.kind === 'building') return 'building';
-    if (a.kind === 'water') water = true;
+    if (a.kind === 'building') building = true;
+    else if (a.kind === 'water') water = true;
   }
-  if (water) return 'water';
-  for (const s of c.segs) if (dist(p, closestOnSeg(p, s.a, s.b)) <= s.half) return 'road';
-  return 'offroad';
+  let road = false, lane = false;
+  for (const s of c.segs) {
+    const d = dist(p, closestOnSeg(p, s.a, s.b));
+    if (d <= s.half) road = true;
+    if (d <= Math.min(PASSAGE_HALF_M, s.half)) { lane = true; break; }
+  }
+  // Buildings beat the road's edges (facades), but not its middle (passages).
+  if (building) return lane ? 'road' : 'building';
+  // Roads beat water: that's how bridges over canals and rivers stay drivable.
+  if (road) return 'road';
+  return water ? 'water' : 'offroad';
 }
 
 export function nearestRoadPoint(idx: SpatialIndex, p: Vec2): { p: Vec2; roadId: string; dist: number } {
@@ -120,4 +134,37 @@ export function nearestDrivablePoint(idx: SpatialIndex, p: Vec2, maxDistM: numbe
         for (let d = 0; d <= len; d += 2) tryPoint({ x: s.a.x + ((s.b.x - s.a.x) * d) / len, y: s.a.y + ((s.b.y - s.a.y) * d) / len });
       }
   return best;
+}
+
+/** The road under p (nearest segment whose width covers p) and that segment's unit direction. */
+export function roadAt(idx: SpatialIndex, p: Vec2): { road: Road; dir: Vec2 } | null {
+  const c = idx.cells.get(key(Math.floor(p.x / idx.cellM), Math.floor(p.y / idx.cellM)));
+  let best: Seg | null = null, bestD = Infinity;
+  for (const s of c?.segs ?? []) {
+    const d = dist(p, closestOnSeg(p, s.a, s.b));
+    if (d <= s.half && d < bestD) { best = s; bestD = d; }
+  }
+  if (!best) return null;
+  const len = dist(best.a, best.b) || 1;
+  return { road: idx.roads.get(best.roadId)!, dir: { x: (best.b.x - best.a.x) / len, y: (best.b.y - best.a.y) / len } };
+}
+
+const NAME_NEAR_M = 15;
+
+/** Name of the street at p, or of the closest named street within 15 m; null if none. */
+export function streetNameAt(idx: SpatialIndex, p: Vec2): string | null {
+  const on = roadAt(idx, p);
+  if (on?.road.name) return on.road.name;
+  const cx = Math.floor(p.x / idx.cellM), cy = Math.floor(p.y / idx.cellM);
+  const r = Math.ceil(NAME_NEAR_M / idx.cellM);
+  let name: string | null = null, bestD = NAME_NEAR_M;
+  for (let x = cx - r; x <= cx + r; x++)
+    for (let y = cy - r; y <= cy + r; y++)
+      for (const s of idx.cells.get(key(x, y))?.segs ?? []) {
+        const n = idx.roads.get(s.roadId)?.name;
+        if (!n) continue;
+        const d = dist(p, closestOnSeg(p, s.a, s.b)) - s.half;
+        if (d <= bestD) { bestD = d; name = n; }
+      }
+  return name;
 }

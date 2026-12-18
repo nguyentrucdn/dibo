@@ -8,19 +8,19 @@ const map = loadFixtureMap();
 const d = (a: Poi, b: Poi) => Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y);
 
 describe('createOrder', () => {
-  it('picks distinct pickup/dropoff ≥ 300 m apart with a 60–180 s limit', () => {
+  it('picks distinct pickup/dropoff ≥ 300 m apart with a 90–300 s limit', () => {
     for (let s = 0; s < 100; s++) {
       const o = createOrder(map, createRng(s));
       expect(o.pickup.id).not.toBe(o.dropoff.id);
       expect(d(o.pickup, o.dropoff)).toBeGreaterThanOrEqual(300);
       expect(['shop', 'food', 'market']).toContain(o.pickup.kind);
-      expect(o.timeLimitSec).toBeGreaterThanOrEqual(60);
-      expect(o.timeLimitSec).toBeLessThanOrEqual(180);
+      expect(o.timeLimitSec).toBeGreaterThanOrEqual(90);
+      expect(o.timeLimitSec).toBeLessThanOrEqual(300);
     }
   });
-  it('time limit = clamp(round(dist/6 + 30), 60, 180)', () => {
+  it('time limit = clamp(round(dist/4 + 40), 90, 300)', () => {
     const o = createOrder(map, createRng(3));
-    const expected = Math.min(180, Math.max(60, Math.round(d(o.pickup, o.dropoff) / 6 + 30)));
+    const expected = Math.min(300, Math.max(90, Math.round(d(o.pickup, o.dropoff) / 4 + 40)));
     expect(o.timeLimitSec).toBe(expected);
   });
   it('throws with fewer than 2 POIs', () => {

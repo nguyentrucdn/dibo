@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { RunInput } from '../game/run';
-import { joystickToDrive } from './joystick';
+import { carKeysToDrive, joystickToDrive, keysToDrive } from './joystick';
+import { rotateVec, type ViewMode } from '../render/view';
 
 const STICK_R = 60;
 
@@ -41,18 +42,20 @@ export class Controls {
     scene.input.on('pointerupoutside', release);
   }
 
-  read(heading: number): RunInput {
+  /** camRotation turns screen directions back into the world when the follow view rotates the map. */
+  read(heading: number, view: ViewMode = 'map', camRotation = 0): RunInput {
     const k = this.keys;
     const honk = this.honkQueued;
     this.honkQueued = false;
     this.drawStick();
     if (this.stick) {
-      const v = { x: this.stick.cur.x - this.stick.base.x, y: this.stick.cur.y - this.stick.base.y };
+      const v = rotateVec({ x: this.stick.cur.x - this.stick.base.x, y: this.stick.cur.y - this.stick.base.y }, -camRotation);
       return { ...joystickToDrive(v, STICK_R, heading), honk };
     }
     if (!k) return { throttle: 0, steer: 0, honk };
-    const on = (...ks: Phaser.Input.Keyboard.Key[]) => (ks.some(x => x.isDown) ? 1 : 0);
-    return { throttle: on(k.up, k.w) - on(k.down, k.s), steer: on(k.right, k.d) - on(k.left, k.a), honk };
+    const on = (...ks: Phaser.Input.Keyboard.Key[]) => ks.some(x => x.isDown);
+    const dir = { up: on(k.up, k.w), down: on(k.down, k.s), left: on(k.left, k.a), right: on(k.right, k.d) };
+    return { ...(view === 'follow' ? carKeysToDrive(dir) : keysToDrive(dir, heading)), honk };
   }
 
   private drawStick() {
