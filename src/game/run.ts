@@ -57,6 +57,12 @@ export const activeStops = (s: RunState): Stop[] => s.quest.stops.filter(st => s
 export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestEnv): RunState {
   if (isOver(s)) return s;
   const dt = Math.min(Math.max(dtSec, 0), MAX_DT);
+  const def = QUESTS[s.quest.kind];
+  // A countdown (race) holds everything but the quest itself.
+  if (def.holding?.(s.quest)) {
+    def.tick?.(s.quest, dt, env, { pos: s.vehicle.pos, heading: s.vehicle.heading, fire: false, speed: 0, crashed: false });
+    return s;
+  }
   s.elapsedSec += dt;
 
   // Sub-step the vehicle so slow frames don't lose distance while the clock runs at full speed.
@@ -70,7 +76,8 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
   }
   let penalty = 0, mood = 0;
   s.bumpCooldownSec = Math.max(0, s.bumpCooldownSec - dt);
-  if (bumped && s.bumpCooldownSec === 0) { penalty += BUMP_PENALTY_SEC; mood += BUMP_MOOD; s.bumpCooldownSec = 1; }
+  const crashed = bumped && s.bumpCooldownSec === 0;
+  if (crashed) { penalty += BUMP_PENALTY_SEC; mood += BUMP_MOOD; s.bumpCooldownSec = 1; }
 
   s.chaos.forEach((ev, i) => {
     if (!s.chaosStarted[i] && s.elapsedSec >= ev.startAtSec) { s.chaosStarted[i] = true; ev.active = true; }
@@ -80,16 +87,16 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
     if (input.honk && ev.active && ev.onHonk) penalty += ev.onHonk(s.vehicle).timePenaltySec;
   });
 
+  if (def.noTimePenalties) penalty = 0;
   s.packageMood = Math.max(0, Math.min(100, s.packageMood + mood));
   s.quest.timeLeftSec = Math.max(0, s.quest.timeLeftSec - dt - penalty);
   revealAround(s.fog, s.vehicle.pos);
 
-  const def = QUESTS[s.quest.kind];
   // Space doubles as the fire button in quests that shoot; elsewhere it's the beep.
-  def.tick?.(s.quest, dt, env, { pos: s.vehicle.pos, heading: s.vehicle.heading, fire: input.honk });
+  def.tick?.(s.quest, dt, env, { pos: s.vehicle.pos, heading: s.vehicle.heading, fire: input.honk, speed: s.vehicle.speed, crashed });
   for (const stop of s.quest.stops.slice()) {
     if (s.quest.over !== false) break;
-    if (stop.status !== 'active' || dist(s.vehicle.pos, stop.target) > ARRIVE_M) continue;
+    if (stop.status !== 'active' || dist(s.vehicle.pos, stop.target) > (def.arriveM ?? ARRIVE_M)) continue;
     const fx = def.onArrive(s.quest, stop, env, { pos: s.vehicle.pos, packageMood: s.packageMood });
     if (fx.resetMood) s.packageMood = 100;
     if (fx.newChaosWindowSec !== undefined) {

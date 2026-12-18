@@ -3,7 +3,7 @@ import { startRun, stepRun, isOver, goalArrows, type RunState } from '../../src/
 import { pickupTimeFor, timeLimitFor } from '../../src/game/orders';
 import { QUESTS } from '../../src/game/quests';
 import { createFog, percentRevealed } from '../../src/game/fog';
-import { createSpatialIndex, surfaceAt, roadAt } from '../../src/map/spatial';
+import { createSpatialIndex, surfaceAt, roadAt, nearestRoadPoint } from '../../src/map/spatial';
 import { loadFixtureMap } from '../fixtures';
 
 const map = loadFixtureMap();
@@ -199,5 +199,54 @@ describe('combo chaos over a long chain (review fix)', () => {
       const spent = r.chaos.filter((c, i) => r.chaosStarted[i] && (!c.active || c.obstacles.length === 0));
       expect(spent, `seed ${seed}`).toHaveLength(0);
     }
+  });
+});
+
+describe('run hooks used by the street race', () => {
+  const hanoi = JSON.parse(readFileSync('public/cities/hanoi-old-quarter.json', 'utf8'));
+  const henv = { map: hanoi, index: createSpatialIndex(hanoi), featured: new Set<string>(), level: 1 };
+  const go = { throttle: 1, steer: 0, honk: false };
+  const race = () => startRun(henv, createFog(hanoi), 1, 'race');
+  it('holding (the countdown) freezes the vehicle and the clock but still ticks the quest', () => {
+    const r = race(), at = { ...r.vehicle.pos }, left = r.quest.timeLeftSec;
+    for (let i = 0; i < 120; i++) stepRun(r, go, 1 / 60, henv);
+    expect(r.vehicle.pos).toEqual(at);
+    expect(r.quest.timeLeftSec).toBe(left);
+    expect(r.quest.race!.countdown).toBeCloseTo(1, 1);
+    for (let i = 0; i < 150; i++) stepRun(r, go, 1 / 60, henv);   // 1 s more countdown, then 1.5 s driving
+    expect(Math.hypot(r.vehicle.pos.x - at.x, r.vehicle.pos.y - at.y)).toBeGreaterThan(1);
+  });
+  it('noTimePenalties: crashes cost no seconds', () => {
+    const r = race();
+    for (let i = 0; i < 200; i++) stepRun(r, idle, 1 / 60, henv);
+    // A building right on the street edge: ram it at full speed, five times (a crash costs 2 s elsewhere).
+    const wall = hanoi.areas.find((a: { kind: string; ring: { x: number; y: number }[] }) => {
+      if (a.kind !== 'building') return false;
+      const c = a.ring[0], p = nearestRoadPoint(henv.index, c);
+      return p.dist > 1.5 && p.dist < 4;
+    });
+    const ring: { x: number; y: number }[] = wall.ring;
+    const corner = { x: ring.reduce((t, p) => t + p.x, 0) / ring.length, y: ring.reduce((t, p) => t + p.y, 0) / ring.length };
+    const road = nearestRoadPoint(henv.index, corner).p;
+    const left = r.quest.timeLeftSec, startedAt = r.elapsedSec;
+    let crashes = 0;
+    for (let k = 0; k < 5; k++) {
+      r.vehicle = { pos: { ...road }, heading: Math.atan2(corner.y - road.y, corner.x - road.x), speed: 14, wobbleSec: 0 };
+      const before = r.bumpCooldownSec;
+      for (let i = 0; i < 72; i++) { stepRun(r, { throttle: 1, steer: 0, honk: false }, 1 / 60, henv); if (r.bumpCooldownSec > before + 0.5) { crashes++; break; } }
+      for (let i = 0; i < 70; i++) stepRun(r, idle, 1 / 60, henv);
+    }
+    expect(crashes).toBeGreaterThanOrEqual(3);
+    const elapsed = r.elapsedSec - startedAt;
+    expect(left - r.quest.timeLeftSec).toBeCloseTo(elapsed, 1);
+  });
+  it('arriveM sets the stop radius: 13 m from a gate is not there yet, 11 m is', () => {
+    const r = race();
+    for (let i = 0; i < 200; i++) stepRun(r, idle, 1 / 60, henv);
+    const g = r.quest.stops[0];
+    r.vehicle.pos = { x: g.target.x + 13, y: g.target.y }; r.vehicle.speed = 0;
+    stepRun(r, idle, 1 / 60, henv); expect(g.status).toBe('active');
+    r.vehicle.pos = { x: g.target.x + 11, y: g.target.y }; r.vehicle.speed = 0;
+    stepRun(r, idle, 1 / 60, henv); expect(g.status).toBe('done');
   });
 });

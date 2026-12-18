@@ -9,7 +9,10 @@ export type SaveData = {
   places?: SavedPlace[];
   /** Longest combo chain per city/place. */
   bestChain?: Record<string, number>;
+  /** Best street-race run per city/place: time, the path for the ghost, and which course it was on. */
+  raceBest?: Record<string, RaceRecord>;
 };
+export type RaceRecord = { timeSec: number; path: number[]; course: string };
 export type SavedPlace = { id: string; name: string; lat: number; lon: number };
 
 export const SAVE_KEY = 'dibo.save';
@@ -34,10 +37,40 @@ export function loadSave(storage: Storage): SaveData {
   try {
     const raw = storage.getItem(SAVE_KEY);
     const v: unknown = raw ? JSON.parse(raw) : null;
-    return isSave(v) ? v : defaultSave();
+    return isSave(v) ? cleanRaceBest(v) : defaultSave();
   } catch {
     return defaultSave();
   }
+}
+
+const isRaceRecord = (r: unknown): r is RaceRecord => {
+  if (typeof r !== 'object' || r === null) return false;
+  const x = r as Record<string, unknown>;
+  return typeof x.timeSec === 'number' && Number.isFinite(x.timeSec) && typeof x.course === 'string' &&
+    Array.isArray(x.path) && x.path.every(n => typeof n === 'number' && Number.isFinite(n));
+};
+
+/** Race records are a bonus: a bad one is dropped on its own, never costing the rest of the save. */
+function cleanRaceBest(s: SaveData): SaveData {
+  const rb: unknown = s.raceBest;
+  if (rb === undefined) return s;
+  const { raceBest: _drop, ...rest } = s;
+  if (typeof rb !== 'object' || rb === null || Array.isArray(rb)) return rest;
+  const kept = Object.fromEntries(Object.entries(rb).filter(([, r]) => isRaceRecord(r)));
+  return { ...rest, raceBest: kept };
+}
+
+/** Your best run on this exact course, or null (none yet, or it was on an older version of the course). */
+export function bestRaceFor(s: SaveData, cityId: string, course: string): { timeSec: number; path: number[] } | null {
+  const r = s.raceBest?.[cityId];
+  return r && r.course === course ? { timeSec: r.timeSec, path: r.path } : null;
+}
+
+/** Keep a finished race if it's the first, faster, or the old record was on a different course. */
+export function recordRace(s: SaveData, cityId: string, course: string, timeSec: number, path: number[]): { save: SaveData; best: number; isNewBest: boolean } {
+  const prev = bestRaceFor(s, cityId, course);
+  if (prev && timeSec >= prev.timeSec) return { save: s, best: prev.timeSec, isNewBest: false };
+  return { save: { ...s, raceBest: { ...s.raceBest, [cityId]: { timeSec, path, course } } }, best: timeSec, isNewBest: true };
 }
 
 export function writeSave(storage: Storage, s: SaveData): void {
@@ -71,7 +104,7 @@ export function addRecentPlace(s: SaveData, place: SavedPlace): SaveData {
 export type QuestChoice = QuestKind | 'surprise';
 export type Settings = { view: 'map' | 'follow'; quest: QuestChoice };
 export const SETTINGS_KEY = 'dibo.settings';
-const QUEST_KINDS: QuestKind[] = ['classic', 'batch', 'combo', 'fight'];
+const QUEST_KINDS: QuestKind[] = ['classic', 'batch', 'combo', 'fight', 'taxi', 'pup', 'race'];
 const QUEST_CHOICES: readonly string[] = [...QUEST_KINDS, 'surprise'];
 
 /** Each field falls back on its own, so an unknown quest never costs you your view choice. */

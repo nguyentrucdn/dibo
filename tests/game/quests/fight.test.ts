@@ -13,6 +13,8 @@ import { STRINGS } from '../../../src/strings';
 const hanoi: MapData = JSON.parse(readFileSync('public/cities/hanoi-old-quarter.json', 'utf8'));
 const henv: QuestEnv = { map: hanoi, index: createSpatialIndex(hanoi), featured: new Set(), level: 1 };
 const F = QUESTS.fight;
+/** Fight ignores speed/crashes; fill them in so each call reads like the game's. */
+const ftick = (q: QuestState, dt: number, env: QuestEnv, c: { pos: Vec2; heading: number; fire: boolean }) => F.tick!(q, dt, env, { speed: 0, crashed: false, ...c });
 const d = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 
 // An open test yard: a long road along y = 0, and a wall standing off the road at x = 100..102, y = 20..60.
@@ -36,7 +38,7 @@ const mon = (q: QuestState, kind: Monster['kind'], pos: Vec2, hp = MONSTERS[kind
   q.fight!.monsters.push(m); return m;
 };
 const tick = (q: QuestState, secs: number, at: Vec2, heading = 0, fireFirst = false, env = yenv) => {
-  for (let t = 0, i = 0; t < secs; t += 1 / 60, i++) F.tick!(q, 1 / 60, env, { pos: at, heading, fire: fireFirst && i === 0 });
+  for (let t = 0, i = 0; t < secs; t += 1 / 60, i++) ftick(q, 1 / 60, env, { pos: at, heading, fire: fireFirst && i === 0 });
 };
 
 describe('fight quest (Monster mayhem)', () => {
@@ -89,7 +91,7 @@ describe('fight quest (Monster mayhem)', () => {
       const q = quiet();
       q.fight!.castle = { pos: { x: 0, y: 0 }, r: 40, gates: [{ x: 50, y: 0 }, { x: -50, y: 0 }, { x: 0, y: 50 }, { x: 0, y: -50 }].map(p => nearestNode(g, p)) };
       const m = mon(q, 'slime', { ...from });
-      for (let t = 0; t < 120 && q.over === false; t += 1 / 20) F.tick!(q, 1 / 20, renv, { pos: { x: 0, y: 400 }, heading: 0, fire: false });
+      for (let t = 0; t < 120 && q.over === false; t += 1 / 20) ftick(q, 1 / 20, renv, { pos: { x: 0, y: 400 }, heading: 0, fire: false });
       expect(q.over).toBe('overrun');
       expect(Math.sign(m.pos.x)).toBe(sign);
     }
@@ -100,18 +102,18 @@ describe('fight quest (Monster mayhem)', () => {
     const home = q.fight!.castle.pos, m = q.fight!.monsters[0];
     const away = hanoi.roads.map(r => r.pts[0]).find(p => d(p, home) > 600 && d(p, m.pos) > 300)!;
     const before = d(m.pos, home);
-    for (let t = 0; t < 10; t += 1 / 30) F.tick!(q, 1 / 30, henv, { pos: away, heading: 0, fire: false });
+    for (let t = 0; t < 10; t += 1 / 30) ftick(q, 1 / 30, henv, { pos: away, heading: 0, fire: false });
     expect(d(m.pos, home)).toBeLessThan(before - 10);
     // Stand right next to one: it turns on you.
     const q2 = quiet(); q2.fight!.castle = { pos: { x: 400, y: 0 }, r: 10, gates: [] };
     const c = mon(q2, 'slime', { x: 20, y: 0 });
-    for (let t = 0; t < 2; t += 1 / 60) F.tick!(q2, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: Math.PI, fire: false });
+    for (let t = 0; t < 2; t += 1 / 60) ftick(q2, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: Math.PI, fire: false });
     expect(c.pos.x).toBeLessThan(20);                      // toward you, away from the castle at x = 400
   });
   it('a monster reaching the castle wall breaks in and loses the map', () => {
     const q = quiet(); q.fight!.castle = { pos: { x: 300, y: 0 }, r: 20, gates: [] };
     mon(q, 'slime', { x: 300 - 20 - WALL_M + 1, y: 0 });
-    F.tick!(q, 1 / 60, yenv, { pos: { x: -150, y: 0 }, heading: 0, fire: false });
+    ftick(q, 1 / 60, yenv, { pos: { x: -150, y: 0 }, heading: 0, fire: false });
     expect(q.over).toBe('overrun');
     expect(F.result(q, 100)).toMatchObject({ success: false, stars: 0 });
     expect(F.result(q, 100).lines[0]).toBe(STRINGS.overrun);
@@ -131,18 +133,18 @@ describe('fight quest (Monster mayhem)', () => {
   });
   it('firing shoots forward; a second shot needs the cooldown', () => {
     const q = quiet();
-    F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: Math.PI / 2, fire: true });
+    ftick(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: Math.PI / 2, fire: true });
     expect(q.fight!.shots).toHaveLength(1);
     expect(q.fight!.shots[0].dir.y).toBeCloseTo(1);
-    F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: true });
+    ftick(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: true });
     expect(q.fight!.shots).toHaveLength(1);
     tick(q, FIRE_COOLDOWN_SEC, { x: 0, y: 0 });
-    F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: true });
+    ftick(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: true });
     expect(q.fight!.shots).toHaveLength(2);
   });
   it('shots leave from the tank barrel, a few metres ahead', () => {
     const q = quiet();
-    F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: Math.PI / 2, fire: true });
+    ftick(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: Math.PI / 2, fire: true });
     const s = q.fight!.shots[0];
     expect(s.pos.x).toBeCloseTo(0);
     expect(s.pos.y).toBeGreaterThanOrEqual(MUZZLE_M);
@@ -157,13 +159,13 @@ describe('fight quest (Monster mayhem)', () => {
   });
   it('goo only hurts monsters at or below your weapon level; tougher ones go bonk', () => {
     const q = quiet(); const z = mon(q, 'zombie', { x: 30, y: 0 });
-    F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: true });      // weapon 1 vs zombie level 2
+    ftick(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: true });      // weapon 1 vs zombie level 2
     tick(q, 0.75, { x: -300, y: 0 });                                                  // the goo lands; the bonk puff is still up
     expect(z.hp).toBe(3);
     expect(q.fight!.poofs.some(p => p.bonk)).toBe(true);
     tick(q, 0.25, { x: -300, y: 0 });
     q.counters.weapon = 2;
-    F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: true });
+    ftick(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: true });
     tick(q, 1.5, { x: -300, y: 0 });
     expect(z.hp).toBe(2);
   });
@@ -186,17 +188,17 @@ describe('fight quest (Monster mayhem)', () => {
     q.fight!.wave = 1; q.fight!.toSpawn = 8;               // slimes, ghosts and zombies
     const at = hanoi.roads[40].pts[0];
     for (let t = 0; t < 40; t += 1 / 30) {
-      F.tick!(q, 1 / 30, henv, { pos: at, heading: 0, fire: false });
+      ftick(q, 1 / 30, henv, { pos: at, heading: 0, fire: false });
       for (const m of q.fight!.monsters) expect(surfaceAt(henv.index, m.pos), m.kind).toBe('road');
     }
   });
   it('a touch costs a heart, the monster poofs, and you are safe for a moment', () => {
     const q = quiet();
     mon(q, 'slime', { x: 1, y: 0 }); mon(q, 'slime', { x: -1, y: 0 });
-    F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
+    ftick(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
     expect(q.counters.hearts).toBe(HEARTS - 1);
     expect(q.fight!.monsters).toHaveLength(1);
-    F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
+    ftick(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
     expect(q.counters.hearts).toBe(HEARTS - 1);
   });
   it('clearing a wave starts the next; clearing the last wins the map', () => {
@@ -223,7 +225,7 @@ describe('fight quest (Monster mayhem)', () => {
   it('losing the last heart ends the run: no stars, coins for zaps only', () => {
     const q = quiet(); q.counters.hearts = 1; q.counters.zaps = 7;
     mon(q, 'slime', { x: 1, y: 0 });
-    F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
+    ftick(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
     expect(q.over).toBe('defeated');
     expect(F.result(q, 100)).toMatchObject({ success: false, stars: 0, coins: 21 });
     expect(F.result(q, 100).lines).toEqual([STRINGS.knockedOut, STRINGS.fightWaveReached(1, 4)]);
@@ -258,7 +260,7 @@ describe('fight quest (Monster mayhem)', () => {
 });
 
 describe('weapon power-ups', () => {
-  const fire = (q: QuestState) => F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: true });
+  const fire = (q: QuestState) => ftick(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: true });
   it('you start with a level-1 blaster and no power-ups out', () => {
     const q = F.start(henv, 1).quest;
     expect(q.counters.weapon).toBe(1);
@@ -268,7 +270,7 @@ describe('weapon power-ups', () => {
   it('power-ups appear on open ground 40–200 m away, at most 3 at a time', () => {
     const q = F.start(henv, 2).quest; q.fight!.spawnInSec = 1e9; q.fight!.monsters = []; q.fight!.toSpawn = 999;
     const at = { ...hanoi.roads[40].pts[0] };
-    for (let t = 0; t < 40; t += 1 / 60) F.tick!(q, 1 / 60, henv, { pos: at, heading: 0, fire: false });
+    for (let t = 0; t < 40; t += 1 / 60) ftick(q, 1 / 60, henv, { pos: at, heading: 0, fire: false });
     expect(q.fight!.items.length).toBeGreaterThanOrEqual(1);
     expect(q.fight!.items.length).toBeLessThanOrEqual(MAX_ITEMS); expect(MAX_ITEMS).toBe(3);
     for (const it of q.fight!.items) {
@@ -288,7 +290,7 @@ describe('weapon power-ups', () => {
     const q = quiet();
     for (let i = 0; i < 5; i++) {
       q.fight!.items.push({ id: i, pos: { x: 2, y: 0 }, ttl: 10 });
-      F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
+      ftick(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
     }
     expect(q.counters.weapon).toBe(4);
     expect(q.fight!.items).toEqual([]);
@@ -307,10 +309,10 @@ describe('weapon power-ups', () => {
   it('getting hit costs a weapon level too (never below 1)', () => {
     const q = quiet(); q.counters.weapon = 3;
     mon(q, 'slime', { x: 1, y: 0 });
-    F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
+    ftick(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
     expect(q.counters.weapon).toBe(2);
     const q2 = quiet(); mon(q2, 'slime', { x: 1, y: 0 });
-    F.tick!(q2, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
+    ftick(q2, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
     expect(q2.counters.weapon).toBe(1);
   });
 });

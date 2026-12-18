@@ -72,7 +72,8 @@ export class HudScene extends Phaser.Scene {
     const W = this.scale.width, H = this.scale.height;
     const left = s.quest.timeLeftSec;
     const hud = QUESTS[s.quest.kind].hud(s.quest);
-    this.timer.setPosition(W / 2, 14).setText(`${Math.ceil(left)}s`).setColor(left < 15 ? '#d33' : '#222');
+    // Most quests count down; a race shows its own clock counting up.
+    this.timer.setPosition(W / 2, 14).setText(hud.timer ?? `${Math.ceil(left)}s`).setColor(!hud.timer && left < 15 ? '#d33' : '#222');
     // Phones: no room beside the timer (Menu/View buttons), so the combo badge goes under it.
     const narrowHud = W < 520;
     const taskY = narrowHud && hud.badge ? 84 : 54;
@@ -101,15 +102,23 @@ export class HudScene extends Phaser.Scene {
     const fighting = s.quest.kind === 'fight';
     const f = s.quest.fight;
     this.drawRadar(s, camRot, W < 520);
-    this.banner.setVisible(!!f && f.bannerSec > 0);
+    // Big centre text: a new fight wave, or the race's 3-2-1-Go!
+    const race = s.quest.race, countdown = !!race && (race.countdown > 0 || race.raceSec < 1);
+    this.banner.setVisible((!!f && f.bannerSec > 0) || countdown);
     if (f && f.bannerSec > 0) this.banner.setText(STRINGS.waveBanner(f.wave + 1, WAVES.length)).setPosition(W / 2, H * 0.3).setAlpha(Math.min(1, f.bannerSec));
-    this.moodLabel.setVisible(!fighting);
+    if (race && countdown) {
+      const frac = race.countdown > 0 ? race.countdown % 1 : 1 - race.raceSec;
+      this.banner.setText(hud.task).setPosition(W / 2, H * 0.32).setAlpha(Math.min(1, 0.3 + frac)).setScale(1.6 + frac * 0.6);
+    } else this.banner.setScale(1);
+    // Only food deliveries carry a package; other quests hide its mood bar.
+    const carrying = s.quest.kind === 'classic' || s.quest.kind === 'batch' || s.quest.kind === 'combo';
+    this.moodLabel.setVisible(carrying);
     const hint = fighting ? (this.pendingView === 'follow' ? STRINGS.fightFollowHint : STRINGS.fightHint)
       : this.pendingView === 'follow' ? STRINGS.followHint : STRINGS.honkHint;
     if (this.hint.text !== hint) this.hint.setText(hint);
-    if (!fighting) this.mood.fillStyle(0xffffff, 0.85).fillRoundedRect(12, 14, 124, 30, 8);
+    if (carrying) this.mood.fillStyle(0xffffff, 0.85).fillRoundedRect(12, 14, 124, 30, 8);
     const m = s.packageMood / 100;
-    if (!fighting) this.mood.fillStyle(m > 0.7 ? 0x4caf50 : m > 0.4 ? 0xffb300 : 0xe53935, 1).fillRoundedRect(18, 30, 112 * m, 8, 4);
+    if (carrying) this.mood.fillStyle(m > 0.7 ? 0x4caf50 : m > 0.4 ? 0xffb300 : 0xe53935, 1).fillRoundedRect(18, 30, 112 * m, 8, 4);
 
     // Goal arrows orbiting the scooter: one per active stop (batch shows its drop numbers).
     const r = 66;
@@ -132,18 +141,36 @@ export class HudScene extends Phaser.Scene {
     });
   }
 
-  /** Fight radar: you in the middle, monsters red (bigger = tougher), ⚡ yellow, the castle blue (sized to scale). */
+  /**
+   * Radar: you in the middle. Fight: monsters red (bigger = tougher), ⚡ yellow, the castle blue (to scale).
+   * Runaway pup: only the latest woof, as a pulsing yellow ring (never the pup itself).
+   */
   private drawRadar(s: RunState, camRot: number, narrow: boolean) {
     const g = this.radar;
     g.clear();
-    const f = s.quest.fight;
-    if (!f) return;
+    const f = s.quest.fight, pup = s.quest.pup;
+    if (!f && !pup) return;
     const R = narrow ? 48 : 58, RANGE = 300;
     const cx = 12 + R, cy = (narrow ? 128 : 14) + R;
     g.fillStyle(0x0b2a1f, 0.72).fillCircle(cx, cy, R);
     g.lineStyle(1, 0x7cff9a, 0.35).strokeCircle(cx, cy, R * 0.5).strokeCircle(cx, cy, R);
     g.lineBetween(cx - R, cy, cx + R, cy).lineBetween(cx, cy - R, cx, cy + R);
     const at = (p: { x: number; y: number }) => { const b = radarBlip(p, s.vehicle.pos, camRot, RANGE, R - 4); return { x: cx + b.x, y: cy + b.y, rim: b.clamped }; };
+    if (pup) {
+      if (pup.woof) {
+        const w = at(pup.woof.pos), r = 4 + (1 - pup.woof.ttl / 2.5) * 6;
+        g.lineStyle(2.5, 0xffd600, Math.min(1, pup.woof.ttl)).strokeCircle(w.x, w.y, r);
+        g.fillStyle(0xffd600, 1).fillCircle(w.x, w.y, 2.5);
+      }
+    } else if (f) this.radarFight(g, f, at, R);
+    // You: a small arrow pointing where you drive.
+    const a = s.vehicle.heading + camRot, tip = (o: number, d: number) => ({ x: cx + Math.cos(a + o) * d, y: cy + Math.sin(a + o) * d });
+    const p1 = tip(0, 7), p2 = tip(2.5, 5), p3 = tip(-2.5, 5);
+    g.fillStyle(0xffffff, 1).fillTriangle(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+  }
+
+  private radarFight(g: Phaser.GameObjects.Graphics, f: NonNullable<RunState['quest']['fight']>, at: (p: { x: number; y: number }) => { x: number; y: number; rim: boolean }, R: number) {
+    const RANGE = 300;
     // The castle: a square to scale (at least big enough to spot), with tower dots at its corners.
     const home = at(f.castle.pos), hs = Math.max(5, (f.castle.r * 0.72 * (R - 4)) / RANGE);
     g.fillStyle(0x42a5f5, home.rim ? 0.6 : 0.9).lineStyle(1.5, 0xffffff, 1).fillRect(home.x - hs, home.y - hs, 2 * hs, 2 * hs).strokeRect(home.x - hs, home.y - hs, 2 * hs, 2 * hs);
@@ -154,10 +181,6 @@ export class HudScene extends Phaser.Scene {
       const p = at(m.pos), r = 2 + MONSTERS[m.kind].tier;
       g.fillStyle(0xff5252, p.rim ? 0.6 : 1).fillCircle(p.x, p.y, r);
     }
-    // You: a small arrow pointing where you drive.
-    const a = s.vehicle.heading + camRot, tip = (o: number, d: number) => ({ x: cx + Math.cos(a + o) * d, y: cy + Math.sin(a + o) * d });
-    const p1 = tip(0, 7), p2 = tip(2.5, 5), p3 = tip(-2.5, 5);
-    g.fillStyle(0xffffff, 1).fillTriangle(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
   }
 }
 

@@ -4,9 +4,14 @@ import { goalArrows, isOver, startRun, stepRun, type RunState } from '../game/ru
 import { QUESTS, type QuestEnv } from '../game/quests';
 import type { Castle, Monster, MonsterKind } from '../game/quests/types';
 import { monsterDataUri, monsterPose, monsterTexture } from '../render/monsterArt';
+import { RIDER_SVG, TAXI_SVG, riderTexture } from '../render/taxiArt';
+import { PUP_SVG, pupPose, pupScale } from '../render/pupArt';
+import { SEE_M } from '../game/quests/pup';
+import type { RiderKind } from '../game/quests/types';
 import { BARREL_SVG, HULL_SVG, PX_PER_UNIT, TURRET_SVG, TURRET_X, barrelOffsets, recoilAt, svgDataUri } from '../render/tankArt';
 import { MONSTERS, SHOTS_AT, WALL_M } from '../game/quests/fight';
-import { applyRun, loadSettings, recordChain, resolveQuest, writeSave, writeSettings } from '../game/save';
+import { applyRun, bestRaceFor, loadSettings, recordChain, recordRace, resolveQuest, writeSave, writeSettings } from '../game/save';
+import { NEW_BEST_COINS, SAMPLE_SEC, fmtTime } from '../game/quests/race';
 import { createRng } from '../game/rng';
 import { STRINGS } from '../strings';
 import { buildMapTiles, worldBounds } from '../render/drawMap';
@@ -20,6 +25,15 @@ import type { ResultData } from './ResultScene';
 
 /** Pixels per metre on screen: bigger screens see the same ~250 m, phones stay readable. */
 const zoomFor = (w: number, h: number) => Phaser.Math.Clamp(Math.min(w, h) / 150, 3.5, 5.5);
+/** The delivery scooter (also the race ghost), in vehicle units facing +x. */
+function drawScooter(g: Phaser.GameObjects.Graphics): Phaser.GameObjects.Graphics {
+  g.fillStyle(0x000000, 0.2).fillEllipse(0.4, 0.5, 5, 2.6);
+  g.fillStyle(0xff7a1a, 1).lineStyle(0.35, 0x7a3200, 1);
+  g.fillRoundedRect(-2.2, -1.1, 4.4, 2.2, 0.8).strokeRoundedRect(-2.2, -1.1, 4.4, 2.2, 0.8);
+  g.fillStyle(0xfff3c4, 1).fillCircle(1.4, 0, 0.6);           // headlight / rider helmet
+  g.fillStyle(0x7a3200, 1).fillRect(-2.0, -0.7, 1.2, 1.4);     // delivery box
+  return g;
+}
 const SCOOTER_SCALE = 2.2;          // drawn ~10 m long: chunky and easy to see, collision is still a point
 const LOOK_AHEAD_S = 1.6;           // camera leads the scooter by this many seconds of travel
 
@@ -40,6 +54,15 @@ export class RunScene extends Phaser.Scene {
 
   /** One sprite per live monster, with what it needs for facing and the hit flash. */
   private barrels: Phaser.GameObjects.Image[] = [];
+  private riderFace!: Phaser.GameObjects.Image;
+  private ghost!: Phaser.GameObjects.Container;
+  private ghostPath: number[] | null = null;
+  private pupImg!: Phaser.GameObjects.Image;
+  private woofText!: Phaser.GameObjects.Text;
+  private pupLastX = 0;
+  private pupLastY = 0;
+  private pupFlip = false;
+  private bubble!: Phaser.GameObjects.Text;
   private lastCooldown = 0;
   private sinceFire = 1;
   private monsterSprites = new Map<number, { img: Phaser.GameObjects.Image; lastX: number; lastY: number; lastHp: number; flash: number; flip: boolean }>();
@@ -52,7 +75,8 @@ export class RunScene extends Phaser.Scene {
       if (!this.textures.exists(monsterTexture(k))) this.load.svg(monsterTexture(k), monsterDataUri(k), { width: 256, height: 256 });
     }
     // The tank, in layers (hull, barrel, turret), rasterised at 4× for crisp zoom.
-    for (const [key, art, w, h] of [['tank-hull', HULL_SVG, 128, 128], ['tank-turret', TURRET_SVG, 64, 64], ['tank-barrel', BARREL_SVG, 62, 16]] as const) {
+    for (const [key, art, w, h] of [['tank-hull', HULL_SVG, 128, 128], ['tank-turret', TURRET_SVG, 64, 64], ['tank-barrel', BARREL_SVG, 62, 16], ['taxi', TAXI_SVG, 128, 128], ['pup', PUP_SVG, 128, 128],
+      ...(Object.keys(RIDER_SVG) as RiderKind[]).map(k => [riderTexture(k), RIDER_SVG[k], 64, 64] as const)] as const) {
       if (!this.textures.exists(key)) this.load.svg(key, svgDataUri(art), { width: w * 4, height: h * 4 });
     }
   }
@@ -74,12 +98,13 @@ export class RunScene extends Phaser.Scene {
     this.markerNums = Array.from({ length: 4 }, () => this.add.text(0, 0, '', { fontFamily: 'system-ui, sans-serif', fontSize: '40px', color: '#fff', fontStyle: 'bold' })
       .setStroke('#000', 6).setOrigin(0.5).setScale(0.12).setDepth(4.5).setVisible(false));
 
-    const body = this.add.graphics();
-    body.fillStyle(0x000000, 0.2).fillEllipse(0.4, 0.5, 5, 2.6);
-    body.fillStyle(0xff7a1a, 1).lineStyle(0.35, 0x7a3200, 1);
-    body.fillRoundedRect(-2.2, -1.1, 4.4, 2.2, 0.8).strokeRoundedRect(-2.2, -1.1, 4.4, 2.2, 0.8);
-    body.fillStyle(0xfff3c4, 1).fillCircle(1.4, 0, 0.6);           // headlight / rider helmet
-    body.fillStyle(0x7a3200, 1).fillRect(-2.0, -0.7, 1.2, 1.4);     // delivery box
+    const body = drawScooter(this.add.graphics());
+    // Street race: your best run on this course replays as a see-through ghost scooter.
+    const race = this.state.quest.race;
+    const best = race ? bestRaceFor(ctx.save, ctx.city.id, race.course) : null;
+    if (race && best) race.bestSec = best.timeSec;
+    this.ghostPath = best?.path ?? null;
+    this.ghost = this.add.container(0, 0, [drawScooter(this.add.graphics())]).setDepth(5.9).setScale(SCOOTER_SCALE).setAlpha(0.45).setVisible(false);
     // Monster mayhem drives a cartoon tank instead: hull, then barrels (they recoil and multiply with the
     // blaster level), then the turret on top. Art is PX_PER_UNIT px per vehicle unit.
     const u = (px: number) => px / PX_PER_UNIT;
@@ -89,8 +114,20 @@ export class RunScene extends Phaser.Scene {
     const tank = this.add.container(0, 0, [hull, ...this.barrels, turret]);
     this.lastCooldown = 0; this.sinceFire = 1;
     const isTank = this.state.quest.kind === 'fight';
-    body.setVisible(!isTank); tank.setVisible(isTank);
-    this.scooter = this.add.container(this.state.vehicle.pos.x, this.state.vehicle.pos.y, [body, tank]).setDepth(6).setScale(SCOOTER_SCALE);
+    // Taxi! drives a yellow cab, drawn at the same scale as the tank.
+    const cab = this.add.image(0, 0, 'taxi').setDisplaySize(u(128), u(128));
+    const isTaxi = this.state.quest.kind === 'taxi';
+    body.setVisible(!isTank && !isTaxi); tank.setVisible(isTank); cab.setVisible(isTaxi);
+    // A waiting passenger's face floats over their pickup; what they say pops up over the cab.
+    this.riderFace = this.add.image(0, 0, riderTexture('hurry')).setDepth(5.5).setVisible(false);
+    this.bubble = this.add.text(0, 0, '', { fontFamily: 'system-ui, sans-serif', fontSize: '40px', color: '#222', backgroundColor: '#ffffff', padding: { x: 14, y: 8 } })
+      .setOrigin(0.5, 1).setScale(0.12).setDepth(7).setVisible(false);
+    // Runaway pup: the dog (only when it's close) and its woofs, both above the fog so they can be found.
+    this.pupImg = this.add.image(0, 0, 'pup').setOrigin(0.5, 0.75).setDepth(5.4).setVisible(false);
+    this.woofText = this.add.text(0, 0, STRINGS.woof, { fontFamily: 'system-ui, sans-serif', fontSize: '40px', color: '#5d3412', fontStyle: 'bold', backgroundColor: '#fff8e1', padding: { x: 14, y: 8 } })
+      .setOrigin(0.5).setScale(0.14).setDepth(5.6).setVisible(false);
+    this.pupLastX = 0; this.pupFlip = false;
+    this.scooter = this.add.container(this.state.vehicle.pos.x, this.state.vehicle.pos.y, [body, tank, cab]).setDepth(6).setScale(SCOOTER_SCALE);
 
     const cam = this.cameras.main;
     this.look = { x: 0, y: 0 };
@@ -175,6 +212,64 @@ export class RunScene extends Phaser.Scene {
     if (isOver(this.state)) this.finish();
   }
 
+  /** Replay the saved best run in step with this race's clock (samples every SAMPLE_SEC, from just after Go!). */
+  private drawGhost() {
+    const r = this.state.quest.race, p = this.ghostPath;
+    const k = r && p ? r.raceSec / SAMPLE_SEC - 1 : -1, i = Math.floor(k);
+    const show = !!r && !!p && r.countdown === 0 && i >= 0 && 2 * (i + 1) + 1 < p.length;
+    this.ghost.setVisible(show);
+    if (!show || !p) return;
+    const f = k - i, ax = p[2 * i], ay = p[2 * i + 1], bx = p[2 * i + 2], by = p[2 * i + 3];
+    this.ghost.setPosition(ax + (bx - ax) * f, ay + (by - ay) * f);
+    if (Math.hypot(bx - ax, by - ay) > 0.05) this.ghost.setRotation(Math.atan2(by - ay, bx - ax));
+  }
+
+  /** The pup, drawn only within SEE_M (otherwise you hunt by woofs), facing its way, hopping by mood. */
+  private drawPup(t: number) {
+    const p = this.state.quest.pup, v = this.state.vehicle.pos;
+    const seen = !!p && Math.hypot(p.pos.x - v.x, p.pos.y - v.y) <= SEE_M;
+    this.pupImg.setVisible(seen);
+    if (p && seen) {
+      const dx = (p.pos.x - this.pupLastX) * Math.cos(this.camRot) - (p.pos.y - this.pupLastY) * Math.sin(this.camRot);
+      if (Math.abs(dx) > 0.005) this.pupFlip = dx < 0;
+      const pose = pupPose(p.mode, t), D = pupScale(this.pupImg.frame.width);
+      const up = { x: -Math.sin(this.camRot), y: -Math.cos(this.camRot) };
+      this.pupImg.setPosition(p.pos.x + up.x * pose.dy, p.pos.y + up.y * pose.dy)
+        .setScale(D * pose.sx * (this.pupFlip ? -1 : 1), D * pose.sy).setRotation(-this.camRot + pose.rot * (this.pupFlip ? -1 : 1));
+    }
+    if (p) { this.pupLastX = p.pos.x; this.pupLastY = p.pos.y; }
+    // Caught! A red heart pops up where the pup was, rising and fading.
+    if (p?.poof) {
+      const k = 1 - p.poof.ttl / 0.8, g = this.dyn, up = { x: -Math.sin(this.camRot), y: -Math.cos(this.camRot) };
+      const side = { x: Math.cos(this.camRot), y: -Math.sin(this.camRot) }, r = 2.2 + k * 2.5, lift = 4 + k * 8;
+      const c = { x: p.poof.pos.x + up.x * lift, y: p.poof.pos.y + up.y * lift };
+      const at = (sx: number, uy: number) => ({ x: c.x + side.x * sx + up.x * uy, y: c.y + side.y * sx + up.y * uy });
+      const l = at(-r * 0.5, r * 0.3), rr = at(r * 0.5, r * 0.3), a1 = at(-r, 0), a2 = at(r, 0), tip = at(0, -r * 1.3);
+      g.fillStyle(0xff4d6d, 1 - k * 0.8).fillCircle(l.x, l.y, r * 0.55).fillCircle(rr.x, rr.y, r * 0.55).fillTriangle(a1.x, a1.y, a2.x, a2.y, tip.x, tip.y);
+    }
+    this.woofText.setVisible(!!p?.woof);
+    if (p?.woof) this.woofText.setPosition(p.woof.pos.x, p.woof.pos.y).setRotation(-this.camRot).setAlpha(Math.min(1, p.woof.ttl * 2))
+      .setScale(0.14 * (1 + Math.max(0, p.woof.ttl - 2) * 0.6));
+  }
+
+  /** The waiting passenger's face over their pickup (bobbing), and their latest line over the cab. */
+  private drawTaxi(t: number) {
+    const tx = this.state.quest.taxi;
+    const up = { x: -Math.sin(this.camRot), y: -Math.cos(this.camRot) };
+    const wait = tx && this.state.quest.stops.find(s => s.role === 'pickup' && s.status === 'active');
+    this.riderFace.setVisible(!!wait);
+    if (tx && wait) {
+      const lift = 22 + Math.sin(t * 4) * 1.2;
+      this.riderFace.setTexture(riderTexture(tx.rider)).setDisplaySize(14, 14).setRotation(-this.camRot)
+        .setPosition(wait.target.x + up.x * lift, wait.target.y + up.y * lift);
+    }
+    this.bubble.setVisible(!!tx?.bubble);
+    if (tx?.bubble) {
+      const v = this.state.vehicle.pos;
+      this.bubble.setText(tx.bubble.text).setRotation(-this.camRot).setPosition(v.x + up.x * 22, v.y + up.y * 22);   // above the goal-arrow ring
+    }
+  }
+
   /** One barrel per goo blob at the current blaster level; they kick back each time the tank fires. */
   private poseBarrels(dt: number) {
     const f = this.state.quest.fight;
@@ -202,15 +297,21 @@ export class RunScene extends Phaser.Scene {
       g.fillStyle(color, 1).fillCircle(p.x, p.y, 2.5);
     };
     let li = 0;
-    for (const st of s.quest.stops) {
-      if (st.status === 'done') continue;
+    // A race shows only the next gate and (faintly) the one after it.
+    const firstOpen = s.quest.stops.findIndex(st => st.status !== 'done');
+    s.quest.stops.forEach((st, i) => {
+      if (st.status === 'done') return;
+      if (s.quest.race && i > firstOpen + 1) return;
       marker(st.target, st.role === 'pickup' ? 0x2e7d32 : 0xd81b60, st.status === 'active');
       // Numbered drops (batch): label stays upright in the follow view.
       if (st.num && li < this.markerNums.length) this.markerNums[li++].setVisible(true).setText(String(st.num)).setPosition(st.target.x, st.target.y).setRotation(-this.camRot);
-    }
+    });
     for (; li < this.markerNums.length; li++) this.markerNums[li].setVisible(false);
 
     this.drawFight(g, t);
+    this.drawTaxi(t);
+    this.drawPup(t);
+    this.drawGhost();
     for (const ev of s.chaos) {
       if (!ev.active) continue;
       for (const o of ev.obstacles) {
@@ -365,11 +466,18 @@ export class RunScene extends Phaser.Scene {
       ctx.save = rec.save;
       lines = [STRINGS.comboLine(res.chain ?? 0, rec.best), ...(rec.isNewBest ? [STRINGS.newBest] : []), ...res.lines.slice(1)];
     }
-    ctx.save = applyRun(ctx.save, ctx.city.id, res.coins, revealedKeys(ctx.fog), percentRevealed(ctx.fog));
+    let coins = res.coins;
+    if (q.kind === 'race' && q.race && res.success) {
+      const rec = recordRace(ctx.save, ctx.city.id, q.race.course, q.race.raceSec, q.race.path);
+      ctx.save = rec.save;
+      lines = [...res.lines, STRINGS.raceBest(fmtTime(rec.best)), ...(rec.isNewBest ? [STRINGS.newBest] : [])];
+      if (rec.isNewBest) coins += NEW_BEST_COINS;
+    }
+    ctx.save = applyRun(ctx.save, ctx.city.id, coins, revealedKeys(ctx.fog), percentRevealed(ctx.fog));
     writeSave(ctx.storage, ctx.save);
     const fact = res.factPoiId ? ctx.facts[res.factPoiId] : undefined;
     const data: ResultData = {
-      delivered: res.success, title: q.kind === 'combo' ? STRINGS.chainOver : q.kind === 'fight' ? STRINGS.questFight : res.success ? STRINGS.delivered : STRINGS.failed, lines, stars: res.stars, coins: res.coins, totalCoins: ctx.save.coins,
+      delivered: res.success, title: q.kind === 'combo' ? STRINGS.chainOver : q.kind === 'fight' ? STRINGS.questFight : q.kind === 'taxi' ? STRINGS.taxiTitle : q.kind === 'pup' ? STRINGS.pupTitle : q.kind === 'race' ? (res.success ? STRINGS.raceTitle : STRINGS.raceDnfTitle) : res.success ? STRINGS.delivered : STRINGS.failed, lines, stars: res.stars, coins, totalCoins: ctx.save.coins,
       explored: percentRevealed(ctx.fog), areaName: ctx.city.areaName, fact,
     };
     this.scene.stop('hud');

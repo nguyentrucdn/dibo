@@ -1,7 +1,7 @@
 import type { SpatialIndex } from '../../map/spatial';
 import type { MapData, Poi, Vec2 } from '../../map/types';
 
-export type QuestKind = 'classic' | 'batch' | 'combo' | 'fight';
+export type QuestKind = 'classic' | 'batch' | 'combo' | 'fight' | 'taxi' | 'pup' | 'race';
 
 export type MonsterKind = 'slime' | 'ghost' | 'zombie' | 'brute' | 'king';
 /** `next`: road node it's walking to (−1 = not chosen yet). */
@@ -13,6 +13,30 @@ export type Poof = { pos: Vec2; ttl: number; bonk?: boolean };
 /** The castle you defend: centre, wall radius (m), and the street nodes around it monsters aim for. */
 export type Castle = { pos: Vec2; r: number; gates: number[] };
 export type FightState = { monsters: Monster[]; shots: Shot[]; poofs: Poof[]; items: PowerUp[]; itemInSec: number; castle: Castle; wave: number; toSpawn: number; bannerSec: number; spawnInSec: number; cooldownSec: number; invulnSec: number; nextId: number };
+
+/** Taxi! passengers: each kind tips for a different driving style. */
+export type RiderKind = 'hurry' | 'carsick' | 'party';
+export type TaxiState = {
+  rider: RiderKind; tip: number; tipClock: number; turnCooldown: number; lastHeading: number;
+  fares: number; served: number; bestTip: number;
+  bubble: { text: string; ttl: number } | null; bubbleCooldown: number;
+};
+
+/** Runaway pup: it walks the road graph edge from → to; plain data like the monsters. */
+export type PupMode = 'wander' | 'sniff' | 'flee' | 'tired';
+export type PupState = {
+  pos: Vec2; from: number; to: number; goal: number; mode: PupMode; modeSec: number; fleeSec: number; caught: number;
+  woof: { pos: Vec2; ttl: number } | null; woofInSec: number;
+  /** A heart where the last pup was caught, fading out. */
+  poof: { pos: Vec2; ttl: number } | null;
+  hint: 'warmer' | 'colder' | 'same'; hintClock: number; lastDist: number;
+};
+
+/** Street race: gates in order, a 3 s countdown, real race time, and your path for the ghost. */
+export type RaceState = {
+  gates: Vec2[]; next: number; countdown: number; raceSec: number; path: number[]; sampleClock: number;
+  course: string; targetSec: number; bestSec?: number;
+};
 
 /** A place the player must reach. Only `active` stops show arrows/markers and can be reached. */
 export type Stop = {
@@ -40,20 +64,33 @@ export type QuestState = {
   counters: Record<string, number>;
   note?: string;
   fight?: FightState;
+  taxi?: TaxiState;
+  pup?: PupState;
+  race?: RaceState;
 };
 
 export type QuestEnv = { map: MapData; index: SpatialIndex; featured: ReadonlySet<string>; level: number };
 export type ArriveEffect = { resetMood?: boolean; newChaosWindowSec?: number };
 export type QuestResult = { success: boolean; stars: 0 | 1 | 2 | 3; coins: number; lines: string[]; factPoiId?: string; chain?: number };
 
+/** Per-frame input for quest logic. `crashed`: a crash this frame (the one that costs time). */
+export type TickCtx = { pos: Vec2; heading: number; fire: boolean; speed: number; crashed: boolean };
+
 export interface QuestDef {
   kind: QuestKind;
   start(env: QuestEnv, seed: number): { quest: QuestState; start: Vec2 };
   onArrive(q: QuestState, stop: Stop, env: QuestEnv, ctx: { pos: Vec2; packageMood: number }): ArriveEffect;
   result(q: QuestState, packageMood: number): QuestResult;
-  hud(q: QuestState): { task: string; badge?: string };
+  /** `timer` replaces the countdown seconds at the top (a race counts up). */
+  hud(q: QuestState): { task: string; badge?: string; timer?: string };
   /** Quests that bring their own trouble (fight) skip traffic/ducks/cats. */
   noChaos?: boolean;
+  /** While true (e.g. a countdown) the vehicle, chaos and clock are frozen; tick still runs. */
+  holding?(q: QuestState): boolean;
+  /** Crashes and chaos cost no seconds (races time real driving). */
+  noTimePenalties?: boolean;
+  /** Stop radius in metres (default ARRIVE_M). */
+  arriveM?: number;
   /** Per-frame logic for quests with moving things (fight). `fire` = Space / FIRE pressed this frame. */
-  tick?(q: QuestState, dt: number, env: QuestEnv, ctx: { pos: Vec2; heading: number; fire: boolean }): void;
+  tick?(q: QuestState, dt: number, env: QuestEnv, ctx: TickCtx): void;
 }

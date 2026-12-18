@@ -3,6 +3,7 @@ import { loadSave, loadSettings, writeSettings, type QuestChoice, type SavedPlac
 import { CITIES } from '../map/cities';
 import { STRINGS } from '../strings';
 import { getCtx, safeStorage } from './context';
+import { pickerLayout } from './pickerLayout';
 
 const FONT = 'system-ui, -apple-system, sans-serif';
 export type QuestTarget = { cityId: string } | { place: SavedPlace } | 'current';
@@ -33,27 +34,32 @@ export class QuestScene extends Phaser.Scene {
       { choice: 'batch', title: STRINGS.questBatch, blurb: STRINGS.questBatchBlurb },
       { choice: 'combo', title: STRINGS.questCombo, blurb: best ? `${STRINGS.questComboBlurb} ${STRINGS.bestChain(best)}` : STRINGS.questComboBlurb },
       { choice: 'fight', title: STRINGS.questFight, blurb: STRINGS.questFightBlurb },
+      { choice: 'taxi', title: STRINGS.questTaxi, blurb: STRINGS.questTaxiBlurb },
+      { choice: 'pup', title: STRINGS.questPup, blurb: STRINGS.questPupBlurb },
+      { choice: 'race', title: STRINGS.questRace, blurb: STRINGS.questRaceBlurb },
       { choice: 'surprise', title: STRINGS.questSurprise, blurb: STRINGS.questSurpriseBlurb },
     ];
     const W = this.scale.width, H = this.scale.height, cx = W / 2;
     const panelW = Math.min(440, W - 32);
-    const cardH = 72;
-    let y = Math.max(20, (H - (90 + cards.length * (cardH + 12) + 40)) / 2);
-    this.add.text(cx, y, STRINGS.chooseQuest, { fontFamily: FONT, fontSize: '28px', color: '#ff7a1a', fontStyle: 'bold' }).setOrigin(0.5, 0).setStroke('#7a3200', 5);
-    y += 42;
-    this.add.text(cx, y, where.name, { fontFamily: FONT, fontSize: '16px', color: '#5d4037' }).setOrigin(0.5, 0);
-    y += 40;
+    // Short phones get smaller cards so every quest and the Back link fit.
+    const { cardH, gap, top, headerH, compact, blurbLines } = pickerLayout(H, cards.length);
+    const slim = headerH < 82;
+    let y = top - headerH;
+    this.add.text(cx, y, STRINGS.chooseQuest, { fontFamily: FONT, fontSize: slim ? '22px' : '28px', color: '#ff7a1a', fontStyle: 'bold' }).setOrigin(0.5, 0).setStroke('#7a3200', 5);
+    this.add.text(cx, y + (slim ? 28 : 42), where.name, { fontFamily: FONT, fontSize: slim ? '13px' : '16px', color: '#5d4037' }).setOrigin(0.5, 0);
+    y = top;
     for (const c of cards) {
       const picked = c.choice === settings.quest;
       const card = this.add.rectangle(cx, y + cardH / 2, panelW, cardH, picked ? 0xfff3e0 : 0xffffff, 0.97)
         .setStrokeStyle(picked ? 3 : 2, picked ? 0xff7a1a : 0xd7c4a3).setInteractive({ useHandCursor: true });
       const left = cx - panelW / 2 + 16;
-      this.add.text(left, y + 12, c.title, { fontFamily: FONT, fontSize: '19px', color: '#222', fontStyle: 'bold' });
-      this.add.text(left, y + 40, c.blurb, { fontFamily: FONT, fontSize: '13px', color: '#6d6d6d', wordWrap: { width: panelW - 32 } });
+      this.add.text(left, y + (compact ? 5 : 12), c.title, { fontFamily: FONT, fontSize: compact ? '16px' : '19px', color: '#222', fontStyle: 'bold' });
+      // Compact cards cut long blurbs to what fits, so text never spills onto the next card.
+      this.add.text(left, y + (compact ? 23 : 40), c.blurb, { fontFamily: FONT, fontSize: compact ? '11.5px' : '13px', color: '#6d6d6d', wordWrap: { width: panelW - 32 }, maxLines: blurbLines });
       card.on('pointerdown', () => go(c.choice));
-      y += cardH + 12;
+      y += cardH + gap;
     }
-    const back = this.add.text(cx, y + 10, STRINGS.back, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5, 0).setInteractive({ useHandCursor: true });
+    const back = this.add.text(cx, y + (slim ? 4 : 10), STRINGS.back, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5, 0).setInteractive({ useHandCursor: true });
     back.on('pointerdown', () => this.scene.start('menu'));
     this.input.keyboard?.once('keydown-ENTER', () => go(settings.quest));
     this.input.keyboard?.once('keydown-ESC', () => this.scene.start('menu'));

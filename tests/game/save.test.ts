@@ -140,9 +140,9 @@ describe('quest settings and best chain', () => {
     writeSettings(st, { ...loadSettings(st), view: 'map' });
     expect(loadSettings(st)).toEqual({ view: 'map', quest: 'combo' });
   });
-  it('resolveQuest: surprise picks each of classic/batch/combo/fight across seeds; others pass through', () => {
+  it('resolveQuest: surprise picks each quest kind across seeds; others pass through', () => {
     const seen = new Set(Array.from({ length: 80 }, (_, i) => resolveQuest('surprise', createRng(i))));
-    expect([...seen].sort()).toEqual(['batch', 'classic', 'combo', 'fight']);
+    expect([...seen].sort()).toEqual(['batch', 'classic', 'combo', 'fight', 'pup', 'race', 'taxi']);
     expect(resolveQuest('batch', createRng(1))).toBe('batch');
   });
   it('recordChain: first chain is a new best; lower is not; per city', () => {
@@ -160,5 +160,58 @@ describe('quest settings and best chain', () => {
     expect(loadSave(st)).toEqual(defaultSave());
     const ok = recordChain(defaultSave(), 'hanoi', 4).save;
     writeSave(st, ok); expect(loadSave(st)).toEqual(ok);
+  });
+});
+
+describe('new quest kinds', () => {
+  it('settings keep taxi as the picked quest', () => {
+    const st = new MemStorage(); writeSettings(st, { view: 'map', quest: 'taxi' });
+    expect(loadSettings(st).quest).toBe('taxi');
+  });
+  it('Surprise me can pick taxi', () => {
+    const seen = new Set<string>();
+    for (let i = 0; i < 200; i++) seen.add(resolveQuest('surprise', () => i / 200));
+    expect(seen.has('taxi')).toBe(true);
+  });
+});
+
+import { recordRace, bestRaceFor } from '../../src/game/save';
+describe('race records', () => {
+  const path = [1, 2, 3, 4];
+  it('the first finish is a new best; slower does not replace it; faster does', () => {
+    let r = recordRace(defaultSave(), 'hanoi', 'c1', 90, path);
+    expect(r).toMatchObject({ best: 90, isNewBest: true });
+    r = recordRace(r.save, 'hanoi', 'c1', 95, [9, 9]);
+    expect(r).toMatchObject({ best: 90, isNewBest: false });
+    expect(bestRaceFor(r.save, 'hanoi', 'c1')).toEqual({ timeSec: 90, path });
+    r = recordRace(r.save, 'hanoi', 'c1', 80, [7, 7]);
+    expect(r).toMatchObject({ best: 80, isNewBest: true });
+    expect(bestRaceFor(r.save, 'hanoi', 'c1')).toEqual({ timeSec: 80, path: [7, 7] });
+    expect(bestRaceFor(r.save, 'lisbon', 'c1')).toBeNull();
+  });
+  it('a record for a different course is ignored, and the next finish replaces it', () => {
+    const s = recordRace(defaultSave(), 'place-1', 'old-course', 60, path).save;
+    expect(bestRaceFor(s, 'place-1', 'new-course')).toBeNull();
+    const r = recordRace(s, 'place-1', 'new-course', 200, path);
+    expect(r).toMatchObject({ best: 200, isNewBest: true });
+    expect(bestRaceFor(r.save, 'place-1', 'new-course')).toEqual({ timeSec: 200, path });
+  });
+  it('corrupt race records are dropped without losing the rest of the save', () => {
+    const st = new MemStorage();
+    const good = { timeSec: 70, path: [1, 2], course: 'c' };
+    st.setItem(SAVE_KEY, JSON.stringify({
+      ...defaultSave(), coins: 42,
+      raceBest: { ok: good, noCourse: { timeSec: 70, path: [1, 2] }, badPath: { timeSec: 70, path: ['x'], course: 'c' }, nan: { timeSec: null, path: [], course: 'c' }, junk: 5 },
+    }));
+    const s = loadSave(st);
+    expect(s.coins).toBe(42);
+    expect(s.raceBest).toEqual({ ok: good });
+  });
+  it('a raceBest that is not even an object is dropped, the save still loads', () => {
+    const st = new MemStorage();
+    st.setItem(SAVE_KEY, JSON.stringify({ ...defaultSave(), coins: 7, raceBest: 'nope' }));
+    const s = loadSave(st);
+    expect(s.coins).toBe(7);
+    expect(s.raceBest).toBeUndefined();
   });
 });
