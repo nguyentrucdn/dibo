@@ -71,6 +71,8 @@ export const STRINGS = {
   locating: 'Finding you…',
   locateFailed: 'Could not get your location (permission denied or unavailable).',
   downloading: (name: string) => `Downloading the map around ${name}… (this can take up to a minute)`,
+  tryAgain: 'Try again',
+  pickAnotherPlace: 'Pick another place',
   downloadFailed: 'Could not download the map (the map server may be busy). Try again in a minute.',
   tooFewRoads: 'Not enough streets here to drive. Try a town centre.',
   tooFewPlaces: 'Not enough shops or restaurants here for deliveries. Try a busier spot.',

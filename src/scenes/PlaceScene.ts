@@ -49,6 +49,9 @@ export class PlaceScene extends Phaser.Scene {
     document.body.append(root);
     this.events.once('shutdown', () => { root.remove(); this.root = null; });
 
+    // A place was already chosen (quest picker, Continue): just load it, don't show the search again.
+    if (data?.place) { this.showLoading(panel, data.place); return; }
+
     panel.append(el('h1', css.h1, STRINGS.pickTitle), el('p', css.p, STRINGS.pickIntro));
     const form = el('form', css.row);
     const input = el('input', css.input);
@@ -100,8 +103,7 @@ export class PlaceScene extends Phaser.Scene {
       );
     };
 
-    if (data?.place) this.play(data.place, status);
-    else input.focus();
+    input.focus();
   }
 
   /** Choose the quest first; the picker comes back here with the place to download and play. */
@@ -116,14 +118,31 @@ export class PlaceScene extends Phaser.Scene {
     return b;
   }
 
-  private async play(place: SavedPlace, status: HTMLElement) {
+  /** Loading screen for a chosen place: its name, progress, Back; on failure, Try again / Pick another place. */
+  private showLoading(panel: HTMLElement, place: SavedPlace) {
+    const status = el('div', css.status);
+    const actions = el('div', css.row);
+    actions.style.display = 'none';
+    const retry = el('button', css.btn, STRINGS.tryAgain);
+    retry.onclick = () => this.scene.restart({ place });
+    const other = el('button', css.ghost, STRINGS.pickAnotherPlace);
+    other.style.width = 'auto';
+    other.onclick = () => this.scene.restart({});
+    actions.append(retry, other);
+    const back = el('button', css.back, STRINGS.back);
+    back.onclick = () => this.scene.start('menu');       // safe mid-download: play() checks this.root
+    panel.append(el('h1', css.h1, place.name), status, actions, back);
+    void this.play(place, status, () => { actions.style.display = 'flex'; });
+  }
+
+  private async play(place: SavedPlace, status: HTMLElement, onFail: () => void = () => {}) {
     if (this.busy) return;
     this.busy = true;
-    this.root?.querySelectorAll('button,input').forEach(x => ((x as HTMLButtonElement).disabled = true));
     const done = (msg: string) => {
+      if (!this.root) return;
       status.textContent = msg;
       this.busy = false;
-      this.root?.querySelectorAll('button,input').forEach(x => ((x as HTMLButtonElement).disabled = false));
+      onFail();
     };
     status.textContent = STRINGS.downloading(place.name);
     const bbox = bboxAround(place.lat, place.lon);
