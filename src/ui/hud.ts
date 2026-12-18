@@ -1,6 +1,8 @@
 import Phaser from 'phaser';
 import type { RunState } from '../game/run';
 import { QUESTS } from '../game/quests';
+import { MONSTERS, WAVES } from '../game/quests/fight';
+import { radarBlip } from '../render/radar';
 import { Controls } from '../input/controls';
 import { STRINGS } from '../strings';
 
@@ -17,6 +19,8 @@ export class HudScene extends Phaser.Scene {
   private arrow!: Phaser.GameObjects.Graphics;
   private dists: Phaser.GameObjects.Text[] = [];
   private badge!: Phaser.GameObjects.Text;
+  private banner!: Phaser.GameObjects.Text;
+  private radar!: Phaser.GameObjects.Graphics;
   private credit!: Phaser.GameObjects.Text;
   private hint!: Phaser.GameObjects.Text;
   private street!: Phaser.GameObjects.Text;
@@ -33,6 +37,8 @@ export class HudScene extends Phaser.Scene {
     this.moodLabel = this.add.text(18, 16, STRINGS.mood, { fontFamily: FONT, fontSize: '11px', color: '#333', fontStyle: 'bold' }).setDepth(1);
     this.arrow = this.add.graphics();
     this.dists = Array.from({ length: 4 }, () => this.add.text(0, 0, '', style(13)).setOrigin(0.5).setStroke('#fff', 3).setVisible(false));
+    this.radar = this.add.graphics();
+    this.banner = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '44px', color: '#ff7a1a', fontStyle: 'bold' }).setOrigin(0.5).setStroke('#7a3200', 8).setVisible(false);
     this.badge = this.add.text(0, 18, '', { ...style(16, '#fff'), backgroundColor: '#ff7a1a', padding: { x: 8, y: 3 } }).setOrigin(0, 0).setVisible(false);
     this.credit = this.add.text(0, 0, STRINGS.osmCredit, { fontFamily: FONT, fontSize: '11px', color: '#333', backgroundColor: '#ffffffaa', padding: { x: 4, y: 2 } }).setOrigin(1, 1);
     this.hint = this.add.text(12, 0, STRINGS.honkHint, { fontFamily: FONT, fontSize: '12px', color: '#333', backgroundColor: '#ffffffaa', padding: { x: 4, y: 2 } }).setOrigin(0, 1);
@@ -62,7 +68,7 @@ export class HudScene extends Phaser.Scene {
   }
 
   /** `arrows` angles are screen angles (camera rotation already added). */
-  render(s: RunState, scooterScreen: { x: number; y: number }, arrows: HudArrow[], street: string | null) {
+  render(s: RunState, scooterScreen: { x: number; y: number }, arrows: HudArrow[], street: string | null, camRot = 0) {
     const W = this.scale.width, H = this.scale.height;
     const left = s.quest.timeLeftSec;
     const hud = QUESTS[s.quest.kind].hud(s.quest);
@@ -93,6 +99,10 @@ export class HudScene extends Phaser.Scene {
     this.mood.clear();
     // Fights have hearts (in the badge) instead of a package, and Space fires instead of beeping.
     const fighting = s.quest.kind === 'fight';
+    const f = s.quest.fight;
+    this.drawRadar(s, camRot, W < 520);
+    this.banner.setVisible(!!f && f.bannerSec > 0);
+    if (f && f.bannerSec > 0) this.banner.setText(STRINGS.waveBanner(f.wave + 1, WAVES.length)).setPosition(W / 2, H * 0.3).setAlpha(Math.min(1, f.bannerSec));
     this.moodLabel.setVisible(!fighting);
     const hint = fighting ? (this.pendingView === 'follow' ? STRINGS.fightFollowHint : STRINGS.fightHint)
       : this.pendingView === 'follow' ? STRINGS.followHint : STRINGS.honkHint;
@@ -121,4 +131,33 @@ export class HudScene extends Phaser.Scene {
       }
     });
   }
+
+  /** Fight radar: you in the middle, monsters red (bigger = tougher), ⚡ yellow, the castle blue (sized to scale). */
+  private drawRadar(s: RunState, camRot: number, narrow: boolean) {
+    const g = this.radar;
+    g.clear();
+    const f = s.quest.fight;
+    if (!f) return;
+    const R = narrow ? 48 : 58, RANGE = 300;
+    const cx = 12 + R, cy = (narrow ? 128 : 14) + R;
+    g.fillStyle(0x0b2a1f, 0.72).fillCircle(cx, cy, R);
+    g.lineStyle(1, 0x7cff9a, 0.35).strokeCircle(cx, cy, R * 0.5).strokeCircle(cx, cy, R);
+    g.lineBetween(cx - R, cy, cx + R, cy).lineBetween(cx, cy - R, cx, cy + R);
+    const at = (p: { x: number; y: number }) => { const b = radarBlip(p, s.vehicle.pos, camRot, RANGE, R - 4); return { x: cx + b.x, y: cy + b.y, rim: b.clamped }; };
+    // The castle: a square to scale (at least big enough to spot), with tower dots at its corners.
+    const home = at(f.castle.pos), hs = Math.max(5, (f.castle.r * 0.72 * (R - 4)) / RANGE);
+    g.fillStyle(0x42a5f5, home.rim ? 0.6 : 0.9).lineStyle(1.5, 0xffffff, 1).fillRect(home.x - hs, home.y - hs, 2 * hs, 2 * hs).strokeRect(home.x - hs, home.y - hs, 2 * hs, 2 * hs);
+    g.fillStyle(0xffffff, 1);
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) g.fillCircle(home.x + sx * hs, home.y + sy * hs, 2);
+    for (const it of f.items) { const p = at(it.pos); g.fillStyle(0xffd600, 1).fillCircle(p.x, p.y, 2.5); }
+    for (const m of f.monsters) {
+      const p = at(m.pos), r = 2 + MONSTERS[m.kind].tier;
+      g.fillStyle(0xff5252, p.rim ? 0.6 : 1).fillCircle(p.x, p.y, r);
+    }
+    // You: a small arrow pointing where you drive.
+    const a = s.vehicle.heading + camRot, tip = (o: number, d: number) => ({ x: cx + Math.cos(a + o) * d, y: cy + Math.sin(a + o) * d });
+    const p1 = tip(0, 7), p2 = tip(2.5, 5), p3 = tip(-2.5, 5);
+    g.fillStyle(0xffffff, 1).fillTriangle(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+  }
 }
+

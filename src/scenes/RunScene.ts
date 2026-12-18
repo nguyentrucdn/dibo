@@ -2,6 +2,10 @@ import Phaser from 'phaser';
 import { revealedKeys, percentRevealed } from '../game/fog';
 import { goalArrows, isOver, startRun, stepRun, type RunState } from '../game/run';
 import { QUESTS, type QuestEnv } from '../game/quests';
+import type { Castle, Monster, MonsterKind } from '../game/quests/types';
+import { monsterDataUri, monsterPose, monsterTexture } from '../render/monsterArt';
+import { BARREL_SVG, HULL_SVG, PX_PER_UNIT, TURRET_SVG, TURRET_X, barrelOffsets, recoilAt, svgDataUri } from '../render/tankArt';
+import { MONSTERS, SHOTS_AT, WALL_M } from '../game/quests/fight';
 import { applyRun, loadSettings, recordChain, resolveQuest, writeSave, writeSettings } from '../game/save';
 import { createRng } from '../game/rng';
 import { STRINGS } from '../strings';
@@ -34,11 +38,29 @@ export class RunScene extends Phaser.Scene {
   private env!: QuestEnv;
   private markerNums: Phaser.GameObjects.Text[] = [];
 
+  /** One sprite per live monster, with what it needs for facing and the hit flash. */
+  private barrels: Phaser.GameObjects.Image[] = [];
+  private lastCooldown = 0;
+  private sinceFire = 1;
+  private monsterSprites = new Map<number, { img: Phaser.GameObjects.Image; lastX: number; lastY: number; lastHp: number; flash: number; flip: boolean }>();
+
   constructor() { super('run'); }
+
+  preload() {
+    // The monster art is SVG, rasterised once into crisp 256 px textures.
+    for (const k of Object.keys(MONSTERS) as MonsterKind[]) {
+      if (!this.textures.exists(monsterTexture(k))) this.load.svg(monsterTexture(k), monsterDataUri(k), { width: 256, height: 256 });
+    }
+    // The tank, in layers (hull, barrel, turret), rasterised at 4× for crisp zoom.
+    for (const [key, art, w, h] of [['tank-hull', HULL_SVG, 128, 128], ['tank-turret', TURRET_SVG, 64, 64], ['tank-barrel', BARREL_SVG, 62, 16]] as const) {
+      if (!this.textures.exists(key)) this.load.svg(key, svgDataUri(art), { width: w * 4, height: h * 4 });
+    }
+  }
 
   create() {
     const ctx = getCtx();
     this.done = false;
+    this.monsterSprites = new Map();
     buildMapTiles(this, ctx.map);
     this.labels = addStreetLabels(this, ctx.map);
     this.labelRot = 0;
@@ -58,16 +80,14 @@ export class RunScene extends Phaser.Scene {
     body.fillRoundedRect(-2.2, -1.1, 4.4, 2.2, 0.8).strokeRoundedRect(-2.2, -1.1, 4.4, 2.2, 0.8);
     body.fillStyle(0xfff3c4, 1).fillCircle(1.4, 0, 0.6);           // headlight / rider helmet
     body.fillStyle(0x7a3200, 1).fillRect(-2.0, -0.7, 1.2, 1.4);     // delivery box
-    // Monster mayhem drives a cartoon tank instead; its barrel tip is MUZZLE_M ahead (2.3 × 2.2 ≈ 5 m).
-    const tank = this.add.graphics();
-    tank.fillStyle(0x000000, 0.2).fillEllipse(0.3, 0.5, 5.2, 3.6);
-    tank.fillStyle(0x3b3b3b, 1).fillRoundedRect(-2.2, -1.55, 4.0, 0.75, 0.3).fillRoundedRect(-2.2, 0.8, 4.0, 0.75, 0.3);   // tracks
-    tank.fillStyle(0x6b6b6b, 1);
-    for (let x = -1.9; x < 1.7; x += 0.6) tank.fillRect(x, -1.5, 0.22, 0.65).fillRect(x, 0.85, 0.22, 0.65);              // track links
-    tank.fillStyle(0x5fa04e, 1).lineStyle(0.3, 0x2e5a24, 1).fillRoundedRect(-1.9, -1.0, 3.5, 2.0, 0.4).strokeRoundedRect(-1.9, -1.0, 3.5, 2.0, 0.4);
-    tank.fillStyle(0x4c8a3c, 1).fillRect(0.4, -0.2, 1.9, 0.4).strokeRect(0.4, -0.2, 1.9, 0.4);                          // barrel
-    tank.fillStyle(0x7cc26a, 1).fillCircle(-0.2, 0, 0.85).strokeCircle(-0.2, 0, 0.85);                                  // turret
-    tank.fillStyle(0xfff3c4, 1).fillCircle(-0.2, 0, 0.3);                                                               // hatch
+    // Monster mayhem drives a cartoon tank instead: hull, then barrels (they recoil and multiply with the
+    // blaster level), then the turret on top. Art is PX_PER_UNIT px per vehicle unit.
+    const u = (px: number) => px / PX_PER_UNIT;
+    const hull = this.add.image(0, 0, 'tank-hull').setDisplaySize(u(128), u(128));
+    this.barrels = Array.from({ length: 3 }, () => this.add.image(TURRET_X, 0, 'tank-barrel').setOrigin(0, 0.5).setDisplaySize(u(62), u(16)));
+    const turret = this.add.image(TURRET_X, 0, 'tank-turret').setDisplaySize(u(64), u(64));
+    const tank = this.add.container(0, 0, [hull, ...this.barrels, turret]);
+    this.lastCooldown = 0; this.sinceFire = 1;
     const isTank = this.state.quest.kind === 'fight';
     body.setVisible(!isTank); tank.setVisible(isTank);
     this.scooter = this.add.container(this.state.vehicle.pos.x, this.state.vehicle.pos.y, [body, tank]).setDepth(6).setScale(SCOOTER_SCALE);
@@ -110,14 +130,14 @@ export class RunScene extends Phaser.Scene {
     cam.setFollowOffset(0, 0);
     if (view === 'follow') {
       cam.removeBounds();
-      cam.startFollow(this.scooter, true, 1, 1);
+      cam.startFollow(this.scooter, false, 1, 1);   // no roundPixels: it snaps sub-unit positions (tank parts, sprites)
       this.camRot = followRotation(this.state.vehicle.heading);
       cam.setRotation(this.camRot);
     } else {
       const wb = worldBounds(getCtx().map);
       this.camRot = 0;
       cam.setRotation(0).setBounds(wb.x, wb.y, wb.w, wb.h);
-      cam.startFollow(this.scooter, true, 0.12, 0.12);
+      cam.startFollow(this.scooter, false, 0.12, 0.12);
     }
     this.hud.setView(view);
   }
@@ -132,6 +152,7 @@ export class RunScene extends Phaser.Scene {
     this.state = stepRun(s, this.hud.controls.read(s.vehicle.heading, this.view, this.camRot, shooting, deltaMs / 1000), deltaMs / 1000, this.env);
     const v = this.state.vehicle;
     this.fogLayer.revealAt(v.pos);
+    this.poseBarrels(deltaMs / 1000);
     this.scooter.setPosition(v.pos.x, v.pos.y).setRotation(v.heading + (v.wobbleSec > 0 ? Math.sin(v.wobbleSec * 40) * 0.25 : 0));
     this.drawDynamic();
 
@@ -149,9 +170,20 @@ export class RunScene extends Phaser.Scene {
     this.keepLabelsUpright(this.camRot);
     const screen = worldToScreen(v.pos, cam.midPoint, this.camRot, cam.zoom, this.scale.width, this.scale.height);
     const arrows = goalArrows(this.state).map(a => ({ ...a, angle: a.angle + this.camRot }));
-    this.hud.render(this.state, screen, arrows, streetNameAt(ctx.index, v.pos));
+    this.hud.render(this.state, screen, arrows, streetNameAt(ctx.index, v.pos), this.camRot);
 
     if (isOver(this.state)) this.finish();
+  }
+
+  /** One barrel per goo blob at the current blaster level; they kick back each time the tank fires. */
+  private poseBarrels(dt: number) {
+    const f = this.state.quest.fight;
+    if (!f) return;
+    if (f.cooldownSec > this.lastCooldown + 1e-6) this.sinceFire = 0;   // the cooldown just restarted: a shot
+    this.lastCooldown = f.cooldownSec;
+    this.sinceFire += dt;
+    const offs = barrelOffsets(SHOTS_AT[this.state.quest.counters.weapon ?? 1] ?? 1), back = recoilAt(this.sinceFire);
+    this.barrels.forEach((b, i) => b.setVisible(i < offs.length).setPosition(TURRET_X - back, offs[i] ?? 0));
   }
 
   private keepLabelsUpright(rot: number) {
@@ -206,41 +238,115 @@ export class RunScene extends Phaser.Scene {
     }
   }
 
+  /** The castle you defend, drawn under the monsters: stone walls with battlements, 4 towers, a keep with flags, a gate. */
+  private drawCastle(g: Phaser.GameObjects.Graphics, c: Castle, monsters: { pos: { x: number; y: number } }[], t: number) {
+    const { x, y } = c.pos, R = c.r, h = R * 0.72;                     // half the wall's side: corners reach ~R
+    const near = monsters.some(m => Math.hypot(m.pos.x - x, m.pos.y - y) < R + WALL_M + 25);
+    const alarm = near && Math.floor(t * 4) % 2 === 0;
+    // The line monsters must not reach: a soft pulsing ring, red-flashing when one is close.
+    const ring = R + WALL_M, pulse = 1 + 0.02 * Math.sin(t * 3);
+    g.fillStyle(alarm ? 0xff5252 : 0x42a5f5, alarm ? 0.18 : 0.1).fillCircle(x, y, ring * pulse);
+    g.lineStyle(1.2, alarm ? 0xff5252 : 0x42a5f5, 0.7).strokeCircle(x, y, ring * pulse);
+    // Courtyard and walls.
+    g.fillStyle(0x9ccc65, 1).fillRect(x - h, y - h, 2 * h, 2 * h);
+    const wall = Math.max(2.2, R * 0.09);
+    g.lineStyle(wall, 0x8d8d8d, 1).strokeRect(x - h, y - h, 2 * h, 2 * h);
+    g.lineStyle(0.5, 0x4e4e4e, 1).strokeRect(x - h - wall / 2, y - h - wall / 2, 2 * h + wall, 2 * h + wall);
+    // Battlements: little stone teeth along every wall.
+    const tooth = wall * 0.8, step = tooth * 2.2;
+    g.fillStyle(0xbdbdbd, 1).lineStyle(0.3, 0x4e4e4e, 1);
+    for (let s = -h + step; s < h - step / 2; s += step) {
+      for (const [tx, ty] of [[x + s, y - h], [x + s, y + h], [x - h, y + s], [x + h, y + s]]) {
+        g.fillRect(tx - tooth / 2, ty - tooth / 2, tooth, tooth).strokeRect(tx - tooth / 2, ty - tooth / 2, tooth, tooth);
+      }
+    }
+    // Gate on the south wall.
+    const gw = Math.max(4, R * 0.22);
+    g.fillStyle(0x6d4c41, 1).lineStyle(0.5, 0x3e2723, 1).fillRect(x - gw / 2, y + h - wall, gw, wall * 2).strokeRect(x - gw / 2, y + h - wall, gw, wall * 2);
+    // Corner towers with red cone roofs.
+    const tr = Math.max(3, R * 0.2);
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const tx = x + sx * h, ty = y + sy * h;
+      g.fillStyle(0xa8a8a8, 1).lineStyle(0.6, 0x4e4e4e, 1).fillCircle(tx, ty, tr).strokeCircle(tx, ty, tr);
+      g.fillStyle(0xe53935, 1).lineStyle(0.4, 0x8e1b1b, 1).fillCircle(tx, ty, tr * 0.68).strokeCircle(tx, ty, tr * 0.68);
+      g.fillStyle(0xff8a80, 1).fillCircle(tx - tr * 0.2, ty - tr * 0.2, tr * 0.18);
+    }
+    // The keep: a big square tower with a blue roof and a waving flag.
+    const k = R * 0.3;
+    g.fillStyle(0xb0b0b0, 1).lineStyle(0.6, 0x4e4e4e, 1).fillRect(x - k, y - k, 2 * k, 2 * k).strokeRect(x - k, y - k, 2 * k, 2 * k);
+    g.fillStyle(0x1e88e5, 1).lineStyle(0.4, 0x0d47a1, 1).fillRect(x - k * 0.7, y - k * 0.7, k * 1.4, k * 1.4).strokeRect(x - k * 0.7, y - k * 0.7, k * 1.4, k * 1.4);
+    g.lineStyle(0.6, 0x3e2723, 1).lineBetween(x, y, x, y - k * 1.6);
+    const wave = Math.sin(t * 4) * k * 0.12, fx = x, fy = y - k * 1.6;
+    g.fillStyle(0x42a5f5, 1).fillTriangle(fx, fy, fx, fy + k * 0.5, fx + k * 0.8, fy + k * 0.25 + wave);
+  }
+
+  /** Keep one sprite per monster: upright on screen, facing where it walks, wobbling, flashing white when hit. */
+  private syncMonsterSprites(monsters: Monster[], t: number) {
+    const live = new Set<number>();
+    const dt = this.game.loop.delta / 1000;
+    for (const m of monsters) {
+      live.add(m.id);
+      let sp = this.monsterSprites.get(m.id);
+      if (!sp) {
+        sp = { img: this.add.image(m.pos.x, m.pos.y, monsterTexture(m.kind)).setDepth(4.2).setOrigin(0.5, 0.62), lastX: m.pos.x, lastY: m.pos.y, lastHp: m.hp, flash: 0, flip: false };
+        this.monsterSprites.set(m.id, sp);
+      }
+      // Face the way it is walking (as seen on screen).
+      const dx = (m.pos.x - sp.lastX) * Math.cos(this.camRot) - (m.pos.y - sp.lastY) * Math.sin(this.camRot);
+      if (Math.abs(dx) > 0.01) sp.flip = dx < 0;
+      sp.lastX = m.pos.x; sp.lastY = m.pos.y;
+      if (m.hp < sp.lastHp) sp.flash = 0.12;
+      sp.lastHp = m.hp;
+      sp.flash = Math.max(0, sp.flash - dt);
+      const pose = monsterPose(m.kind, t, m.id * 1.7), D = 11 * MONSTERS[m.kind].size / 256;
+      const up = { x: -Math.sin(this.camRot), y: -Math.cos(this.camRot) };
+      sp.img.setPosition(m.pos.x + up.x * pose.dy, m.pos.y + up.y * pose.dy)
+        .setScale(D * pose.sx * (sp.flip ? -1 : 1), D * pose.sy)
+        .setRotation(-this.camRot + pose.rot).setAlpha(pose.alpha);
+      if (sp.flash > 0) sp.img.setTintFill(0xffffff); else sp.img.clearTint();
+    }
+    for (const [id, sp] of this.monsterSprites) if (!live.has(id)) { sp.img.destroy(); this.monsterSprites.delete(id); }
+  }
+
   /** Cartoon monsters (no gore): slimes, zombies, ghosts; goo shots; sparkly poofs. */
   private drawFight(g: Phaser.GameObjects.Graphics, t: number) {
     const f = this.state.quest.fight;
     if (!f) return;
-    const eyes = (x: number, y: number, r: number) => {
-      g.fillStyle(0xffffff, 1).fillCircle(x - r * 0.35, y - r * 0.2, r * 0.28).fillCircle(x + r * 0.35, y - r * 0.2, r * 0.28);
-      g.fillStyle(0x111111, 1).fillCircle(x - r * 0.3, y - r * 0.15, r * 0.13).fillCircle(x + r * 0.4, y - r * 0.15, r * 0.13);
-    };
+    this.drawCastle(g, f.castle, f.monsters, t);
+    this.syncMonsterSprites(f.monsters, t);
     for (const m of f.monsters) {
-      // Drawn in a local 1.7× space around the monster so it reads on a phone.
-      const S = 1.7, cx0 = m.pos.x, cy0 = m.pos.y;
-      const x = 0, y = 0, wob = Math.sin(t * 6 + m.id) * 0.15;
-      g.save(); g.translateCanvas(cx0, cy0); g.scaleCanvas(S, S);
-      if (m.kind === 'slime') {
-        const r = 2.4 * (1 + wob * 0.5);
-        g.fillStyle(0x7cd957, 1).lineStyle(0.4, 0x2f7a1c, 1).fillEllipse(x, y, r * 2.2, r * 1.7).strokeEllipse(x, y, r * 2.2, r * 1.7);
-        eyes(x, y, r);
-      } else if (m.kind === 'zombie') {
-        g.fillStyle(0x8fbf8f, 1).lineStyle(0.4, 0x3d5c3d, 1);
-        g.fillRect(x - 3.2, y - 0.5 + wob, 1.6, 0.8).fillRect(x + 1.6, y - 0.5 - wob, 1.6, 0.8);   // reaching arms
-        g.fillCircle(x, y, 2.2).strokeCircle(x, y, 2.2);
-        g.fillStyle(0x6a4c93, 1).fillRect(x - 1.6, y + 1.2, 3.2, 1.2);                               // purple shirt
-        eyes(x, y - 0.3, 2.2);
-        if (m.hp > 1) g.fillStyle(0xffd54f, 1).fillCircle(x, y - 3, 0.5);                            // 2 hits left
-      } else {
-        g.fillStyle(0xffffff, 0.8).lineStyle(0.3, 0x9aa7c7, 1).fillCircle(x, y - 0.5, 2.2).fillRect(x - 2.2, y - 0.5, 4.4, 2.4);
-        g.strokeCircle(x, y - 0.5, 2.2);
-        eyes(x, y - 0.6, 2.2);
+      // Level pips above tougher monsters show how strong your blaster must be (red ring = too tough right now).
+      const tier = MONSTERS[m.kind].tier, size = MONSTERS[m.kind].size, { x } = m.pos, y = m.pos.y;
+      if (tier < 2) continue;
+      if ((this.state.quest.counters.weapon ?? 1) < tier) g.lineStyle(0.6, 0xe53935, 0.9).strokeCircle(x, y, 5.8 * size);
+      // Pips sit "above" the monster on screen, so they follow the view's rotation.
+      const up = { x: -Math.sin(this.camRot), y: -Math.cos(this.camRot) }, side = { x: Math.cos(this.camRot), y: -Math.sin(this.camRot) };
+      const lift = 6.3 * size;
+      for (let i = 0; i < tier; i++) {
+        const o = (i - (tier - 1) / 2) * 1.9;
+        const px = x + up.x * lift + side.x * o, py = y + up.y * lift + side.y * o;
+        g.fillStyle(0xffd600, 1).lineStyle(0.35, 0x7a5200, 1).fillCircle(px, py, 0.75).strokeCircle(px, py, 0.75);
       }
-      g.restore();
     }
-    for (const s of f.shots) g.fillStyle(0xb6ff3b, 1).lineStyle(0.3, 0x4c7a00, 1).fillCircle(s.pos.x, s.pos.y, 1.3).strokeCircle(s.pos.x, s.pos.y, 1.3);
+    // Power-ups: a pulsing yellow star with a bolt; they blink in their last 5 seconds.
+    for (const it of f.items) {
+      if (it.ttl < 5 && Math.floor(t * 6) % 2 === 0) continue;
+      const { x, y } = it.pos, pulse = 1 + 0.12 * Math.sin(t * 5 + it.id);
+      g.fillStyle(0xffeb3b, 0.25).fillCircle(x, y, 6 * pulse);
+      const star = Array.from({ length: 10 }, (_, i) => {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5, r = (i % 2 ? 1.6 : 3.8) * pulse;
+        return { x: x + Math.cos(a) * r, y: y + Math.sin(a) * r };
+      });
+      g.fillStyle(0xffd600, 1).lineStyle(0.4, 0xa66b00, 1).fillPoints(star, true).strokePoints(star, true);
+      g.fillStyle(0xffffff, 1).fillTriangle(x + 0.3, y - 2, x - 1, y + 0.3, x + 0.1, y + 0.1).fillTriangle(x - 0.3, y + 2, x + 1, y - 0.3, x - 0.1, y - 0.1);
+    }
+    for (const s of f.shots) {
+      const r = s.big ? 1.9 : 1.3;
+      g.fillStyle(0xb6ff3b, 1).lineStyle(0.3, 0x4c7a00, 1).fillCircle(s.pos.x, s.pos.y, r).strokeCircle(s.pos.x, s.pos.y, r);
+    }
     for (const p of f.poofs) {
       const k = 1 - p.ttl / 0.5;
-      g.lineStyle(0.5, 0xfff176, 1 - k);
+      g.lineStyle(0.5, p.bonk ? 0xb0bec5 : 0xfff176, 1 - k);
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2, r = 2 + k * 6;
         g.lineBetween(p.pos.x + Math.cos(a) * r * 0.5, p.pos.y + Math.sin(a) * r * 0.5, p.pos.x + Math.cos(a) * r, p.pos.y + Math.sin(a) * r);

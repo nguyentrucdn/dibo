@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { QUESTS } from '../../../src/game/quests';
-import { FIGHT_TIME_SEC, HEARTS, FIRE_COOLDOWN_SEC, MUZZLE_M, SPAWN_MIN_M, SPAWN_MAX_M, maxAlive } from '../../../src/game/quests/fight';
+import { SAFE_SPAWN_MIN_M, SAFE_SPAWN_MAX_M, WALL_M, CASTLE_MIN_R, CASTLE_MAX_R, CHASE_M, FIGHT_TIME_SEC, HEARTS, FIRE_COOLDOWN_SEC, MUZZLE_M, MAX_WEAPON, MAX_ITEMS, ITEM_LIFE_SEC, ITEM_MIN_M, ITEM_MAX_M, cooldownFor, MONSTERS, WAVES } from '../../../src/game/quests/fight';
 import { startRun, stepRun } from '../../../src/game/run';
 import { createFog } from '../../../src/game/fog';
-import { createSpatialIndex, surfaceAt } from '../../../src/map/spatial';
+import { createSpatialIndex, surfaceAt, nearestRoadPoint } from '../../../src/map/spatial';
+import { roadGraph, nearestNode } from '../../../src/game/quests/roadGraph';
 import type { MapData, Vec2 } from '../../../src/map/types';
 import type { Monster, QuestEnv, QuestState } from '../../../src/game/quests/types';
 import { STRINGS } from '../../../src/strings';
@@ -25,11 +26,13 @@ const yenv: QuestEnv = { map: yard, index: createSpatialIndex(yard), featured: n
 /** A quiet fight in the yard: no monsters, no spawning, so each test places what it needs. */
 const quiet = (): QuestState => {
   const q = F.start(henv, 1).quest;
-  q.fight!.monsters = []; q.fight!.spawnInSec = 1e9;
+  // Nothing spawns and the wave never clears: each test places what it needs.
+  q.fight!.monsters = []; q.fight!.spawnInSec = 1e9; q.fight!.toSpawn = 999; q.fight!.itemInSec = 1e9;
+  q.fight!.castle = { pos: { x: 1e6, y: 1e6 }, r: 10, gates: [] };   // far away unless a test moves it
   return q;
 };
-const mon = (q: QuestState, kind: Monster['kind'], pos: Vec2, hp = kind === 'zombie' ? 2 : 1): Monster => {
-  const m = { id: q.fight!.nextId++, kind, pos, hp };
+const mon = (q: QuestState, kind: Monster['kind'], pos: Vec2, hp = MONSTERS[kind].hp): Monster => {
+  const m = { id: q.fight!.nextId++, kind, pos, hp, next: -1 };
   q.fight!.monsters.push(m); return m;
 };
 const tick = (q: QuestState, secs: number, at: Vec2, heading = 0, fireFirst = false, env = yenv) => {
@@ -37,19 +40,91 @@ const tick = (q: QuestState, secs: number, at: Vec2, heading = 0, fireFirst = fa
 };
 
 describe('fight quest (Monster mayhem)', () => {
-  it('starts with no stops, a 2-minute clock, 3 hearts and 3 monsters 60–150 m away on open ground', () => {
+  it('starts beside a big castle with a 5-minute clock, 3 hearts, wave 1 slimes 150–300 m from it on the road', () => {
     const { quest: q, start } = F.start(henv, 3);
+    const c = q.fight!.castle;
     expect(q.stops).toEqual([]);
-    expect(q.totalTimeSec).toBe(FIGHT_TIME_SEC); expect(FIGHT_TIME_SEC).toBe(120);
-    expect(q.counters).toMatchObject({ hearts: HEARTS, zaps: 0 }); expect(HEARTS).toBe(3);
+    expect(d(start, c.pos)).toBeLessThanOrEqual(c.r + 25);
+    expect(surfaceAt(henv.index, start)).toBe('road');
+    expect(q.totalTimeSec).toBe(FIGHT_TIME_SEC); expect(FIGHT_TIME_SEC).toBe(300);
+    expect(q.counters).toMatchObject({ hearts: HEARTS, zaps: 0, weapon: 1 }); expect(HEARTS).toBe(3);
+    expect(q.fight!.wave).toBe(0);
     expect(q.fight!.monsters).toHaveLength(3);
     for (const m of q.fight!.monsters) {
-      expect(d(m.pos, start)).toBeGreaterThanOrEqual(SPAWN_MIN_M);
-      expect(d(m.pos, start)).toBeLessThanOrEqual(SPAWN_MAX_M);
-      expect(['road', 'offroad']).toContain(surfaceAt(henv.index, m.pos));
-      expect(m.kind).not.toBe('ghost');                     // ghosts from level 2
+      expect(d(m.pos, c.pos)).toBeGreaterThanOrEqual(SAFE_SPAWN_MIN_M);
+      expect(d(m.pos, c.pos)).toBeLessThanOrEqual(SAFE_SPAWN_MAX_M);
+      expect(surfaceAt(henv.index, m.pos)).toBe('road');
+      expect(m.kind).toBe('slime');
     }
-    expect(surfaceAt(henv.index, start)).toBe('road');
+    expect([SAFE_SPAWN_MIN_M, SAFE_SPAWN_MAX_M, CHASE_M, CASTLE_MIN_R, CASTLE_MAX_R]).toEqual([150, 300, 30, 18, 45]);
+  });
+  it('the castle takes a whole block: big, never over a road, with streets on 3+ sides to drive around', () => {
+    const g = roadGraph(hanoi);
+    for (let seed = 0; seed < 10; seed++) {
+      const c = F.start(henv, seed).quest.fight!.castle;
+      expect(c.r).toBeGreaterThanOrEqual(CASTLE_MIN_R); expect(c.r).toBeLessThanOrEqual(CASTLE_MAX_R);
+      expect(nearestRoadPoint(henv.index, c.pos).dist).toBeGreaterThan(c.r);
+      const quadrants = new Set(c.gates.map(i => Math.floor((Math.atan2(g.nodes[i].y - c.pos.y, g.nodes[i].x - c.pos.x) + Math.PI) / (Math.PI / 2)) % 4));
+      expect(quadrants.size, `seed ${seed}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+  it('a map with no good block still gets a (smaller) castle', () => {
+    const { quest: q } = F.start(yenv, 1);
+    expect(q.fight!.castle.r).toBeGreaterThan(0);
+    expect(q.fight!.castle.gates.length).toBeGreaterThanOrEqual(1);
+  });
+  it('monsters break in on the side nearest to them, so you must drive around', () => {
+    const ring: MapData = {
+      center: { lat: 0, lon: 0 }, bounds: { w: 600, h: 600 },
+      roads: [
+        { id: 'sq', cls: 'minor', widthM: 8, roundabout: false, pts: [{ x: -50, y: -50 }, { x: 0, y: -50 }, { x: 50, y: -50 }, { x: 50, y: 0 }, { x: 50, y: 50 }, { x: 0, y: 50 }, { x: -50, y: 50 }, { x: -50, y: 0 }, { x: -50, y: -50 }] },
+        { id: 'e', cls: 'minor', widthM: 8, roundabout: false, pts: [{ x: 50, y: 0 }, { x: 250, y: 0 }] },
+        { id: 'w', cls: 'minor', widthM: 8, roundabout: false, pts: [{ x: -50, y: 0 }, { x: -250, y: 0 }] },
+      ],
+      areas: [], pois: [],
+    };
+    const renv: QuestEnv = { map: ring, index: createSpatialIndex(ring), featured: new Set(), level: 1 };
+    const g = roadGraph(ring);
+    for (const [from, sign] of [[{ x: 250, y: 0 }, 1], [{ x: -250, y: 0 }, -1]] as const) {
+      const q = quiet();
+      q.fight!.castle = { pos: { x: 0, y: 0 }, r: 40, gates: [{ x: 50, y: 0 }, { x: -50, y: 0 }, { x: 0, y: 50 }, { x: 0, y: -50 }].map(p => nearestNode(g, p)) };
+      const m = mon(q, 'slime', { ...from });
+      for (let t = 0; t < 120 && q.over === false; t += 1 / 20) F.tick!(q, 1 / 20, renv, { pos: { x: 0, y: 400 }, heading: 0, fire: false });
+      expect(q.over).toBe('overrun');
+      expect(Math.sign(m.pos.x)).toBe(sign);
+    }
+  });
+  it('far from you, monsters head for the castle; near you, they chase you', () => {
+    const q = F.start(henv, 4).quest;
+    q.fight!.spawnInSec = 1e9; q.fight!.toSpawn = 999;
+    const home = q.fight!.castle.pos, m = q.fight!.monsters[0];
+    const away = hanoi.roads.map(r => r.pts[0]).find(p => d(p, home) > 600 && d(p, m.pos) > 300)!;
+    const before = d(m.pos, home);
+    for (let t = 0; t < 10; t += 1 / 30) F.tick!(q, 1 / 30, henv, { pos: away, heading: 0, fire: false });
+    expect(d(m.pos, home)).toBeLessThan(before - 10);
+    // Stand right next to one: it turns on you.
+    const q2 = quiet(); q2.fight!.castle = { pos: { x: 400, y: 0 }, r: 10, gates: [] };
+    const c = mon(q2, 'slime', { x: 20, y: 0 });
+    for (let t = 0; t < 2; t += 1 / 60) F.tick!(q2, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: Math.PI, fire: false });
+    expect(c.pos.x).toBeLessThan(20);                      // toward you, away from the castle at x = 400
+  });
+  it('a monster reaching the castle wall breaks in and loses the map', () => {
+    const q = quiet(); q.fight!.castle = { pos: { x: 300, y: 0 }, r: 20, gates: [] };
+    mon(q, 'slime', { x: 300 - 20 - WALL_M + 1, y: 0 });
+    F.tick!(q, 1 / 60, yenv, { pos: { x: -150, y: 0 }, heading: 0, fire: false });
+    expect(q.over).toBe('overrun');
+    expect(F.result(q, 100)).toMatchObject({ success: false, stars: 0 });
+    expect(F.result(q, 100).lines[0]).toBe(STRINGS.overrun);
+  });
+  it('monster levels: slime/ghost 1, zombie 2, brute 3, King Slime 4', () => {
+    expect(Object.fromEntries(Object.entries(MONSTERS).map(([k, v]) => [k, [v.tier, v.hp]]))).toEqual({
+      slime: [1, 1], ghost: [1, 1], zombie: [2, 3], brute: [3, 6], king: [4, 25],
+    });
+  });
+  it('4 waves, ending with the King Slime', () => {
+    expect(WAVES).toHaveLength(4);
+    expect(WAVES[0].kinds).toEqual(['slime']);
+    expect(WAVES[3].boss).toBe('king');
   });
   it('a fight run has no traffic, ducks or cats', () => {
     expect(startRun(henv, createFog(hanoi), 3, 'fight').chaos).toEqual([]);
@@ -70,37 +145,50 @@ describe('fight quest (Monster mayhem)', () => {
     F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: Math.PI / 2, fire: true });
     const s = q.fight!.shots[0];
     expect(s.pos.x).toBeCloseTo(0);
-    expect(s.pos.y).toBeGreaterThanOrEqual(MUZZLE_M);       // fired from the barrel tip, then moved this frame
-    expect(MUZZLE_M).toBe(5);
+    expect(s.pos.y).toBeGreaterThanOrEqual(MUZZLE_M);
+    expect(MUZZLE_M).toBe(6);
   });
   it('a shot zaps a slime ahead: it goes poof and counts', () => {
     const q = quiet(); mon(q, 'slime', { x: 20, y: 0 });
-    tick(q, 0.6, { x: 0, y: 0 }, 0, true);          // hits at ~0.5 s; the poof lasts 0.5 s
+    tick(q, 0.6, { x: 0, y: 0 }, 0, true);
     expect(q.fight!.monsters).toHaveLength(0);
     expect(q.counters.zaps).toBe(1);
     expect(q.fight!.poofs.length).toBeGreaterThanOrEqual(1);
   });
-  it('zombies take two hits', () => {
+  it('goo only hurts monsters at or below your weapon level; tougher ones go bonk', () => {
     const q = quiet(); const z = mon(q, 'zombie', { x: 30, y: 0 });
-    z.pos = { x: 30, y: 0 };
+    F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: true });      // weapon 1 vs zombie level 2
+    tick(q, 0.75, { x: -300, y: 0 });                                                  // the goo lands; the bonk puff is still up
+    expect(z.hp).toBe(3);
+    expect(q.fight!.poofs.some(p => p.bonk)).toBe(true);
+    tick(q, 0.25, { x: -300, y: 0 });
+    q.counters.weapon = 2;
     F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: true });
-    tick(q, 1.2, { x: -300, y: 0 });                     // player far away: the shot lands, zombie survives
-    expect(q.counters.zaps).toBe(0);
-    expect(q.fight!.monsters[0].hp).toBe(1);
+    tick(q, 1.5, { x: -300, y: 0 });
+    expect(z.hp).toBe(2);
+  });
+  it('zapping a level-2+ monster drops a ⚡ power-up where it stood', () => {
+    const q = quiet(); q.counters.weapon = 2;
+    mon(q, 'zombie', { x: 20, y: 0 }, 1);
+    tick(q, 0.6, { x: 0, y: 0 }, 0, true);
+    expect(q.counters.zaps).toBe(1);
+    expect(q.fight!.items).toHaveLength(1);
+    expect(d(q.fight!.items[0].pos, { x: 20, y: 0 })).toBeLessThan(3);
   });
   it('shots stop at buildings', () => {
-    const q = quiet(); mon(q, 'slime', { x: 130, y: 40 });   // behind the wall
+    const q = quiet(); mon(q, 'slime', { x: 130, y: 40 });
     tick(q, 3, { x: 60, y: 40 }, 0, true);
     expect(q.counters.zaps).toBe(0);
     expect(q.fight!.shots).toHaveLength(0);
   });
-  it('monsters walk toward the player but not through buildings; ghosts float through', () => {
-    const q = quiet();
-    const s = mon(q, 'slime', { x: 130, y: 40 }), g = mon(q, 'ghost', { x: 130, y: 45 });
-    tick(q, 12, { x: 60, y: 40 });
-    expect(s.pos.x).toBeGreaterThan(100);                 // held up by the wall
-    expect(surfaceAt(yenv.index, s.pos)).not.toBe('building');
-    expect(g.pos.x).toBeLessThan(100);                    // went through it
+  it('monsters stay on the roads while they chase you (ghosts too)', () => {
+    const q = F.start({ ...henv, level: 3 }, 6).quest;
+    q.fight!.wave = 1; q.fight!.toSpawn = 8;               // slimes, ghosts and zombies
+    const at = hanoi.roads[40].pts[0];
+    for (let t = 0; t < 40; t += 1 / 30) {
+      F.tick!(q, 1 / 30, henv, { pos: at, heading: 0, fire: false });
+      for (const m of q.fight!.monsters) expect(surfaceAt(henv.index, m.pos), m.kind).toBe('road');
+    }
   });
   it('a touch costs a heart, the monster poofs, and you are safe for a moment', () => {
     const q = quiet();
@@ -109,7 +197,28 @@ describe('fight quest (Monster mayhem)', () => {
     expect(q.counters.hearts).toBe(HEARTS - 1);
     expect(q.fight!.monsters).toHaveLength(1);
     F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
-    expect(q.counters.hearts).toBe(HEARTS - 1);           // still protected
+    expect(q.counters.hearts).toBe(HEARTS - 1);
+  });
+  it('clearing a wave starts the next; clearing the last wins the map', () => {
+    const q = quiet(); q.fight!.toSpawn = 0;
+    mon(q, 'slime', { x: 20, y: 0 });
+    tick(q, 0.6, { x: 0, y: 0 }, 0, true);
+    expect(q.fight!.wave).toBe(1);
+    expect(q.fight!.toSpawn).toBe(WAVES[1].count);
+    const last = quiet(); last.fight!.wave = 3; last.fight!.toSpawn = 0;
+    mon(last, 'slime', { x: 20, y: 0 });
+    tick(last, 0.6, { x: 0, y: 0 }, 0, true);
+    expect(last.over).toBe('complete');
+  });
+  it('the boss wave brings the King Slime first', () => {
+    const q = quiet(); q.fight!.monsters = []; q.fight!.wave = 2; q.fight!.toSpawn = 0;
+    q.fight!.castle = F.start(henv, 1).quest.fight!.castle;  // monsters spawn around a real castle
+    mon(q, 'slime', { x: 20, y: 0 });
+    tick(q, 0.6, { x: 0, y: 0 }, 0, true, henv);           // clears wave 3 → wave 4 begins
+    q.fight!.spawnInSec = 0;
+    tick(q, 0.1, hanoi.roads[40].pts[0], 0, false, henv);
+    expect(q.fight!.wave).toBe(3);
+    expect(q.fight!.monsters[0]?.kind).toBe('king');
   });
   it('losing the last heart ends the run: no stars, coins for zaps only', () => {
     const q = quiet(); q.counters.hearts = 1; q.counters.zaps = 7;
@@ -117,39 +226,91 @@ describe('fight quest (Monster mayhem)', () => {
     F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
     expect(q.over).toBe('defeated');
     expect(F.result(q, 100)).toMatchObject({ success: false, stars: 0, coins: 21 });
-    expect(F.result(q, 100).lines).toEqual([STRINGS.fightZapped(7), STRINGS.knockedOut]);
+    expect(F.result(q, 100).lines).toEqual([STRINGS.knockedOut, STRINGS.fightWaveReached(1, 4)]);
   });
-  it('surviving the clock: stars by zaps (at least 1), +20 coins', () => {
-    const q = quiet(); q.over = 'timeout';
-    const at = (z: number) => { q.counters.zaps = z; return F.result(q, 100); };
-    expect(at(0)).toMatchObject({ success: true, stars: 1, coins: 20 });
-    expect(at(15)).toMatchObject({ stars: 2, coins: 65 });
-    expect(at(30)).toMatchObject({ stars: 3, coins: 110 });
-    expect(at(15).lines).toEqual([STRINGS.fightZapped(15), STRINGS.survived]);
+  it('running out of time before the map is cleared: no stars', () => {
+    const q = quiet(); q.over = 'timeout'; q.counters.zaps = 10; q.fight!.wave = 2;
+    expect(F.result(q, 100)).toMatchObject({ success: false, stars: 0, coins: 30 });
+    expect(F.result(q, 100).lines).toEqual([STRINGS.timesUp, STRINGS.fightWaveReached(3, 4)]);
   });
-  it('more monsters arrive over time, up to the cap for the level', () => {
-    const q = F.start(henv, 4).quest;
-    tick(q, 60, { ...q.fight!.monsters[0].pos, x: q.fight!.monsters[0].pos.x + 500 }, 0, false, henv);
-    expect(q.fight!.monsters.length).toBe(maxAlive(1));
-    expect(maxAlive(1)).toBe(6); expect(maxAlive(5)).toBe(10);
+  it('clearing the map: stars by time left, +50 coins', () => {
+    const q = quiet(); q.over = 'complete'; q.counters.zaps = 20;
+    const at = (left: number) => { q.timeLeftSec = left; return F.result(q, 100); };
+    expect(at(200)).toMatchObject({ success: true, stars: 3, coins: 110 });
+    expect(at(100)).toMatchObject({ stars: 2 });
+    expect(at(30)).toMatchObject({ stars: 1 });
+    expect(at(30).lines).toEqual([STRINGS.mapCleared, STRINGS.fightZapped(20)]);
   });
-  it('ghosts show up from level 2', () => {
-    const kinds = new Set<string>();
-    for (let s = 0; s < 10; s++) for (const m of F.start({ ...henv, level: 3 }, s).quest.fight!.monsters) kinds.add(m.kind);
-    expect(kinds.has('ghost')).toBe(true);
+  it('hud: wave task and a zaps/hearts/weapon badge', () => {
+    const q = quiet(); q.counters.zaps = 4; q.counters.hearts = 2; q.fight!.wave = 1;
+    expect(F.hud(q)).toEqual({ task: STRINGS.fightWave(2, 4), badge: STRINGS.fightBadge(4, 2, 1) });
   });
-  it('hud: task and a zaps/hearts badge', () => {
-    const q = quiet(); q.counters.zaps = 4; q.counters.hearts = 2;
-    expect(F.hud(q)).toEqual({ task: STRINGS.fightTask, badge: STRINGS.fightBadge(4, 2) });
-  });
-  it('in the run loop, Space (honk) fires and the clock running out is a survival', () => {
+  it('in the run loop, Space (honk) fires; the clock running out ends the run', () => {
     let r = startRun(henv, createFog(hanoi), 5, 'fight');
-    r.quest.fight!.monsters = []; r.quest.fight!.spawnInSec = 1e9;
+    r.quest.fight!.monsters = []; r.quest.fight!.spawnInSec = 1e9; r.quest.fight!.toSpawn = 999;
     r = stepRun(r, { throttle: 0, steer: 0, honk: true }, 1 / 60, henv);
     expect(r.quest.fight!.shots).toHaveLength(1);
     r.quest.timeLeftSec = 0.01;
     r = stepRun(r, { throttle: 0, steer: 0, honk: false }, 0.05, henv);
     expect(r.quest.over).toBe('timeout');
-    expect(F.result(r.quest, 100).success).toBe(true);
+    expect(F.result(r.quest, 100).success).toBe(false);
+  });
+});
+
+describe('weapon power-ups', () => {
+  const fire = (q: QuestState) => F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: true });
+  it('you start with a level-1 blaster and no power-ups out', () => {
+    const q = F.start(henv, 1).quest;
+    expect(q.counters.weapon).toBe(1);
+    expect(q.fight!.items).toEqual([]);
+    expect(MAX_WEAPON).toBe(4);
+  });
+  it('power-ups appear on open ground 40–200 m away, at most 3 at a time', () => {
+    const q = F.start(henv, 2).quest; q.fight!.spawnInSec = 1e9; q.fight!.monsters = []; q.fight!.toSpawn = 999;
+    const at = { ...hanoi.roads[40].pts[0] };
+    for (let t = 0; t < 40; t += 1 / 60) F.tick!(q, 1 / 60, henv, { pos: at, heading: 0, fire: false });
+    expect(q.fight!.items.length).toBeGreaterThanOrEqual(1);
+    expect(q.fight!.items.length).toBeLessThanOrEqual(MAX_ITEMS); expect(MAX_ITEMS).toBe(3);
+    for (const it of q.fight!.items) {
+      expect(['road', 'offroad']).toContain(surfaceAt(henv.index, it.pos));
+      expect(d(it.pos, at)).toBeGreaterThanOrEqual(ITEM_MIN_M); expect(d(it.pos, at)).toBeLessThanOrEqual(ITEM_MAX_M);
+    }
+    expect([ITEM_MIN_M, ITEM_MAX_M]).toEqual([40, 200]);
+  });
+  it('power-ups fade after a while', () => {
+    const q = quiet();
+    q.fight!.items.push({ id: 1, pos: { x: 100, y: 100 }, ttl: ITEM_LIFE_SEC });
+    tick(q, ITEM_LIFE_SEC + 0.1, { x: 0, y: 0 });
+    expect(q.fight!.items).toEqual([]);
+    expect(ITEM_LIFE_SEC).toBe(30);
+  });
+  it('driving over one raises the weapon a level, up to 4', () => {
+    const q = quiet();
+    for (let i = 0; i < 5; i++) {
+      q.fight!.items.push({ id: i, pos: { x: 2, y: 0 }, ttl: 10 });
+      F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
+    }
+    expect(q.counters.weapon).toBe(4);
+    expect(q.fight!.items).toEqual([]);
+  });
+  it('level 2 fires faster; level 3 fires two goo blobs; level 4 fires three', () => {
+    expect(cooldownFor(1)).toBe(FIRE_COOLDOWN_SEC);
+    expect(cooldownFor(2)).toBeLessThan(FIRE_COOLDOWN_SEC);
+    for (const [lv, n] of [[1, 1], [2, 1], [3, 2], [4, 3]] as const) {
+      const q = quiet(); q.counters.weapon = lv; fire(q);
+      expect(q.fight!.shots, `level ${lv}`).toHaveLength(n);
+    }
+    const q = quiet(); q.counters.weapon = 3; fire(q);
+    const [a, b] = q.fight!.shots.map(s => Math.atan2(s.dir.y, s.dir.x));
+    expect(Math.abs(a - b)).toBeGreaterThan(0.1);           // a spread, not on top of each other
+  });
+  it('getting hit costs a weapon level too (never below 1)', () => {
+    const q = quiet(); q.counters.weapon = 3;
+    mon(q, 'slime', { x: 1, y: 0 });
+    F.tick!(q, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
+    expect(q.counters.weapon).toBe(2);
+    const q2 = quiet(); mon(q2, 'slime', { x: 1, y: 0 });
+    F.tick!(q2, 1 / 60, yenv, { pos: { x: 0, y: 0 }, heading: 0, fire: false });
+    expect(q2.counters.weapon).toBe(1);
   });
 });
