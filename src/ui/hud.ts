@@ -7,6 +7,7 @@ import { Controls } from '../input/controls';
 import { STRINGS } from '../strings';
 import type { Vec2 } from '../map/types';
 import type { DrawnBattle } from '../net/protocol';
+import { WEATHER, type WeatherKind } from '../game/weather';
 
 const FONT = 'system-ui, -apple-system, sans-serif';
 export type HudArrow = { angle: number; distM: number; role: 'pickup' | 'dropoff'; num: number };
@@ -18,6 +19,9 @@ export type MatchHud = {
 type RadarAt = (p: { x: number; y: number }) => { x: number; y: number; rim: boolean };
 
 /** Screen-space overlay scene: timer, task, package mood, goal arrow, OSM credit, controls. */
+/** The fog texture: its size, and where the clear patch ends and the mist turns solid (fractions of the size). */
+const MIST_TEX = 512, MIST_CLEAR = 0.12, MIST_EDGE = 0.3;
+
 export class HudScene extends Phaser.Scene {
   controls!: Controls;
   private timer!: Phaser.GameObjects.Text;
@@ -34,10 +38,21 @@ export class HudScene extends Phaser.Scene {
   private street!: Phaser.GameObjects.Text;
   private menuBtn!: Phaser.GameObjects.Text;
   private viewBtn!: Phaser.GameObjects.Text;
+  private weatherChip!: Phaser.GameObjects.Text;
+  private travelChip!: Phaser.GameObjects.Text;
+  private pendingTravel: string | null = null;
+  private sky!: Phaser.GameObjects.Graphics;
+  private mist!: Phaser.GameObjects.Image;
+  private flashSec = 0;
+  private lastT = 0;
 
   constructor() { super('hud'); }
 
   create() {
+    // Weather sits under everything else on the HUD: rain, snow, heat, lightning, and fog's mist.
+    this.sky = this.add.graphics().setDepth(-2);
+    if (!this.textures.exists('mist')) this.makeMistTexture();
+    this.mist = this.add.image(0, 0, 'mist').setDepth(-3).setVisible(false);
     const style = (size: number, color = '#222') => ({ fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: 'bold' });
     this.timer = this.add.text(0, 14, '', style(30)).setOrigin(0.5, 0).setStroke('#fff', 5);
     this.task = this.add.text(0, 54, '', { ...style(17), align: 'center' }).setOrigin(0.5, 0).setStroke('#fff', 4);
@@ -62,7 +77,74 @@ export class HudScene extends Phaser.Scene {
       .setOrigin(1, 0).setInteractive({ useHandCursor: true });
     this.viewBtn.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => { e.stopPropagation(); this.events.emit('view'); });
     this.input.keyboard?.on('keydown-V', () => this.events.emit('view'));
+    this.weatherChip = this.add.text(0, 54, '', { fontFamily: FONT, fontSize: '14px', color: '#333', fontStyle: 'bold', backgroundColor: '#ffffffd9', padding: { x: 8, y: 4 } })
+      .setOrigin(1, 0).setVisible(false);
+    this.travelChip = this.add.text(0, 54, '', { fontFamily: FONT, fontSize: '14px', color: '#fff', fontStyle: 'bold', backgroundColor: '#1565c0e6', padding: { x: 8, y: 4 } })
+      .setOrigin(1, 0).setVisible(false);
     this.setView(this.pendingView);
+    this.setTravel(this.pendingTravel);
+  }
+
+  /** Travel the world: the city and level chip (null hides it). May arrive before create(). */
+  setTravel(text: string | null) {
+    this.pendingTravel = text;
+    if (!this.travelChip?.scene) return;
+    this.travelChip.setVisible(!!text).setText(text ?? '');
+  }
+
+  /** A soft round hole in a mist: clear in the middle, thick past MIST_EDGE of the radius. */
+  private makeMistTexture() {
+    const S = MIST_TEX, c = this.textures.createCanvas('mist', S, S)!, ctx = c.getContext();
+    const g = ctx.createRadialGradient(S / 2, S / 2, S * MIST_CLEAR, S / 2, S / 2, S * MIST_EDGE);
+    g.addColorStop(0, 'rgba(222,227,234,0)'); g.addColorStop(1, 'rgba(222,227,234,0.96)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+    c.refresh();
+  }
+
+  /**
+   * The weather on screen: its chip under the corner buttons and an overlay. `at` is the vehicle on screen and
+   * `pxPerM` the map zoom (fog's clear patch is WEATHER.fog.seeM metres around you).
+   */
+  private renderWeather(kind: WeatherKind, at: { x: number; y: number }, pxPerM: number) {
+    const W = this.scale.width, H = this.scale.height, t = this.time.now / 1000;
+    const dt = Math.min(0.1, Math.max(0, t - this.lastT)); this.lastT = t;
+    const g = this.sky.clear();
+    this.weatherChip.setVisible(kind !== 'sunny').setText(STRINGS.weatherName[kind]).setPosition(W - 12, 54);
+    this.travelChip.setPosition(W - 12, this.weatherChip.visible ? 54 + this.weatherChip.height + 6 : 54);
+    const fog = WEATHER[kind].seeM;
+    this.mist.setVisible(fog > 0);
+    if (fog > 0) {
+      const scale = (fog * pxPerM) / (MIST_TEX * (MIST_CLEAR + MIST_EDGE) / 2);   // half-way through the fade = seeM
+      const half = (MIST_TEX * scale) / 2;
+      this.mist.setPosition(at.x, at.y).setScale(scale);
+      // Past the texture's edge the mist is solid.
+      g.fillStyle(0xdee3ea, 0.96);
+      g.fillRect(0, 0, W, Math.max(0, at.y - half)).fillRect(0, at.y + half, W, Math.max(0, H - at.y - half));
+      g.fillRect(0, at.y - half, Math.max(0, at.x - half), half * 2).fillRect(at.x + half, at.y - half, Math.max(0, W - at.x - half), half * 2);
+    }
+    if (kind === 'rain' || kind === 'storm') {
+      const n = kind === 'storm' ? 110 : 70, slant = kind === 'storm' ? 0.45 : 0.2, len = 18;
+      g.lineStyle(2, 0x3f6f9f, 0.55);
+      for (let i = 0; i < n; i++) {
+        const x = (i * 97.3 + t * 260 * slant) % (W + 60) - 30, y = (i * 61.7 + t * 900) % (H + 40) - 20;
+        g.lineBetween(x, y, x - len * slant, y - len);
+      }
+      g.fillStyle(0x0d2a4a, kind === 'storm' ? 0.22 : 0.12).fillRect(0, 0, W, H);
+    }
+    if (kind === 'storm') {
+      this.flashSec = Math.max(0, this.flashSec - dt);
+      if (this.flashSec === 0 && Math.random() < dt * 0.15) this.flashSec = 0.18;
+      if (this.flashSec > 0) g.fillStyle(0xffffff, 0.3 * (this.flashSec / 0.18)).fillRect(0, 0, W, H);
+    }
+    if (kind === 'snow') {
+      g.fillStyle(0xffffff, 0.9);
+      for (let i = 0; i < 90; i++) {
+        const x = ((i * 83.1 + Math.sin(t * 0.8 + i) * 30) % W + W) % W, y = (i * 47.9 + t * (40 + (i % 5) * 12)) % (H + 10) - 5;
+        g.fillCircle(x, y, 1.6 + (i % 3));
+      }
+      g.fillStyle(0xe3f2fd, 0.12).fillRect(0, 0, W, H);
+    }
+    if (kind === 'heat') g.fillStyle(0xff9800, 0.1 + 0.03 * Math.sin(t * 2)).fillRect(0, 0, W, H);
   }
 
   private pendingView: 'map' | 'follow' = 'map';
@@ -76,8 +158,9 @@ export class HudScene extends Phaser.Scene {
   }
 
   /** `arrows` angles are screen angles (camera rotation already added). */
-  render(s: RunState, scooterScreen: { x: number; y: number }, arrows: HudArrow[], street: string | null, camRot = 0) {
+  render(s: RunState, scooterScreen: { x: number; y: number }, arrows: HudArrow[], street: string | null, camRot = 0, pxPerM = 1) {
     const W = this.scale.width, H = this.scale.height;
+    this.renderWeather(s.weather.kind, scooterScreen, pxPerM);
     const left = s.quest.timeLeftSec;
     const hud = QUESTS[s.quest.kind].hud(s.quest);
     // Most quests count down; a race shows its own clock counting up.

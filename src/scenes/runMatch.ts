@@ -119,7 +119,7 @@ export class MatchRun {
   initialRunState(): RunState {
     return {
       quest: { kind: 'fight', stops: [], timeLeftSec: FIGHT_TIME_SEC, totalTimeSec: FIGHT_TIME_SEC, over: false, seed: 0, counters: { hearts: 3, zaps: 0, weapon: 1 } },
-      vehicle: this.vehicle, elapsedSec: 0, packageMood: 100, chaos: [], chaosStarted: [], bumpCooldownSec: 0, fog: this.fog,
+      vehicle: this.vehicle, elapsedSec: 0, packageMood: 100, chaos: [], chaosStarted: [], bumpCooldownSec: 0, fog: this.fog, weather: { kind: 'sunny', gustInSec: 0 },
     };
   }
 

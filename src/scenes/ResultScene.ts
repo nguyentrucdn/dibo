@@ -6,8 +6,12 @@ import type { Fact } from './context';
 export type ResultData = {
   delivered: boolean; title: string; lines: string[]; stars: number; coins: number; totalCoins: number; explored: number; areaName: string; fact?: Fact;
   match?: boolean; noCoins?: boolean;
+  /** Travel the world: how the level went, and (when the city is done) where you fly next. */
+  travel?: { outcome: 'retry' | 'next' | 'city'; next?: string };
 };
 const FONT = 'system-ui, -apple-system, sans-serif';
+/** Seconds before a finished city flies you on by itself. */
+const AUTO_FLY_SEC = 5;
 
 export class ResultScene extends Phaser.Scene {
   constructor() { super('result'); }
@@ -62,14 +66,28 @@ export class ResultScene extends Phaser.Scene {
       return;
     }
     const btnY = y + 22;
-    const btn = this.add.rectangle(cx, btnY, 180, 46, 0xff7a1a).setStrokeStyle(2, 0x7a3200).setInteractive({ useHandCursor: true });
-    this.add.text(cx, btnY, STRINGS.nextRun, { fontFamily: FONT, fontSize: '18px', color: '#fff', fontStyle: 'bold' }).setOrigin(0.5);
-    const menuBtn = this.add.text(cx - 60, btnY + 40, STRINGS.menu, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-    const questBtn = this.add.text(cx + 50, btnY + 40, STRINGS.changeQuest, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    const tr = d.travel;
+    const label = !tr ? STRINGS.nextRun : tr.outcome === 'city' ? STRINGS.flyTo(tr.next ?? '') : tr.outcome === 'next' ? STRINGS.nextLevel : STRINGS.tryAgain;
+    const btnLabel = this.add.text(cx, btnY, label, { fontFamily: FONT, fontSize: '18px', color: '#fff', fontStyle: 'bold' }).setOrigin(0.5);
+    const btn = this.add.rectangle(cx, btnY, Math.max(180, btnLabel.width + 70), 46, tr?.outcome === 'city' ? 0x1565c0 : 0xff7a1a)
+      .setStrokeStyle(2, tr?.outcome === 'city' ? 0x0d3b66 : 0x7a3200).setInteractive({ useHandCursor: true });
+    btnLabel.setDepth(1);
+    // In travel mode the levels pick the quest, so there's no "Change quest".
+    const menuBtn = this.add.text(tr ? cx : cx - 60, btnY + 40, STRINGS.menu, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    const questBtn = this.add.text(cx + 50, btnY + 40, STRINGS.changeQuest, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5).setInteractive({ useHandCursor: true }).setVisible(!tr);
     y = btnY + 40 + 12 + 16;
     panel.fillStyle(0xffffff, 0.97).fillRoundedRect(cx - panelW / 2, top, panelW, y - top, 16).setDepth(-1);
 
-    const next = () => { this.scene.stop(); this.scene.start('run'); };
+    let left = AUTO_FLY_SEC;
+    const next = tr?.outcome === 'city'
+      ? () => { this.scene.stop('run'); this.scene.start('travel'); }
+      : () => { this.scene.stop(); this.scene.start('run'); };
+    // City done: fly on by yourself after a short countdown (the button flies now).
+    if (tr?.outcome === 'city') {
+      const base = btnLabel.text;
+      btnLabel.setText(`${base} (${left})`);
+      this.time.addEvent({ delay: 1000, repeat: AUTO_FLY_SEC - 1, callback: () => { left -= 1; btnLabel.setText(`${base} (${left})`); if (left === 0) next(); } });
+    }
     const toMenu = () => { this.scene.stop('run'); this.scene.start('menu'); };
     btn.on('pointerdown', next);
     menuBtn.on('pointerdown', toMenu);

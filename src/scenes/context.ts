@@ -5,7 +5,8 @@ import type { SpatialIndex } from '../map/spatial';
 import type { MapData } from '../map/types';
 
 export type Fact = { title: string; fact: string };
-export type GameCtx = { city: CityDef; map: MapData; index: SpatialIndex; facts: Record<string, Fact>; save: SaveData; fog: Fog; storage: Storage };
+/** `travel`: playing the levels of a Travel the world stop. */
+export type GameCtx = { city: CityDef; map: MapData; index: SpatialIndex; facts: Record<string, Fact>; save: SaveData; fog: Fog; storage: Storage; travel?: boolean };
 
 let ctx: GameCtx | null = null;
 export const setCtx = (c: GameCtx) => { ctx = c; };

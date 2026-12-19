@@ -7,6 +7,7 @@ import { QUESTS } from './quests';
 import { dist, takeRng } from './quests/common';
 import type { QuestEnv, QuestKind, QuestState, Stop } from './quests/types';
 import { stepVehicle, type DriveInput, type Vehicle } from './vehicle';
+import { GUST_MAX_SEC, GUST_MIN_SEC, GUST_TURN, GUST_WOBBLE_SEC, WEATHER, weatherState, type Weather, type WeatherKind } from './weather';
 
 export { poiTarget } from './quests/common';
 
@@ -22,6 +23,8 @@ export type RunState = {
   /** Wall bumps cost time at most once per second, so leaning on a wall doesn't drain the clock. */
   bumpCooldownSec: number;
   fog: Fog;
+  /** This run's weather (sunny when none was chosen). */
+  weather: Weather;
 };
 
 export const ARRIVE_M = 15;
@@ -31,7 +34,7 @@ const MAX_DT = 0.1;
 const BUMP_PENALTY_SEC = 2, BUMP_MOOD = -5;
 const MAX_ARROWS = 4;
 
-export function startRun(env: QuestEnv, fog: Fog, seed: number, kind: QuestKind): RunState {
+export function startRun(env: QuestEnv, fog: Fog, seed: number, kind: QuestKind, weather: WeatherKind = 'sunny'): RunState {
   const { quest, start } = QUESTS[kind].start(env, seed);
   // Face along the street (whichever way is closer to the first target), not straight at it through buildings.
   const first = quest.stops.find(s => s.status === 'active')?.target ?? start;
@@ -48,6 +51,8 @@ export function startRun(env: QuestEnv, fog: Fog, seed: number, kind: QuestKind)
     vehicle: { pos: { ...start }, heading, speed: 0, wobbleSec: 0 },
     elapsedSec: 0, packageMood: 100,
     chaos, chaosStarted: chaos.map(() => false), bumpCooldownSec: 0, fog,
+    // Only storms need random numbers (gusts); other weather leaves the quest's sequence as it was.
+    weather: weatherState(weather, WEATHER[weather].gusts ? takeRng(quest) : undefined),
   };
 }
 
@@ -71,12 +76,23 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
   const n = Math.ceil(dt / VEHICLE_MAX_DT);
   // Only a real crash costs anything; leaning on a wall at walking pace while turning is free.
   let bumped = false;
+  const w = WEATHER[s.weather.kind];
+  const mods = { grip: w.grip, speedMul: w.speedMul };
   for (let i = 0; i < n; i++) {
-    const moved = stepVehicle(s.vehicle, input, dt / n, env.index);
+    const moved = stepVehicle(s.vehicle, input, dt / n, env.index, mods);
     s.vehicle = moved.v;
     bumped ||= moved.impactSpeed >= CRASH_SPEED;
   }
-  let penalty = 0, mood = 0;
+  let penalty = 0, mood = w.moodPerSec * dt;
+  // Storm gusts shove you sideways every few seconds.
+  if (w.gusts) {
+    s.weather.gustInSec -= dt;
+    if (s.weather.gustInSec <= 0) {
+      const rng = takeRng(s.quest);
+      s.weather.gustInSec = GUST_MIN_SEC + rng() * (GUST_MAX_SEC - GUST_MIN_SEC);
+      s.vehicle = { ...s.vehicle, heading: s.vehicle.heading + (rng() < 0.5 ? -1 : 1) * GUST_TURN, wobbleSec: GUST_WOBBLE_SEC };
+    }
+  }
   s.bumpCooldownSec = Math.max(0, s.bumpCooldownSec - dt);
   const crashed = bumped && s.bumpCooldownSec === 0;
   if (crashed) { penalty += BUMP_PENALTY_SEC; mood += BUMP_MOOD; s.bumpCooldownSec = 1; }

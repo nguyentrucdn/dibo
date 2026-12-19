@@ -5,6 +5,9 @@ import { QUESTS, type QuestEnv } from '../game/quests';
 import type { Castle, Monster, MonsterKind } from '../game/quests/types';
 import { monsterDataUri, monsterPose, monsterTexture } from '../render/monsterArt';
 import { RIDER_SVG, TAXI_SVG, riderTexture } from '../render/taxiArt';
+import { SCOOTER_SVG } from '../render/scooterArt';
+import { pickWeather, weatherCoins } from '../game/weather';
+import { LEVELS_PER_CITY, afterLevel, travelEnvLevel, travelQuest, travelSeverity } from '../game/travel';
 import { PUP_SVG, pupPose, pupScale } from '../render/pupArt';
 import { SEE_M } from '../game/quests/pup';
 import type { RiderKind } from '../game/quests/types';
@@ -36,13 +39,9 @@ type FightView = Pick<DrawnBattle, 'castle' | 'monsters' | 'items' | 'shots' | '
 /** Pixels per metre on screen: bigger screens see the same ~250 m, phones stay readable. */
 const zoomFor = (w: number, h: number) => Phaser.Math.Clamp(Math.min(w, h) / 150, 3.5, 5.5);
 /** The delivery scooter (also the race ghost), in vehicle units facing +x. */
-function drawScooter(g: Phaser.GameObjects.Graphics): Phaser.GameObjects.Graphics {
-  g.fillStyle(0x000000, 0.2).fillEllipse(0.4, 0.5, 5, 2.6);
-  g.fillStyle(0xff7a1a, 1).lineStyle(0.35, 0x7a3200, 1);
-  g.fillRoundedRect(-2.2, -1.1, 4.4, 2.2, 0.8).strokeRoundedRect(-2.2, -1.1, 4.4, 2.2, 0.8);
-  g.fillStyle(0xfff3c4, 1).fillCircle(1.4, 0, 0.6);           // headlight / rider helmet
-  g.fillStyle(0x7a3200, 1).fillRect(-2.0, -0.7, 1.2, 1.4);     // delivery box
-  return g;
+/** The delivery scooter: cartoon art, top-down, at the taxi's size (in container units). */
+function scooterImage(scene: Phaser.Scene): Phaser.GameObjects.Image {
+  return scene.add.image(0, 0, 'scooter').setDisplaySize(128 / PX_PER_UNIT, 128 / PX_PER_UNIT);
 }
 const SCOOTER_SCALE = 2.2;          // drawn ~10 m long: chunky and easy to see, collision is still a point
 const LOOK_AHEAD_S = 1.6;           // camera leads the scooter by this many seconds of travel
@@ -91,7 +90,7 @@ export class RunScene extends Phaser.Scene {
       if (!this.textures.exists(monsterTexture(k))) this.load.svg(monsterTexture(k), monsterDataUri(k), { width: 256, height: 256 });
     }
     // The tank, in layers (hull, barrel, turret), rasterised at 4× for crisp zoom.
-    for (const [key, art, w, h] of [['tank-hull', HULL_SVG, 128, 128], ['tank-turret', TURRET_SVG, 64, 64], ['tank-barrel', BARREL_SVG, 62, 16], ['taxi', TAXI_SVG, 128, 128], ['pup', PUP_SVG, 128, 128],
+    for (const [key, art, w, h] of [['tank-hull', HULL_SVG, 128, 128], ['tank-turret', TURRET_SVG, 64, 64], ['tank-barrel', BARREL_SVG, 62, 16], ['taxi', TAXI_SVG, 128, 128], ['scooter', SCOOTER_SVG, 128, 128], ['pup', PUP_SVG, 128, 128],
       ...(Object.keys(RIDER_SVG) as RiderKind[]).map(k => [riderTexture(k), RIDER_SVG[k], 64, 64] as const)] as const) {
       if (!this.textures.exists(key)) this.load.svg(key, svgDataUri(art), { width: w * 4, height: h * 4 });
     }
@@ -107,7 +106,9 @@ export class RunScene extends Phaser.Scene {
     this.dyn = this.add.graphics().setDepth(4);
     this.fogLayer = new FogLayer(this, ctx.map, ctx.fog);
 
-    this.env = { map: ctx.map, index: ctx.index, featured: new Set(Object.keys(ctx.facts)), level: ctx.save.level };
+    // Travel the world: the level's quest, difficulty and weather come from the trip, not the quest picker.
+    const trip = ctx.travel ? ctx.save.travel : undefined;
+    this.env = { map: ctx.map, index: ctx.index, featured: new Set(Object.keys(ctx.facts)), level: trip ? travelEnvLevel(trip) : ctx.save.level };
     // A match with friends is handed over once: a later solo run never sees it.
     const mctx = getMatch();
     clearMatch();
@@ -117,18 +118,21 @@ export class RunScene extends Phaser.Scene {
     else {
       const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
       // Surprise me is resolved per run, so Next run can bring a different quest.
-      this.state = startRun(this.env, ctx.fog, seed, resolveQuest(loadSettings(ctx.storage).quest, createRng(seed ^ 0x9e3779b9)));
+      const kind = trip ? travelQuest(trip) : resolveQuest(loadSettings(ctx.storage).quest, createRng(seed ^ 0x9e3779b9));
+      // Weather gets wilder as you level up (or travel on); races stay sunny so ghost times are fair.
+      const weather = kind === 'race' ? 'sunny' : pickWeather(createRng(seed ^ 0x5bd1e995), trip ? travelSeverity(trip) : ctx.save.level - 1);
+      this.state = startRun(this.env, ctx.fog, seed, kind, weather);
     }
     this.markerNums = Array.from({ length: 4 }, () => this.add.text(0, 0, '', { fontFamily: 'system-ui, sans-serif', fontSize: '40px', color: '#fff', fontStyle: 'bold' })
       .setStroke('#000', 6).setOrigin(0.5).setScale(0.12).setDepth(4.5).setVisible(false));
 
-    const body = drawScooter(this.add.graphics());
+    const body = scooterImage(this);
     // Street race: your best run on this course replays as a see-through ghost scooter.
     const race = this.state.quest.race;
     const best = race ? bestRaceFor(ctx.save, ctx.city.id, race.course) : null;
     if (race && best) race.bestSec = best.timeSec;
     this.ghostPath = best?.path ?? null;
-    this.ghost = this.add.container(0, 0, [drawScooter(this.add.graphics())]).setDepth(5.9).setScale(SCOOTER_SCALE).setAlpha(0.45).setVisible(false);
+    this.ghost = this.add.container(0, 0, [scooterImage(this)]).setDepth(5.9).setScale(SCOOTER_SCALE).setAlpha(0.45).setVisible(false);
     // Monster mayhem drives a cartoon tank instead: hull, then barrels (they recoil and multiply with the
     // blaster level), then the turret on top. Art is PX_PER_UNIT px per vehicle unit.
     const u = (px: number) => px / PX_PER_UNIT;
@@ -166,6 +170,7 @@ export class RunScene extends Phaser.Scene {
 
     this.scene.launch('hud');
     this.hud = this.scene.get('hud') as HudScene;
+    this.hud.setTravel(trip ? STRINGS.travelChip(trip.place.name.split(' · ')[0], trip.level, LEVELS_PER_CITY) : null);
     this.applyView(loadSettings(ctx.storage).view);
     this.others = this.match ? new PlayerSprites(this) : null;
     // The round can end from the network at any moment: note it, and finish on the next frame.
@@ -228,7 +233,7 @@ export class RunScene extends Phaser.Scene {
     this.moveCamera(deltaMs);
     const screen = worldToScreen(v.pos, cam.midPoint, this.camRot, cam.zoom, this.scale.width, this.scale.height);
     const arrows = goalArrows(this.state).map(a => ({ ...a, angle: a.angle + this.camRot }));
-    this.hud.render(this.state, screen, arrows, streetNameAt(ctx.index, v.pos), this.camRot);
+    this.hud.render(this.state, screen, arrows, streetNameAt(ctx.index, v.pos), this.camRot, cam.zoom);
 
     if (isOver(this.state)) this.finish();
   }
@@ -631,12 +636,27 @@ export class RunScene extends Phaser.Scene {
       lines = [...res.lines, STRINGS.raceBest(fmtTime(rec.best)), ...(rec.isNewBest ? [STRINGS.newBest] : [])];
       if (rec.isNewBest) coins += NEW_BEST_COINS;
     }
+    const wk = this.state.weather.kind, braved = weatherCoins(coins, wk);
+    if (braved > coins) lines = [...lines, STRINGS.weatherBonus(STRINGS.weatherName[wk], braved - coins)];
+    coins = braved;
     ctx.save = applyRun(ctx.save, ctx.city.id, coins, revealedKeys(ctx.fog), percentRevealed(ctx.fog));
+    // Travel the world: a win unlocks the next level, or (after the last) flies you on to the next city.
+    let travel: ResultData['travel'];
+    const trip = ctx.travel ? ctx.save.travel : undefined;
+    if (trip) {
+      const r = afterLevel(trip, res.success, createRng((Date.now() ^ (Math.random() * 1e9)) >>> 0));
+      ctx.save = { ...ctx.save, travel: r.travel };
+      const city = trip.place.name.split(' · ')[0];
+      const head = r.outcome === 'city' ? [STRINGS.travelCityDone(city), STRINGS.travelNextStop(r.next!.name), STRINGS.travelCitiesDone(r.travel.cities)]
+        : r.outcome === 'next' ? [STRINGS.travelCleared(trip.level, LEVELS_PER_CITY)] : [STRINGS.travelRetry(trip.level, LEVELS_PER_CITY)];
+      lines = [...head, ...lines];
+      travel = { outcome: r.outcome, next: r.next?.name.split(' · ')[0] };
+    }
     writeSave(ctx.storage, ctx.save);
     const fact = res.factPoiId ? ctx.facts[res.factPoiId] : undefined;
     const data: ResultData = {
       delivered: res.success, title: q.kind === 'combo' ? STRINGS.chainOver : q.kind === 'fight' ? STRINGS.questFight : q.kind === 'taxi' ? STRINGS.taxiTitle : q.kind === 'pup' ? STRINGS.pupTitle : q.kind === 'race' ? (res.success ? STRINGS.raceTitle : STRINGS.raceDnfTitle) : res.success ? STRINGS.delivered : STRINGS.failed, lines, stars: res.stars, coins, totalCoins: ctx.save.coins,
-      explored: percentRevealed(ctx.fog), areaName: ctx.city.areaName, fact,
+      explored: percentRevealed(ctx.fog), areaName: ctx.city.areaName, fact, travel,
     };
     this.scene.stop('hud');
     this.scene.pause();

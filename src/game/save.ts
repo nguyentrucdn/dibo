@@ -1,5 +1,6 @@
 import type { QuestKind } from './quests/types';
 import type { Rng } from './rng';
+import { cleanTravel, type TravelSave } from './travel';
 export type SaveData = {
   version: 1; coins: number; level: number; runs: number; fog: Record<string, string[]>;
   /** Explored % per city, for the menu (added after milestone 1, so optional). */
@@ -11,6 +12,8 @@ export type SaveData = {
   bestChain?: Record<string, number>;
   /** Best street-race run per city/place: time, the path for the ghost, and which course it was on. */
   raceBest?: Record<string, RaceRecord>;
+  /** Travel the world: the trip in progress. */
+  travel?: TravelSave;
 };
 export type RaceRecord = { timeSec: number; path: number[]; course: string };
 export type SavedPlace = { id: string; name: string; lat: number; lon: number };
@@ -37,7 +40,7 @@ export function loadSave(storage: Storage): SaveData {
   try {
     const raw = storage.getItem(SAVE_KEY);
     const v: unknown = raw ? JSON.parse(raw) : null;
-    return isSave(v) ? cleanRaceBest(v) : defaultSave();
+    return isSave(v) ? cleanTrip(cleanRaceBest(v)) : defaultSave();
   } catch {
     return defaultSave();
   }
@@ -49,6 +52,15 @@ const isRaceRecord = (r: unknown): r is RaceRecord => {
   return typeof x.timeSec === 'number' && Number.isFinite(x.timeSec) && typeof x.course === 'string' &&
     Array.isArray(x.path) && x.path.every(n => typeof n === 'number' && Number.isFinite(n));
 };
+
+/** A broken trip is dropped on its own, like a bad race record. */
+function cleanTrip(s: SaveData): SaveData {
+  if (s.travel === undefined) return s;
+  const travel = cleanTravel(s.travel);
+  if (travel) return s;
+  const { travel: _drop, ...rest } = s;
+  return rest;
+}
 
 /** Race records are a bonus: a bad one is dropped on its own, never costing the rest of the save. */
 function cleanRaceBest(s: SaveData): SaveData {
