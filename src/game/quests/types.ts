@@ -1,18 +1,20 @@
 import type { SpatialIndex } from '../../map/spatial';
 import type { MapData, Poi, Vec2 } from '../../map/types';
+import type { Battle } from '../battle/types';
 
 export type QuestKind = 'classic' | 'batch' | 'combo' | 'fight' | 'taxi' | 'pup' | 'race';
 
 export type MonsterKind = 'slime' | 'ghost' | 'zombie' | 'brute' | 'king';
 /** `next`: road node it's walking to (−1 = not chosen yet). */
 export type Monster = { id: number; kind: MonsterKind; pos: Vec2; hp: number; next: number };
-export type Shot = { pos: Vec2; dir: Vec2; leftM: number; big?: boolean; power: number };
+/** `by`: id of the player who fired it (their zap if it lands). */
+export type Shot = { pos: Vec2; dir: Vec2; leftM: number; big?: boolean; power: number; by: string };
 export type PowerUp = { id: number; pos: Vec2; ttl: number };
 export type Poof = { pos: Vec2; ttl: number; bonk?: boolean };
-/** Fight quest state: monsters, goo shots in flight, sparkle poofs to draw. */
 /** The castle you defend: centre, wall radius (m), and the street nodes around it monsters aim for. */
 export type Castle = { pos: Vec2; r: number; gates: number[] };
-export type FightState = { monsters: Monster[]; shots: Shot[]; poofs: Poof[]; items: PowerUp[]; itemInSec: number; castle: Castle; wave: number; toSpawn: number; bannerSec: number; spawnInSec: number; cooldownSec: number; invulnSec: number; nextId: number };
+/** The battlefield shared by every player: monsters, goo shots in flight, power-ups, sparkle poofs, waves and timers. */
+export type FightState = { monsters: Monster[]; shots: Shot[]; poofs: Poof[]; items: PowerUp[]; itemInSec: number; castle: Castle; wave: number; toSpawn: number; bannerSec: number; spawnInSec: number; nextId: number };
 
 /** Taxi! passengers: each kind tips for a different driving style. */
 export type RiderKind = 'hurry' | 'carsick' | 'party';
@@ -63,7 +65,8 @@ export type QuestState = {
   seed: number;
   counters: Record<string, number>;
   note?: string;
-  fight?: FightState;
+  /** The fight quest runs a solo battle; its counters mirror players[0]. */
+  fight?: Battle;
   taxi?: TaxiState;
   pup?: PupState;
   race?: RaceState;

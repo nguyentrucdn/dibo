@@ -8,8 +8,8 @@ import { RIDER_SVG, TAXI_SVG, riderTexture } from '../render/taxiArt';
 import { PUP_SVG, pupPose, pupScale } from '../render/pupArt';
 import { SEE_M } from '../game/quests/pup';
 import type { RiderKind } from '../game/quests/types';
-import { BARREL_SVG, HULL_SVG, PX_PER_UNIT, TURRET_SVG, TURRET_X, barrelOffsets, recoilAt, svgDataUri } from '../render/tankArt';
-import { MONSTERS, SHOTS_AT, WALL_M } from '../game/quests/fight';
+import { BARREL_SVG, HULL_SVG, PX_PER_UNIT, TURRET_SVG, recoilAt, svgDataUri } from '../render/tankArt';
+import { MONSTERS, WALL_M } from '../game/quests/fight';
 import { applyRun, bestRaceFor, loadSettings, recordChain, recordRace, resolveQuest, writeSave, writeSettings } from '../game/save';
 import { NEW_BEST_COINS, SAMPLE_SEC, fmtTime } from '../game/quests/race';
 import { createRng } from '../game/rng';
@@ -20,8 +20,17 @@ import { followRotation, smoothAngle, uprightAngle, worldToScreen, type ViewMode
 import { streetNameAt } from '../map/spatial';
 import { FogLayer } from '../render/fogLayer';
 import type { HudScene } from '../ui/hud';
+import { PlayerSprites, poseBarrels, poseMonster, tankParts } from '../render/playerSprites';
+import { clearMatch, getMatch } from '../net/matchContext';
+import { matchSaveEffect } from '../net/match';
+import { matchClock, matchHud, rankLines, resultTitle } from '../net/matchView';
+import type { DrawnBattle } from '../net/protocol';
+import { WAVES } from '../game/battle/battle';
 import { getCtx } from './context';
 import type { ResultData } from './ResultScene';
+import { MatchRun, type MatchEnd } from './runMatch';
+
+type FightView = Pick<DrawnBattle, 'castle' | 'monsters' | 'items' | 'shots' | 'poofs'>;
 
 /** Pixels per metre on screen: bigger screens see the same ~250 m, phones stay readable. */
 const zoomFor = (w: number, h: number) => Phaser.Math.Clamp(Math.min(w, h) / 150, 3.5, 5.5);
@@ -66,6 +75,12 @@ export class RunScene extends Phaser.Scene {
   private lastCooldown = 0;
   private sinceFire = 1;
   private monsterSprites = new Map<number, { img: Phaser.GameObjects.Image; lastX: number; lastY: number; lastHp: number; flash: number; flip: boolean }>();
+  /** Playing with friends (null in single player): the round, the other players' sprites, and how it ended. */
+  private match: MatchRun | null = null;
+  private others: PlayerSprites | null = null;
+  private meMonster: Phaser.GameObjects.Image | null = null;
+  private meFlip = false;
+  private matchEnd: MatchEnd | null = null;
 
   constructor() { super('run'); }
 
@@ -92,9 +107,17 @@ export class RunScene extends Phaser.Scene {
     this.fogLayer = new FogLayer(this, ctx.map, ctx.fog);
 
     this.env = { map: ctx.map, index: ctx.index, featured: new Set(Object.keys(ctx.facts)), level: ctx.save.level };
-    const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
-    // Surprise me is resolved per run, so Next run can bring a different quest.
-    this.state = startRun(this.env, ctx.fog, seed, resolveQuest(loadSettings(ctx.storage).quest, createRng(seed ^ 0x9e3779b9)));
+    // A match with friends is handed over once: a later solo run never sees it.
+    const mctx = getMatch();
+    clearMatch();
+    this.match = mctx ? new MatchRun(this.env, ctx.fog, mctx) : null;
+    this.matchEnd = null;
+    if (this.match) this.state = this.match.initialRunState();
+    else {
+      const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
+      // Surprise me is resolved per run, so Next run can bring a different quest.
+      this.state = startRun(this.env, ctx.fog, seed, resolveQuest(loadSettings(ctx.storage).quest, createRng(seed ^ 0x9e3779b9)));
+    }
     this.markerNums = Array.from({ length: 4 }, () => this.add.text(0, 0, '', { fontFamily: 'system-ui, sans-serif', fontSize: '40px', color: '#fff', fontStyle: 'bold' })
       .setStroke('#000', 6).setOrigin(0.5).setScale(0.12).setDepth(4.5).setVisible(false));
 
@@ -108,16 +131,19 @@ export class RunScene extends Phaser.Scene {
     // Monster mayhem drives a cartoon tank instead: hull, then barrels (they recoil and multiply with the
     // blaster level), then the turret on top. Art is PX_PER_UNIT px per vehicle unit.
     const u = (px: number) => px / PX_PER_UNIT;
-    const hull = this.add.image(0, 0, 'tank-hull').setDisplaySize(u(128), u(128));
-    this.barrels = Array.from({ length: 3 }, () => this.add.image(TURRET_X, 0, 'tank-barrel').setOrigin(0, 0.5).setDisplaySize(u(62), u(16)));
-    const turret = this.add.image(TURRET_X, 0, 'tank-turret').setDisplaySize(u(64), u(64));
-    const tank = this.add.container(0, 0, [hull, ...this.barrels, turret]);
+    const tankArt = tankParts(this);
+    this.barrels = tankArt.barrels;
+    const tank = this.add.container(0, 0, tankArt.parts);
     this.lastCooldown = 0; this.sinceFire = 1;
-    const isTank = this.state.quest.kind === 'fight';
+    // An attacker in a match drives a monster instead (drawn upright like the others, outside the turning container).
+    const look = this.match?.role === 'attacker' ? this.match.look : null;
+    this.meMonster = look ? this.add.image(0, 0, monsterTexture(look)).setOrigin(0.5, 0.62).setDepth(6) : null;
+    this.meFlip = false;
+    const isTank = this.state.quest.kind === 'fight' && !look;
     // Taxi! drives a yellow cab, drawn at the same scale as the tank.
     const cab = this.add.image(0, 0, 'taxi').setDisplaySize(u(128), u(128));
     const isTaxi = this.state.quest.kind === 'taxi';
-    body.setVisible(!isTank && !isTaxi); tank.setVisible(isTank); cab.setVisible(isTaxi);
+    body.setVisible(!isTank && !isTaxi && !look); tank.setVisible(isTank); cab.setVisible(isTaxi);
     // A waiting passenger's face floats over their pickup; what they say pops up over the cab.
     this.riderFace = this.add.image(0, 0, riderTexture('hurry')).setDepth(5.5).setVisible(false);
     this.bubble = this.add.text(0, 0, '', { fontFamily: 'system-ui, sans-serif', fontSize: '40px', color: '#222', backgroundColor: '#ffffff', padding: { x: 14, y: 8 } })
@@ -140,10 +166,15 @@ export class RunScene extends Phaser.Scene {
     this.scene.launch('hud');
     this.hud = this.scene.get('hud') as HudScene;
     this.applyView(loadSettings(ctx.storage).view);
-    // Leaving mid-run keeps what you explored but doesn't count as a run.
+    this.others = this.match ? new PlayerSprites(this) : null;
+    // The round can end from the network at any moment: note it, and finish on the next frame.
+    this.match?.whenOver(e => { this.matchEnd = e; });
+    this.events.once('shutdown', () => this.match?.dispose());
+    // Leaving mid-run keeps what you explored but doesn't count as a run (a match: you leave it, or end it if hosting).
     const toMenu = () => {
       if (this.done) return;
       this.done = true;
+      this.match?.leave();
       const c = getCtx();
       c.save = { ...c.save, fog: { ...c.save.fog, [c.city.id]: revealedKeys(c.fog) }, explored: { ...c.save.explored, [c.city.id]: percentRevealed(c.fog) }, lastCity: c.city.id };
       writeSave(c.storage, c.save);
@@ -181,6 +212,7 @@ export class RunScene extends Phaser.Scene {
 
   update(_t: number, deltaMs: number) {
     if (this.done || !this.hud.controls) return;
+    if (this.match) { this.updateMatch(this.match, deltaMs); return; }
     const s = this.state;
     const ctx = getCtx();
     const cam = this.cameras.main;
@@ -192,7 +224,54 @@ export class RunScene extends Phaser.Scene {
     this.poseBarrels(deltaMs / 1000);
     this.scooter.setPosition(v.pos.x, v.pos.y).setRotation(v.heading + (v.wobbleSec > 0 ? Math.sin(v.wobbleSec * 40) * 0.25 : 0));
     this.drawDynamic();
+    this.moveCamera(deltaMs);
+    const screen = worldToScreen(v.pos, cam.midPoint, this.camRot, cam.zoom, this.scale.width, this.scale.height);
+    const arrows = goalArrows(this.state).map(a => ({ ...a, angle: a.angle + this.camRot }));
+    this.hud.render(this.state, screen, arrows, streetNameAt(ctx.index, v.pos), this.camRot);
 
+    if (isOver(this.state)) this.finish();
+  }
+
+  /** A round with friends: drive, talk to the others (MatchRun), draw everyone, and finish when it's over. */
+  private updateMatch(m: MatchRun, deltaMs: number) {
+    if (this.matchEnd) { this.finishMatch(m, this.matchEnd); return; }
+    const dt = deltaMs / 1000, t = this.time.now / 1000;
+    const attacker = m.role === 'attacker';
+    this.hud.controls.setActionLabel(attacker ? STRINGS.mpRoar : STRINGS.fire);
+    const f = m.step(dt, this.hud.controls.read(this.state.vehicle.heading, this.view, this.camRot, !attacker, dt), performance.now());
+    const v = (this.state.vehicle = f.vehicle), me = f.me;
+    this.fogLayer.revealAt(v.pos);
+    if (f.fired) this.sinceFire = 0;
+    this.sinceFire += dt;
+    poseBarrels(this.barrels, me?.weapon ?? 1, recoilAt(this.sinceFire));
+    const out = !!me && me.respawnSec > 0;
+    const blink = me && me.invulnSec > 0 && Math.floor(t * 10) % 2 === 0 ? 0.35 : 1;
+    this.scooter.setPosition(v.pos.x, v.pos.y).setRotation(v.heading + (v.wobbleSec > 0 ? Math.sin(v.wobbleSec * 40) * 0.25 : 0)).setAlpha(out ? 0 : blink);
+    if (this.meMonster && m.look) {
+      const dx = Math.cos(v.heading) * Math.cos(this.camRot) - Math.sin(v.heading) * Math.sin(this.camRot);
+      if (Math.abs(v.speed) > 0.3 && Math.abs(dx) > 0.05) this.meFlip = dx * Math.sign(v.speed) < 0;
+      poseMonster(this.meMonster, m.look, v.pos, t, 0, this.camRot + (v.wobbleSec > 0 ? Math.sin(v.wobbleSec * 40) * 0.25 : 0), this.meFlip);
+      this.meMonster.setVisible(!out).setAlpha(this.meMonster.alpha * blink);
+    }
+    this.dyn.clear();
+    if (f.view) {
+      this.drawFight(this.dyn, t, f.view, me?.weapon ?? 1);
+      this.others?.sync(f.view.players, m.me, this.camRot, t);
+    }
+    this.moveCamera(deltaMs);
+    const hud = f.view ? matchHud(f.view, m.me) : { task: '', badge: '' };
+    const waitText = m.isHost ? STRINGS.mpWaitingFriends : STRINGS.mpGetReady;
+    const banner = f.waiting ? { text: waitText, alpha: 1 }
+      : f.view && f.view.bannerSec > 0 ? { text: STRINGS.waveBanner(f.view.wave + 1, WAVES.length), alpha: Math.min(1, f.view.bannerSec) } : null;
+    this.hud.renderMatch({
+      clock: matchClock(f.view), task: hud.task, badge: hud.badge, banner, attacker, view: f.view, me: m.me,
+      pos: v.pos, heading: v.heading,
+    }, streetNameAt(getCtx().index, v.pos), this.camRot);
+  }
+
+  /** Map view: lead the camera ahead of the vehicle. Follow view: turn the map so the vehicle points up. */
+  private moveCamera(deltaMs: number) {
+    const cam = this.cameras.main, v = this.state.vehicle;
     if (this.view === 'follow') {
       // Turn the map so the scooter always points up; eased so it doesn't jitter with every wobble.
       this.camRot = smoothAngle(this.camRot, followRotation(v.heading), 1 - Math.exp(-deltaMs / 120));
@@ -205,11 +284,6 @@ export class RunScene extends Phaser.Scene {
       cam.setFollowOffset(-this.look.x, -this.look.y);
     }
     this.keepLabelsUpright(this.camRot);
-    const screen = worldToScreen(v.pos, cam.midPoint, this.camRot, cam.zoom, this.scale.width, this.scale.height);
-    const arrows = goalArrows(this.state).map(a => ({ ...a, angle: a.angle + this.camRot }));
-    this.hud.render(this.state, screen, arrows, streetNameAt(ctx.index, v.pos), this.camRot);
-
-    if (isOver(this.state)) this.finish();
   }
 
   /** Replay the saved best run in step with this race's clock (samples every SAMPLE_SEC, from just after Go!). */
@@ -274,11 +348,11 @@ export class RunScene extends Phaser.Scene {
   private poseBarrels(dt: number) {
     const f = this.state.quest.fight;
     if (!f) return;
-    if (f.cooldownSec > this.lastCooldown + 1e-6) this.sinceFire = 0;   // the cooldown just restarted: a shot
-    this.lastCooldown = f.cooldownSec;
+    const cooldown = f.players[0].cooldownSec;
+    if (cooldown > this.lastCooldown + 1e-6) this.sinceFire = 0;   // the cooldown just restarted: a shot
+    this.lastCooldown = cooldown;
     this.sinceFire += dt;
-    const offs = barrelOffsets(SHOTS_AT[this.state.quest.counters.weapon ?? 1] ?? 1), back = recoilAt(this.sinceFire);
-    this.barrels.forEach((b, i) => b.setVisible(i < offs.length).setPosition(TURRET_X - back, offs[i] ?? 0));
+    poseBarrels(this.barrels, this.state.quest.counters.weapon ?? 1, recoilAt(this.sinceFire));
   }
 
   private keepLabelsUpright(rot: number) {
@@ -308,7 +382,8 @@ export class RunScene extends Phaser.Scene {
     });
     for (; li < this.markerNums.length; li++) this.markerNums[li].setVisible(false);
 
-    this.drawFight(g, t);
+    const f = this.state.quest.fight;
+    if (f) this.drawFight(g, t, f, this.state.quest.counters.weapon ?? 1);
     this.drawTaxi(t);
     this.drawPup(t);
     this.drawGhost();
@@ -409,17 +484,15 @@ export class RunScene extends Phaser.Scene {
     for (const [id, sp] of this.monsterSprites) if (!live.has(id)) { sp.img.destroy(); this.monsterSprites.delete(id); }
   }
 
-  /** Cartoon monsters (no gore): slimes, zombies, ghosts; goo shots; sparkly poofs. */
-  private drawFight(g: Phaser.GameObjects.Graphics, t: number) {
-    const f = this.state.quest.fight;
-    if (!f) return;
+  /** Cartoon monsters (no gore): slimes, zombies, ghosts; goo shots; sparkly poofs. `weapon` = your blaster level. */
+  private drawFight(g: Phaser.GameObjects.Graphics, t: number, f: FightView, weapon: number) {
     this.drawCastle(g, f.castle, f.monsters, t);
     this.syncMonsterSprites(f.monsters, t);
     for (const m of f.monsters) {
       // Level pips above tougher monsters show how strong your blaster must be (red ring = too tough right now).
       const tier = MONSTERS[m.kind].tier, size = MONSTERS[m.kind].size, { x } = m.pos, y = m.pos.y;
       if (tier < 2) continue;
-      if ((this.state.quest.counters.weapon ?? 1) < tier) g.lineStyle(0.6, 0xe53935, 0.9).strokeCircle(x, y, 5.8 * size);
+      if (weapon < tier) g.lineStyle(0.6, 0xe53935, 0.9).strokeCircle(x, y, 5.8 * size);
       // Pips sit "above" the monster on screen, so they follow the view's rotation.
       const up = { x: -Math.sin(this.camRot), y: -Math.cos(this.camRot) }, side = { x: Math.cos(this.camRot), y: -Math.sin(this.camRot) };
       const lift = 6.3 * size;
@@ -480,6 +553,27 @@ export class RunScene extends Phaser.Scene {
       delivered: res.success, title: q.kind === 'combo' ? STRINGS.chainOver : q.kind === 'fight' ? STRINGS.questFight : q.kind === 'taxi' ? STRINGS.taxiTitle : q.kind === 'pup' ? STRINGS.pupTitle : q.kind === 'race' ? (res.success ? STRINGS.raceTitle : STRINGS.raceDnfTitle) : res.success ? STRINGS.delivered : STRINGS.failed, lines, stars: res.stars, coins, totalCoins: ctx.save.coins,
       explored: percentRevealed(ctx.fog), areaName: ctx.city.areaName, fact,
     };
+    this.scene.stop('hud');
+    this.scene.pause();
+    this.scene.launch('result', data);
+  }
+
+  /** The round is over: results count as a run for everyone; if the host left, only what you explored is kept. */
+  private finishMatch(m: MatchRun, e: MatchEnd) {
+    this.done = true;
+    const ctx = getCtx();
+    const explored = percentRevealed(ctx.fog);
+    let data: ResultData;
+    if (e.kind === 'results') {
+      const coins = e.results.players.find(p => p.id === m.me)?.coins ?? 0;
+      ctx.save = matchSaveEffect(ctx.save, ctx.city.id, coins, revealedKeys(ctx.fog), explored, m.place);
+      const { title, won } = resultTitle(e.results, m.me);
+      data = { delivered: won, title, lines: rankLines(e.results, m.me), stars: 0, coins, totalCoins: ctx.save.coins, explored, areaName: ctx.city.areaName, match: true };
+    } else {
+      ctx.save = { ...ctx.save, fog: { ...ctx.save.fog, [ctx.city.id]: revealedKeys(ctx.fog) }, explored: { ...ctx.save.explored, [ctx.city.id]: explored } };
+      data = { delivered: false, title: STRINGS.mpHostLeft, lines: [], stars: 0, coins: 0, totalCoins: ctx.save.coins, explored, areaName: ctx.city.areaName, match: true, noCoins: true };
+    }
+    writeSave(ctx.storage, ctx.save);
     this.scene.stop('hud');
     this.scene.pause();
     this.scene.launch('result', data);

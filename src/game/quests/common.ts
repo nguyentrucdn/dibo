@@ -1,7 +1,7 @@
 import { nearestDrivablePoint, type SpatialIndex } from '../../map/spatial';
 import type { Poi, Vec2 } from '../../map/types';
 import { createRng, pick, type Rng } from '../rng';
-import type { QuestEnv, QuestState, Stop } from './types';
+import type { QuestEnv, Stop } from './types';
 
 export const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -25,7 +25,7 @@ export function poiTarget(index: SpatialIndex, poi: Poi, featured = false): Vec2
 export const reachable = (env: QuestEnv, p: Poi) => poiTarget(env.index, p, env.featured.has(p.id)) !== null;
 
 /** An rng seeded from the quest's random state; advances that state so the next call differs. */
-export function takeRng(q: QuestState): Rng {
+export function takeRng(q: { seed: number }): Rng {
   const rng = createRng(q.seed);
   q.seed = Math.floor(rng() * 2 ** 32) >>> 0;
   return rng;

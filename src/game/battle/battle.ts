@@ -1,0 +1,392 @@
+import { nearestRoadPoint, surfaceAt } from '../../map/spatial';
+import type { Vec2 } from '../../map/types';
+import { createRng, pick, type Rng } from '../rng';
+import { dist, takeRng } from '../quests/common';
+import { nearestNode, roadGraph, stepOnRoads, stepToward } from '../quests/roadGraph';
+import type { Castle, Monster, MonsterKind, QuestEnv } from '../quests/types';
+import type { Battle, BattleMode, BattlePlayer, PlayerInput, Role } from './types';
+
+/**
+ * Monster mayhem's rules for any number of players: defend the castle through 4 waves of cartoon monsters in 5 minutes.
+ * Tougher monsters need a better blaster. Pure and plain-data: the host runs it for everyone; solo fight runs it for one.
+ */
+export const FIGHT_TIME_SEC = 300;
+export const HEARTS = 3;
+export const FIRE_COOLDOWN_SEC = 0.25;
+/** The tank's barrel tip, ahead of its centre: shots start there. */
+export const MUZZLE_M = 6;
+/** The castle: monsters appear 150–300 m from it and head for its nearest side; one reaching the wall (WALL_M past its radius) breaks in. */
+export const SAFE_SPAWN_MIN_M = 150, SAFE_SPAWN_MAX_M = 300, WALL_M = 6;
+/** The castle fills a city block: radius 18–45 m, never over a road, with streets on 3+ sides. */
+export const CASTLE_MIN_R = 18, CASTLE_MAX_R = 45;
+/** Street nodes this far past the castle's radius are its "sides" monsters aim for (and where tanks start). */
+const GATE_M = 25, ROAD_CLEAR_M = 6, FALLBACK_R = 10;
+/** Monsters this close to a tank forget the castle and come for it instead. */
+export const CHASE_M = 30;
+/** Weapon power-ups along the street. */
+export const MAX_WEAPON = 4, MAX_ITEMS = 3, ITEM_LIFE_SEC = 30, ITEM_MIN_M = 40, ITEM_MAX_M = 200;
+const ITEM_EVERY_SEC = 8, PICKUP_R = 4, MAX_DROPPED_ITEMS = 3;
+/** Goo blobs per shot at each blaster level. */
+export const SHOTS_AT: Record<number, number> = { 1: 1, 2: 1, 3: 2, 4: 3 };
+const SPREAD = 0.14, BIG_HIT_BONUS = 1.2;
+/** Level 2+ fires faster. */
+export const cooldownFor = (weapon: number) => (weapon >= 2 ? 0.15 : FIRE_COOLDOWN_SEC);
+/** Co-op: a tank out of hearts comes back at the castle after this long, with full hearts and blaster 1. */
+export const RESPAWN_DEFENDER_SEC = 5;
+
+/** Versus: attackers drive cartoon monsters (the kinds are only looks); the driving speed cap is applied by the client. */
+export const ATTACKER_SPEED = 11, ATTACKER_HP = 3, ATTACKER_RESPAWN_SEC = 3, SQUASH_COOLDOWN_SEC = 2, BREAK_INS_TO_WIN = 3;
+export const ATTACKER_LOOKS: MonsterKind[] = ['zombie', 'brute', 'ghost', 'slime'];
+const ATTACKER_MIN_M = 250, ATTACKER_MAX_M = 400, SQUASH_R = 3.5;
+
+/** tier = blaster level needed to hurt it; size scales its drawing and hit/touch radius. */
+export const MONSTERS: Record<MonsterKind, { tier: number; hp: number; speed: number; size: number }> = {
+  slime: { tier: 1, hp: 1, speed: 2.5, size: 1 },
+  ghost: { tier: 1, hp: 1, speed: 4.5, size: 1 },
+  zombie: { tier: 2, hp: 3, speed: 2.2, size: 1 },
+  brute: { tier: 3, hp: 6, speed: 1.8, size: 1.4 },
+  king: { tier: 4, hp: 25, speed: 1.6, size: 2.4 },
+};
+export const WAVES: { count: number; kinds: MonsterKind[]; boss?: MonsterKind }[] = [
+  { count: 6, kinds: ['slime'] },
+  { count: 8, kinds: ['slime', 'ghost', 'zombie'] },
+  { count: 8, kinds: ['zombie', 'brute'] },
+  { count: 5, kinds: ['zombie'], boss: 'king' },
+];
+const START_MONSTERS = 3, WAVE_BREAK_SEC = 3, BANNER_SEC = 2.5;
+const SHOT_SPEED = 40, SHOT_RANGE_M = 60, HIT_R = 3.2, TOUCH_R = 3, INVULN_SEC = 1, POOF_SEC = 0.5;
+
+/** +50% per extra player (co-op wave sizes and the King Slime's hit points). */
+const crewScale = (n: number) => 1 + 0.5 * (Math.max(1, n) - 1);
+/** Monsters in wave `wave` (boss not counted), rounded up: solo is the base count, co-op grows with players, versus is half of solo. */
+export const waveCount = (wave: number, n: number, mode: BattleMode) =>
+  mode === 'versus' ? Math.ceil(WAVES[wave].count / 2) : Math.ceil(WAVES[wave].count * crewScale(mode === 'solo' ? 1 : n));
+/** At most 8 monsters alive, +4 per extra player, never more than 24. */
+export const aliveCap = (n: number) => Math.min(24, 8 + 4 * (Math.max(1, n) - 1));
+/** A new monster every 1.5 s ÷ players, never faster than every 0.4 s. */
+export const spawnEverySec = (n: number) => Math.max(0.4, 1.5 / Math.max(1, n));
+/** Only the boss grows tougher with more players. */
+const hpFor = (kind: MonsterKind, n: number) => (kind === 'king' ? Math.ceil(MONSTERS[kind].hp * crewScale(n)) : MONSTERS[kind].hp);
+
+const solid = (env: QuestEnv, p: Vec2) => { const s = surfaceAt(env.index, p); return s === 'building' || s === 'water'; };
+const defenders = (b: Battle) => b.players.filter(p => p.role === 'defender');
+/** Tanks in play: defenders not knocked out. */
+const activeDefenders = (b: Battle) => defenders(b).filter(p => p.respawnSec === 0);
+/** Attackers in play: not poofed and waiting to respawn. */
+const activeAttackers = (b: Battle) => b.players.filter(p => p.role === 'attacker' && p.respawnSec === 0);
+/** How many players the waves are sized for. */
+const crewSize = (b: Battle) => (b.mode === 'solo' ? 1 : Math.max(1, defenders(b).length));
+const waveTotal = (b: Battle, i: number) => waveCount(i, crewSize(b), b.mode) + (WAVES[i].boss ? 1 : 0);
+
+/** A road node min–max m from `from`, or null. */
+function spawnSpot(env: QuestEnv, rng: Rng, from: Vec2, min: number, max: number): Vec2 | null {
+  const g = roadGraph(env.map);
+  for (let i = 0; i < 200; i++) {
+    const p = g.nodes[Math.floor(rng() * g.nodes.length)];
+    const dd = dist(p, from);
+    if (dd >= min && dd <= max && !solid(env, p)) return { ...p };
+  }
+  return null;
+}
+
+/** A road point 250–400 m from the castle (or the nearest thing to it on a small map). */
+export function attackerSpawn(env: QuestEnv, b: Battle, rng: Rng): Vec2 {
+  const p = spawnSpot(env, rng, b.castle.pos, ATTACKER_MIN_M, ATTACKER_MAX_M);
+  if (p) return p;
+  const mid = (ATTACKER_MIN_M + ATTACKER_MAX_M) / 2;
+  const off = (n: Vec2) => Math.abs(dist(n, b.castle.pos) - mid);
+  const nodes = roadGraph(env.map).nodes;
+  return { ...nodes.reduce((a, c) => (off(c) < off(a) ? c : a), nodes[0] ?? b.castle.pos) };
+}
+
+const quadrant = (p: Vec2, c: Vec2) => Math.floor((Math.atan2(p.y - c.y, p.x - c.x) + Math.PI) / (Math.PI / 2)) % 4;
+
+/**
+ * The castle site: a building deep inside a block near the map's middle, sized to the block (never over a
+ * road) with street nodes on 3+ sides. Falls back to a small castle on a road node near the middle.
+ */
+export function chooseCastle(env: QuestEnv, rng: Rng): Castle {
+  const g = roadGraph(env.map);
+  const gatesOf = (c: Vec2, r: number) => {
+    const out: number[] = [];
+    g.nodes.forEach((n, i) => { if (dist(n, c) <= r + GATE_M) out.push(i); });
+    return out;
+  };
+  const centroid = (ring: Vec2[]) => ({ x: ring.reduce((a, p) => a + p.x, 0) / ring.length, y: ring.reduce((a, p) => a + p.y, 0) / ring.length });
+  const mid = { x: 0, y: 0 };
+  const spots = env.map.areas.filter(a => a.kind === 'building').map(a => centroid(a.ring))
+    .sort((a, b) => dist(a, mid) - dist(b, mid));
+  const good: Castle[] = [];
+  for (const c of spots) {
+    if (good.length >= 5) break;
+    const r = Math.min(CASTLE_MAX_R, nearestRoadPoint(env.index, c).dist - ROAD_CLEAR_M);
+    if (r < CASTLE_MIN_R) continue;
+    const gates = gatesOf(c, r);
+    if (new Set(gates.map(i => quadrant(g.nodes[i], c))).size < 3) continue;
+    if (good.some(o => dist(o.pos, c) < o.r)) continue;      // same block as one we already have
+    good.push({ pos: { ...c }, r: Math.round(r), gates });
+  }
+  if (good.length) return good[Math.floor(rng() * good.length)];
+  const n = nearestNode(g, mid);
+  return { pos: { ...g.nodes[n] }, r: FALLBACK_R, gates: [n] };
+}
+
+function spawnMonster(b: Battle, env: QuestEnv, rng: Rng, kind: MonsterKind) {
+  const p = spawnSpot(env, rng, b.castle.pos, SAFE_SPAWN_MIN_M, SAFE_SPAWN_MAX_M);
+  if (!p) return false;
+  b.monsters.push({ id: b.nextId++, kind, pos: p, hp: hpFor(kind, crewSize(b)), next: nearestNode(roadGraph(env.map), p) });
+  return true;
+}
+
+/** Releases the current wave's next monster (the boss first in a boss wave); counts it only if it found a spot. */
+function releaseMonster(b: Battle, env: QuestEnv, rng: Rng) {
+  const boss = b.bossDue ? WAVES[b.wave].boss : undefined;
+  if (!spawnMonster(b, env, rng, boss ?? pick(rng, WAVES[b.wave].kinds))) return;
+  b.toSpawn -= 1;
+  if (boss) b.bossDue = false;
+}
+
+const newAttacker = (p: BattlePlayer, turn: number, pos: Vec2) => { p.hp = ATTACKER_HP; p.look = ATTACKER_LOOKS[turn % ATTACKER_LOOKS.length]; p.pos = { ...pos }; };
+const newPlayer = (p: { id: string; name: string; role: Role }, pos: Vec2): BattlePlayer => ({
+  ...p, pos: { ...pos }, heading: 0, hearts: HEARTS, weapon: 1, zaps: 0, cooldownSec: 0, invulnSec: 0, respawnSec: 0,
+  breakIns: 0, squashes: 0, squashCooldownSec: 0, hp: 0, look: null,
+});
+
+/** A new battle around a castle: each player starts on a side of it (in turn round the sides), 3 monsters already out. */
+export function startBattle(env: QuestEnv, seed: number, mode: BattleMode, players: { id: string; name: string; role: Role }[]): { battle: Battle; starts: Record<string, Vec2> } {
+  const rng = createRng(seed);
+  const castle = chooseCastle(env, rng);
+  const nodes = roadGraph(env.map).nodes;
+  const first = Math.floor(rng() * castle.gates.length);
+  const starts: Record<string, Vec2> = {};
+  players.forEach((p, i) => { starts[p.id] = { ...nodes[castle.gates[(first + i) % castle.gates.length]] }; });
+  const n = Math.max(1, players.filter(p => p.role === 'defender').length);
+  const battle: Battle = {
+    monsters: [], shots: [], poofs: [], items: [], itemInSec: ITEM_EVERY_SEC, castle,
+    wave: 0, toSpawn: 0, bannerSec: BANNER_SEC, spawnInSec: spawnEverySec(mode === 'solo' ? 1 : n), nextId: 1,
+    mode, players: players.map(p => newPlayer(p, starts[p.id])), breakIns: 0, bossDue: !!WAVES[0].boss, over: false,
+    timeLeftSec: FIGHT_TIME_SEC, seed: Math.floor(rng() * 2 ** 32) >>> 0,
+  };
+  battle.players.filter(p => p.role === 'attacker').forEach((p, i) => {
+    const spot = attackerSpawn(env, battle, rng);
+    newAttacker(p, i, spot); starts[p.id] = { ...spot };
+  });
+  battle.toSpawn = waveTotal(battle, 0);
+  for (let i = 0; i < START_MONSTERS; i++) releaseMonster(battle, env, rng);
+  return { battle, starts };
+}
+
+/** A player who left: their tank is gone (their goo in flight still lands, for no one). */
+export function removePlayer(b: Battle, id: string): void {
+  b.players = b.players.filter(p => p.id !== id);
+}
+
+/** Poses from this step's inputs; knocked-out players and unknown ids are ignored, missing ones keep their last pose. */
+function applyInputs(b: Battle, inputs: Record<string, PlayerInput>) {
+  for (const p of b.players) {
+    const inp = inputs[p.id];
+    if (!inp || p.respawnSec > 0) continue;
+    p.pos = { ...inp.pos }; p.heading = inp.heading;
+  }
+}
+
+/** Knocked-out tanks come back on the castle side nearest where they fell, with full hearts and blaster 1. */
+function respawn(b: Battle, env: QuestEnv, p: BattlePlayer) {
+  if (p.role === 'attacker') { p.pos = attackerSpawn(env, b, takeRng(b)); p.hp = ATTACKER_HP; p.squashCooldownSec = 0; return; }
+  const nodes = roadGraph(env.map).nodes, gates = b.castle.gates;
+  const home = gates.length ? gates.map(i => nodes[i]).reduce((a, c) => (dist(c, p.pos) < dist(a, p.pos) ? c : a)) : b.castle.pos;
+  p.pos = { ...home }; p.hearts = HEARTS; p.weapon = 1; p.cooldownSec = 0;
+}
+
+function tickTimers(b: Battle, dt: number, env: QuestEnv) {
+  for (const p of b.players) {
+    p.cooldownSec = Math.max(0, p.cooldownSec - dt);
+    p.invulnSec = Math.max(0, p.invulnSec - dt);
+    p.squashCooldownSec = Math.max(0, p.squashCooldownSec - dt);
+    if (p.respawnSec > 0) {
+      p.respawnSec = Math.max(0, p.respawnSec - dt);
+      if (p.respawnSec === 0) respawn(b, env, p);
+    }
+  }
+  b.bannerSec = Math.max(0, b.bannerSec - dt);
+  b.poofs = b.poofs.map(p => ({ ...p, ttl: p.ttl - dt })).filter(p => p.ttl > 0);
+}
+
+/** Power-ups fade, go to whoever drives over them, and new ones appear along the street near a tank. */
+function tickItems(b: Battle, dt: number, env: QuestEnv) {
+  b.items = b.items.map(it => ({ ...it, ttl: it.ttl - dt })).filter(it => it.ttl > 0);
+  const tanks = activeDefenders(b);
+  for (const p of tanks) {
+    const got = b.items.filter(it => dist(it.pos, p.pos) <= PICKUP_R);
+    if (!got.length) continue;
+    b.items = b.items.filter(it => !got.includes(it));
+    p.weapon = Math.min(MAX_WEAPON, p.weapon + got.length);
+    for (const it of got) b.poofs.push({ pos: { ...it.pos }, ttl: POOF_SEC });
+  }
+  b.itemInSec -= dt;
+  if (b.itemInSec <= 0) {
+    b.itemInSec = ITEM_EVERY_SEC;
+    if (b.items.length < MAX_ITEMS) {
+      const rng = takeRng(b);
+      const near = tanks.length === 0 ? b.castle.pos : tanks.length === 1 ? tanks[0].pos : pick(rng, tanks).pos;
+      const p = spawnSpot(env, rng, near, ITEM_MIN_M, ITEM_MAX_M);
+      if (p) b.items.push({ id: b.nextId++, pos: p, ttl: ITEM_LIFE_SEC });
+    }
+  }
+}
+
+function fire(b: Battle, p: BattlePlayer) {
+  const lv = p.weapon;
+  const n = SHOTS_AT[lv] ?? 1;
+  for (let i = 0; i < n; i++) {
+    const a = p.heading + (i - (n - 1) / 2) * SPREAD;
+    const dir = { x: Math.cos(a), y: Math.sin(a) };
+    b.shots.push({ pos: { x: p.pos.x + dir.x * MUZZLE_M, y: p.pos.y + dir.y * MUZZLE_M }, dir, leftM: SHOT_RANGE_M, big: lv >= MAX_WEAPON, power: lv, by: p.id });
+  }
+  p.cooldownSec = cooldownFor(lv);
+}
+
+/** A monster goes poof and counts for whoever fired; tougher ones drop a power-up so blasters can catch up with the next wave. */
+function zap(b: Battle, m: Monster, by: string) {
+  b.monsters = b.monsters.filter(x => x !== m);
+  b.poofs.push({ pos: { ...m.pos }, ttl: POOF_SEC });
+  const shooter = b.players.find(p => p.id === by);
+  if (shooter) shooter.zaps += 1;
+  if (MONSTERS[m.kind].tier >= 2 && b.items.length < MAX_ITEMS + MAX_DROPPED_ITEMS) b.items.push({ id: b.nextId++, pos: { ...m.pos }, ttl: ITEM_LIFE_SEC });
+}
+
+/** Poofs an attacker; it respawns far out after a few seconds. */
+function poofAttacker(b: Battle, a: BattlePlayer) {
+  b.poofs.push({ pos: { ...a.pos }, ttl: POOF_SEC });
+  a.respawnSec = ATTACKER_RESPAWN_SEC;
+}
+
+/** Any blaster level hurts an attacker; the last hit poofs it and counts as a zap for the shooter. */
+function hitAttacker(b: Battle, a: BattlePlayer, by: string) {
+  a.hp -= 1;
+  if (a.hp > 0) { b.poofs.push({ pos: { ...a.pos }, ttl: POOF_SEC }); return; }
+  const shooter = b.players.find(p => p.id === by);
+  if (shooter) shooter.zaps += 1;
+  poofAttacker(b, a);
+}
+
+/** Shots fly in ≤ 1 m steps so they can't skip past a monster or through a thin wall. */
+function tickShots(b: Battle, dt: number, env: QuestEnv) {
+  b.shots = b.shots.filter(s => {
+    let travel = Math.min(SHOT_SPEED * dt, s.leftM);
+    s.leftM -= travel;
+    while (travel > 0) {
+      const st = Math.min(1, travel); travel -= st;
+      s.pos = { x: s.pos.x + s.dir.x * st, y: s.pos.y + s.dir.y * st };
+      if (solid(env, s.pos)) return false;
+      const hurt = activeAttackers(b).find(a => dist(a.pos, s.pos) <= HIT_R);
+      if (hurt) { hitAttacker(b, hurt, s.by); return false; }
+      const hit = b.monsters.find(m => dist(m.pos, s.pos) <= HIT_R * MONSTERS[m.kind].size + (s.big ? BIG_HIT_BONUS : 0));
+      if (hit) {
+        if (s.power >= MONSTERS[hit.kind].tier) { hit.hp -= 1; if (hit.hp <= 0) zap(b, hit, s.by); }
+        else b.poofs.push({ pos: { ...s.pos }, ttl: POOF_SEC, bonk: true });   // too tough for this blaster
+        return false;
+      }
+    }
+    return s.leftM > 0;
+  });
+}
+
+/** Each monster chases the nearest tank within CHASE_M, otherwise heads for the castle's nearest side, then the wall. */
+function moveMonsters(b: Battle, dt: number, env: QuestEnv) {
+  const g = roadGraph(env.map), c = b.castle, tanks = activeDefenders(b);
+  for (const m of b.monsters) {
+    const speed = MONSTERS[m.kind].speed;
+    let prey: BattlePlayer | null = null;
+    for (const p of tanks) if (dist(m.pos, p.pos) <= CHASE_M && (!prey || dist(m.pos, p.pos) < dist(m.pos, prey.pos))) prey = p;
+    if (prey) stepOnRoads(g, m, prey.pos, speed, dt);
+    else if (c.gates.length) stepToward(g, m, c.gates, c.pos, speed, dt);
+    else stepOnRoads(g, m, c.pos, speed, dt);
+  }
+}
+
+/** A monster touching a tank poofs; the tank loses a heart and a blaster level. Out of hearts: solo ends, co-op knocks the tank out. */
+function touchTanks(b: Battle) {
+  for (const p of activeDefenders(b)) {
+    const touching = b.monsters.find(m => dist(m.pos, p.pos) <= TOUCH_R * MONSTERS[m.kind].size);
+    if (!touching || p.invulnSec > 0) continue;
+    b.monsters = b.monsters.filter(x => x !== touching);
+    b.poofs.push({ pos: { ...touching.pos }, ttl: POOF_SEC });
+    hurtDefender(b, p);
+    if (b.over !== false) return;
+  }
+}
+
+/** A defender loses a heart and a blaster level to a hit; out of hearts: solo ends, otherwise the tank is knocked out. */
+function hurtDefender(b: Battle, p: BattlePlayer) {
+  p.hearts -= 1;
+  p.weapon = Math.max(1, p.weapon - 1);
+  p.invulnSec = INVULN_SEC;
+  if (p.hearts > 0) return;
+  if (b.mode === 'solo') { b.over = 'defeated'; return; }
+  p.respawnSec = RESPAWN_DEFENDER_SEC;
+  b.poofs.push({ pos: { ...p.pos }, ttl: POOF_SEC });
+}
+
+/** An attacker touching an unprotected tank squashes it, then can't squash again for a while. */
+function squashTanks(b: Battle) {
+  for (const a of activeAttackers(b)) {
+    if (a.squashCooldownSec > 0) continue;
+    const victim = activeDefenders(b).find(p => p.invulnSec === 0 && dist(p.pos, a.pos) <= SQUASH_R);
+    if (!victim) continue;
+    a.squashes += 1; a.squashCooldownSec = SQUASH_COOLDOWN_SEC;
+    hurtDefender(b, victim);
+  }
+}
+
+/** Attackers touching the castle wall break in (and poof); in versus, so do AI monsters (they just vanish). */
+function checkBreakIns(b: Battle) {
+  const wall = b.castle.r + WALL_M;
+  for (const a of activeAttackers(b)) {
+    if (dist(a.pos, b.castle.pos) > wall) continue;
+    a.breakIns += 1; b.breakIns += 1; poofAttacker(b, a);
+  }
+  const through = b.monsters.filter(m => dist(m.pos, b.castle.pos) <= wall);
+  for (const m of through) b.poofs.push({ pos: { ...m.pos }, ttl: POOF_SEC });
+  b.monsters = b.monsters.filter(m => !through.includes(m));
+  b.breakIns += through.length;
+  if (b.breakIns >= BREAK_INS_TO_WIN) b.over = 'attackersWin';
+}
+
+/** Waves: release this wave's monsters a few at a time; when it's cleared, the next one comes (the last one wins). */
+function tickWaves(b: Battle, dt: number, env: QuestEnv) {
+  if (b.toSpawn === 0 && b.monsters.length === 0) {
+    if (b.mode !== 'versus' && b.wave === WAVES.length - 1) { b.over = 'complete'; return; }
+    b.wave = (b.wave + 1) % WAVES.length;   // versus starts over (boss included) until time runs out
+    b.toSpawn = waveTotal(b, b.wave); b.bossDue = !!WAVES[b.wave].boss; b.spawnInSec = WAVE_BREAK_SEC; b.bannerSec = BANNER_SEC;
+  }
+  b.spawnInSec -= dt;
+  if (b.spawnInSec <= 0 && b.toSpawn > 0) {
+    b.spawnInSec = spawnEverySec(crewSize(b));
+    if (b.monsters.length < aliveCap(crewSize(b))) {
+      releaseMonster(b, env, takeRng(b));
+    }
+  }
+}
+
+/** One step of the battle for everyone. Players without an input this step keep their last pose. */
+export function stepBattle(b: Battle, dt: number, env: QuestEnv, inputs: Record<string, PlayerInput>): void {
+  if (b.over !== false) return;
+  applyInputs(b, inputs);
+  tickTimers(b, dt, env);
+  tickItems(b, dt, env);
+  for (const p of activeDefenders(b)) if (inputs[p.id]?.fire && p.cooldownSec === 0) fire(b, p);
+  tickShots(b, dt, env);
+  moveMonsters(b, dt, env);
+  if (b.mode === 'versus') {
+    squashTanks(b);
+    checkBreakIns(b);
+  } else if (b.monsters.some(m => dist(m.pos, b.castle.pos) <= b.castle.r + WALL_M)) { b.over = 'overrun'; return; }
+  if (b.over !== false) return;
+  touchTanks(b);
+  if (b.over !== false) return;
+  tickWaves(b, dt, env);
+  if (b.over !== false || b.mode === 'solo') return;   // solo: the run loop owns the clock
+  b.timeLeftSec = Math.max(0, b.timeLeftSec - dt);
+  if (b.timeLeftSec <= 0) b.over = b.mode === 'versus' ? 'defendersWin' : 'timeout';
+}

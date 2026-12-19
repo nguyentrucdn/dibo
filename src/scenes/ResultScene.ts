@@ -2,7 +2,11 @@ import Phaser from 'phaser';
 import { STRINGS } from '../strings';
 import type { Fact } from './context';
 
-export type ResultData = { delivered: boolean; title: string; lines: string[]; stars: number; coins: number; totalCoins: number; explored: number; areaName: string; fact?: Fact };
+/** `match`: a round with friends (no stars, and only a way back to the menu); `noCoins` hides the coins line. */
+export type ResultData = {
+  delivered: boolean; title: string; lines: string[]; stars: number; coins: number; totalCoins: number; explored: number; areaName: string; fact?: Fact;
+  match?: boolean; noCoins?: boolean;
+};
 const FONT = 'system-ui, -apple-system, sans-serif';
 
 export class ResultScene extends Phaser.Scene {
@@ -20,11 +24,12 @@ export class ResultScene extends Phaser.Scene {
 
     const top = y;
     y += 20; const title = text(d.title, 28, d.delivered ? '#2e7d32' : '#c62828');
-    y += title.height + 6; const stars = text(STRINGS.stars(d.stars), 34, '#f9a825');
-    y += stars.height + 4;
+    y += title.height + 6;
+    if (!d.match) { const stars = text(STRINGS.stars(d.stars), 34, '#f9a825'); y += stars.height + 4; }
     for (const line of d.lines) { const t = text(line, 15, '#5d4037'); y += t.height + 2; }
-    const coins = text(`${STRINGS.coins(d.coins)}  ·  ${STRINGS.totalCoins(d.totalCoins)}`, 16, '#444', false);
-    y += coins.height + 4; const ex = text(STRINGS.explored(d.explored, d.areaName), 14, '#555', false);
+    if (d.match && d.lines.length) y += 8;
+    if (!d.noCoins) { const coins = text(`${STRINGS.coins(d.coins)}  ·  ${STRINGS.totalCoins(d.totalCoins)}`, 16, '#444', false); y += coins.height + 4; }
+    const ex = text(STRINGS.explored(d.explored, d.areaName), 14, '#555', false);
     y += ex.height + 16;
 
     if (d.fact) {
@@ -40,6 +45,22 @@ export class ResultScene extends Phaser.Scene {
       y += h + 14;
     }
 
+    if (d.match) {
+      // A round with friends: no Next run (the lobby is gone); just back to the menu.
+      const btnY = y + 22;
+      const btn = this.add.rectangle(cx, btnY, 180, 46, 0xff7a1a).setStrokeStyle(2, 0x7a3200).setInteractive({ useHandCursor: true });
+      this.add.text(cx, btnY, STRINGS.menu, { fontFamily: FONT, fontSize: '18px', color: '#fff', fontStyle: 'bold' }).setOrigin(0.5);
+      y = btnY + 23 + 16;
+      panel.fillStyle(0xffffff, 0.97).fillRoundedRect(cx - panelW / 2, top, panelW, y - top, 16).setDepth(-1);
+      const toMenu = () => { this.scene.stop('run'); this.scene.start('menu'); };
+      btn.on('pointerdown', toMenu);
+      this.input.keyboard?.once('keydown-ESC', toMenu);
+      this.input.keyboard?.once('keydown-ENTER', toMenu);
+      const relayout = () => this.scene.restart(d);
+      this.scale.once('resize', relayout);
+      this.events.once('shutdown', () => this.scale.off('resize', relayout));
+      return;
+    }
     const btnY = y + 22;
     const btn = this.add.rectangle(cx, btnY, 180, 46, 0xff7a1a).setStrokeStyle(2, 0x7a3200).setInteractive({ useHandCursor: true });
     this.add.text(cx, btnY, STRINGS.nextRun, { fontFamily: FONT, fontSize: '18px', color: '#fff', fontStyle: 'bold' }).setOrigin(0.5);

@@ -102,7 +102,16 @@ export function addRecentPlace(s: SaveData, place: SavedPlace): SaveData {
 
 /** Preferences live apart from progress, so New game doesn't reset them. */
 export type QuestChoice = QuestKind | 'surprise';
-export type Settings = { view: 'map' | 'follow'; quest: QuestChoice };
+/** `name` is the player name for games with friends (1–12 characters, trimmed); unset until first asked. */
+export type Settings = { view: 'map' | 'follow'; quest: QuestChoice; name?: string };
+export const NAME_MAX = 12;
+
+/** A usable player name (trimmed, 1–12 characters), or undefined. */
+export function cleanName(v: unknown): string | undefined {
+  if (typeof v !== 'string') return undefined;
+  const n = v.trim();
+  return n.length >= 1 && [...n].length <= NAME_MAX ? n : undefined;
+}
 export const SETTINGS_KEY = 'dibo.settings';
 const QUEST_KINDS: QuestKind[] = ['classic', 'batch', 'combo', 'fight', 'taxi', 'pup', 'race'];
 const QUEST_CHOICES: readonly string[] = [...QUEST_KINDS, 'surprise'];
@@ -114,9 +123,11 @@ export function loadSettings(storage: Storage): Settings {
     const raw: unknown = JSON.parse(storage.getItem(SETTINGS_KEY) ?? 'null');
     if (raw && typeof raw === 'object') v = raw as Record<string, unknown>;
   } catch { /* defaults */ }
+  const name = cleanName(v.name);
   return {
     view: v.view === 'follow' ? 'follow' : 'map',
     quest: typeof v.quest === 'string' && QUEST_CHOICES.includes(v.quest) ? (v.quest as QuestChoice) : 'classic',
+    ...(name ? { name } : {}),
   };
 }
 

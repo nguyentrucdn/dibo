@@ -25,7 +25,7 @@ export class MenuScene extends Phaser.Scene {
     };
 
     const resumeId = continueCity(save, CITIES.map(c => c.id));
-    const contentH = 150 + (resumeId ? 70 : 0) + 34 + (CITIES.length + 1) * 78 + 60;
+    const contentH = 150 + (resumeId ? 70 : 0) + 34 + (CITIES.length + 2) * 78 + 60;
     let y = Math.max(20, (H - contentH) / 2);
 
     text(cx, y, 'Dibo', 52, '#ff7a1a').setOrigin(0.5, 0).setStroke('#7a3200', 6);
@@ -63,6 +63,17 @@ export class MenuScene extends Phaser.Scene {
       card.on('pointerover', () => card.setFillStyle(0xfff3e0, 1));
       card.on('pointerout', () => card.setFillStyle(0xfff8e1, 0.95));
       card.on('pointerdown', () => this.scene.start('place'));
+      y += 78;
+    }
+
+    {
+      const card = this.add.rectangle(cx, y + 34, panelW, 66, 0xe8f5e9, 0.95).setStrokeStyle(2, 0x2e7d32).setInteractive({ useHandCursor: true });
+      const left = cx - panelW / 2 + 16;
+      this.add.text(left, y + 12, `👥 ${STRINGS.playWithFriends}`, { fontFamily: FONT, fontSize: '19px', color: '#222', fontStyle: 'bold' });
+      this.add.text(left, y + 38, STRINGS.playWithFriendsSub, { fontFamily: FONT, fontSize: '13px', color: '#6d6d6d' });
+      card.on('pointerover', () => card.setFillStyle(0xf1f8e9, 1));
+      card.on('pointerout', () => card.setFillStyle(0xe8f5e9, 0.95));
+      card.on('pointerdown', () => this.scene.start('friends'));
       y += 78;
     }
 

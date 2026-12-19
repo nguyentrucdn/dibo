@@ -215,3 +215,29 @@ describe('race records', () => {
     expect(s.raceBest).toBeUndefined();
   });
 });
+
+describe('player name setting', () => {
+  it('keeps a valid name, trimmed', () => {
+    const st = new MemStorage(); writeSettings(st, { view: 'map', quest: 'classic', name: '  Truc ' });
+    expect(loadSettings(st).name).toBe('Truc');
+  });
+  it('keeps a 12-character name', () => {
+    const st = new MemStorage(); writeSettings(st, { view: 'map', quest: 'classic', name: 'Abcdefghijkl' });
+    expect(loadSettings(st).name).toBe('Abcdefghijkl');
+  });
+  it('drops a 20-character name', () => {
+    const st = new MemStorage(); st.setItem(SETTINGS_KEY, JSON.stringify({ view: 'map', quest: 'classic', name: 'a'.repeat(20) }));
+    expect(loadSettings(st).name).toBeUndefined();
+  });
+  it('drops an empty or blank name', () => {
+    const st = new MemStorage(); st.setItem(SETTINGS_KEY, JSON.stringify({ name: '   ' }));
+    expect(loadSettings(st).name).toBeUndefined();
+    st.setItem(SETTINGS_KEY, JSON.stringify({ name: '' }));
+    expect(loadSettings(st).name).toBeUndefined();
+  });
+  it('the name survives view/quest changes', () => {
+    const st = new MemStorage(); writeSettings(st, { view: 'map', quest: 'classic', name: 'Minh' });
+    writeSettings(st, { ...loadSettings(st), view: 'follow' });
+    expect(loadSettings(st)).toEqual({ view: 'follow', quest: 'classic', name: 'Minh' });
+  });
+});
