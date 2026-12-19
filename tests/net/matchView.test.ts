@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { BattlePlayer } from '../../src/game/battle/types';
-import { matchClock, matchHud, rankLines, resultTitle } from '../../src/net/matchView';
+import { matchClock, matchHud, rankLines, resultTitle, skillButton } from '../../src/net/matchView';
 import type { DrawnBattle, Results } from '../../src/net/protocol';
 
 const pl = (id: string, role: 'defender' | 'attacker', o: Partial<BattlePlayer> = {}): BattlePlayer => ({
   id, name: id.toUpperCase(), role, pos: { x: 0, y: 0 }, heading: 0, hearts: 3, weapon: 1, zaps: 0, cooldownSec: 0, invulnSec: 0, respawnSec: 0,
-  breakIns: 0, squashes: 0, squashCooldownSec: 0, hp: role === 'attacker' ? 3 : 0, look: role === 'attacker' ? 'zombie' : null, ...o,
+  breakIns: 0, squashes: 0, squashCooldownSec: 0, hp: role === 'attacker' ? 3 : 0, look: role === 'attacker' ? 'zombie' : null, skillCooldownSec: 0, skillSec: 0, stunSec: 0, stuckSec: 0, ...o,
 });
 const view = (mode: 'coop' | 'versus', players: BattlePlayer[], o: Partial<DrawnBattle> = {}): DrawnBattle => ({
-  mode, players, monsters: [], shots: [], items: [], poofs: [], castle: { pos: { x: 0, y: 0 }, r: 20, gates: [] },
+  mode, players, monsters: [], shots: [], items: [], poofs: [], puddles: [], webs: [], castle: { pos: { x: 0, y: 0 }, r: 20, gates: [] },
   wave: 1, breakIns: 0, timeLeftSec: 200, over: false, bannerSec: 0, ...o,
 });
 
@@ -94,5 +94,17 @@ describe('matchClock', () => {
     expect(matchClock(view('coop', [], { timeLeftSec: 123.2 }))).toEqual({ text: '124s', urgent: false });
     expect(matchClock(view('coop', [], { timeLeftSec: 14.5 }))).toEqual({ text: '15s', urgent: true });
     expect(matchClock(view('coop', [], { timeLeftSec: 0 }))).toEqual({ text: '0s', urgent: true });
+  });
+});
+
+describe('skillButton', () => {
+  it("shows the look's skill name, or seconds left while recharging", () => {
+    expect(skillButton(pl('a', 'attacker', { look: 'zombie' }))).toBe('ROAR');
+    expect(skillButton(pl('a', 'attacker', { look: 'brute' }))).toBe('CHARGE');
+    expect(skillButton(pl('a', 'attacker', { look: 'ghost' }))).toBe('VANISH');
+    expect(skillButton(pl('a', 'attacker', { look: 'slime' }))).toBe('GOO');
+    expect(skillButton(pl('a', 'attacker', { look: 'slime', skillCooldownSec: 6.2 }))).toBe('7s');
+    expect(skillButton(null, 'brute')).toBe('CHARGE');
+    expect(['bat', 'frog', 'spider'].map(k => skillButton(pl('a', 'attacker', { look: k as never })))).toEqual(['FLY', 'JUMP', 'WEB']);
   });
 });

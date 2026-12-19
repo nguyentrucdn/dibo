@@ -42,7 +42,7 @@ const tick = (q: QuestState, secs: number, at: Vec2, heading = 0, fireFirst = fa
 };
 
 describe('fight quest (Monster mayhem)', () => {
-  it('starts beside a big castle with a 5-minute clock, 3 hearts, wave 1 slimes 150–300 m from it on the road', () => {
+  it('starts beside a big castle with a 5-minute clock, 3 hearts, wave 1 slimes and bats 80–160 m from it on the road', () => {
     const { quest: q, start } = F.start(henv, 3);
     const c = q.fight!.castle;
     expect(q.stops).toEqual([]);
@@ -56,9 +56,9 @@ describe('fight quest (Monster mayhem)', () => {
       expect(d(m.pos, c.pos)).toBeGreaterThanOrEqual(SAFE_SPAWN_MIN_M);
       expect(d(m.pos, c.pos)).toBeLessThanOrEqual(SAFE_SPAWN_MAX_M);
       expect(surfaceAt(henv.index, m.pos)).toBe('road');
-      expect(m.kind).toBe('slime');
+      expect(['slime', 'bat']).toContain(m.kind);
     }
-    expect([SAFE_SPAWN_MIN_M, SAFE_SPAWN_MAX_M, CHASE_M, CASTLE_MIN_R, CASTLE_MAX_R]).toEqual([150, 300, 30, 18, 45]);
+    expect([SAFE_SPAWN_MIN_M, SAFE_SPAWN_MAX_M, CHASE_M, CASTLE_MIN_R, CASTLE_MAX_R]).toEqual([80, 160, 30, 18, 45]);
   });
   it('the castle takes a whole block: big, never over a road, with streets on 3+ sides to drive around', () => {
     const g = roadGraph(hanoi);
@@ -118,14 +118,14 @@ describe('fight quest (Monster mayhem)', () => {
     expect(F.result(q, 100)).toMatchObject({ success: false, stars: 0 });
     expect(F.result(q, 100).lines[0]).toBe(STRINGS.overrun);
   });
-  it('monster levels: slime/ghost 1, zombie 2, brute 3, King Slime 4', () => {
+  it('monster levels: slime/ghost/bat 1, zombie/frog/spider 2, brute 3, King Slime 4', () => {
     expect(Object.fromEntries(Object.entries(MONSTERS).map(([k, v]) => [k, [v.tier, v.hp]]))).toEqual({
-      slime: [1, 1], ghost: [1, 1], zombie: [2, 3], brute: [3, 6], king: [4, 25],
+      slime: [1, 1], ghost: [1, 1], zombie: [2, 3], brute: [3, 6], king: [4, 25], bat: [1, 1], frog: [2, 2], spider: [2, 3],
     });
   });
   it('4 waves, ending with the King Slime', () => {
     expect(WAVES).toHaveLength(4);
-    expect(WAVES[0].kinds).toEqual(['slime']);
+    expect(WAVES[0].kinds).toEqual(['slime', 'bat']);
     expect(WAVES[3].boss).toBe('king');
   });
   it('a fight run has no traffic, ducks or cats', () => {
@@ -183,13 +183,16 @@ describe('fight quest (Monster mayhem)', () => {
     expect(q.counters.zaps).toBe(0);
     expect(q.fight!.shots).toHaveLength(0);
   });
-  it('monsters stay on the roads while they chase you (ghosts too)', () => {
+  it('walking monsters stay on the roads while they chase you (ghosts too; bats fly and frogs hop)', () => {
     const q = F.start({ ...henv, level: 3 }, 6).quest;
     q.fight!.wave = 1; q.fight!.toSpawn = 8;               // slimes, ghosts and zombies
     const at = hanoi.roads[40].pts[0];
     for (let t = 0; t < 40; t += 1 / 30) {
       ftick(q, 1 / 30, henv, { pos: at, heading: 0, fire: false });
-      for (const m of q.fight!.monsters) expect(surfaceAt(henv.index, m.pos), m.kind).toBe('road');
+      if (q.over) break;
+      // Closer spawns: a monster can reach the castle in time, and its last steps from the street to the wall leave the road.
+      const c = q.fight!.castle;
+      for (const m of q.fight!.monsters) if (m.kind !== 'bat' && m.kind !== 'frog' && d(m.pos, c.pos) > c.r + 25) expect(surfaceAt(henv.index, m.pos), m.kind).toBe('road');
     }
   });
   it('a touch costs a heart, the monster poofs, and you are safe for a moment', () => {

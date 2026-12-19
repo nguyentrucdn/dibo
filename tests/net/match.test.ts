@@ -68,7 +68,7 @@ describe('MatchHost', () => {
 
 const pl = (id: string, role: 'defender' | 'attacker', zaps = 0, breakIns = 0, squashes = 0): BattlePlayer => ({
   id, name: id.toUpperCase(), role, pos: { x: 0, y: 0 }, heading: 0, hearts: 3, weapon: 1, zaps, cooldownSec: 0, invulnSec: 0, respawnSec: 0,
-  breakIns, squashes, squashCooldownSec: 0, hp: 0, look: null,
+  breakIns, squashes, squashCooldownSec: 0, hp: 0, look: null, skillCooldownSec: 0, skillSec: 0, stunSec: 0, stuckSec: 0,
 });
 const fake = (mode: 'coop' | 'versus', over: Battle['over'], players: BattlePlayer[]) => ({ mode, over, players }) as Battle;
 
@@ -103,7 +103,7 @@ describe('MatchGuest', () => {
     const b = fake('coop', false, [pl('me', 'defender'), pl('o', 'defender')]) as Battle;
     b.players[0].pos = { x, y: 0 }; b.players[1].pos = { x, y: 0 };
     Object.assign(b, {
-      monsters: [{ id: mid, kind: 'slime', pos: { x: mx, y: 0 }, hp: 1, next: -1 }], shots: [], items: [], poofs: [],
+      monsters: [{ id: mid, kind: 'slime', pos: { x: mx, y: 0 }, hp: 1, next: -1 }], shots: [], items: [], poofs: [], puddles: [], webs: [],
       castle: { pos: { x: 0, y: 0 }, r: 10, gates: [] }, wave: 0, breakIns: 0, timeLeftSec: 100, bannerSec: 0,
     });
     return packSnapshot(b);

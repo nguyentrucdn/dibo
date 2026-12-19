@@ -65,6 +65,8 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
   }
   s.elapsedSec += dt;
 
+  // Webbed in place: no driving until it wears off.
+  if (def.stuck?.(s.quest)) { input = { ...input, throttle: 0, steer: 0 }; s.vehicle = { ...s.vehicle, speed: 0 }; }
   // Sub-step the vehicle so slow frames don't lose distance while the clock runs at full speed.
   const n = Math.ceil(dt / VEHICLE_MAX_DT);
   // Only a real crash costs anything; leaning on a wall at walking pace while turning is free.

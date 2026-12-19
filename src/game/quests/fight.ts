@@ -24,6 +24,7 @@ export const fight: QuestDef = {
     return { quest, start: starts[ME] };
   },
   onArrive() { return {}; },
+  stuck(q) { return (q.fight?.players[0]?.stuckSec ?? 0) > 0; },
   tick(q, dt, env, { pos, heading, fire }) {
     const b = q.fight!, me = b.players[0];
     // The counters are the solo player's own numbers: copy them in, step, copy them back.

@@ -177,6 +177,6 @@ export const STRINGS = {
   mpBrokeIn: 'The monsters broke in!',
   mpDefendersWin: 'Defenders win!',
   mpAttackersWin: 'Attackers win!',
-  mpRoar: 'ROAR',
-  mpAttackHint: 'Arrows / WASD to drive · touch the castle wall to break in · squash tanks · V = switch view',
+  mpSkill: { roar: 'ROAR', charge: 'CHARGE', vanish: 'VANISH', goo: 'GOO', fly: 'FLY', jump: 'JUMP', web: 'WEB' },
+  mpAttackHint: 'Arrows / WASD to drive · Space / button = your skill · touch the castle wall to break in · squash tanks · V = switch view',
 } as const;

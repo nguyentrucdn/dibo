@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Battle, BattlePlayer } from '../../src/game/battle/types';
 import type { MonsterKind } from '../../src/game/quests/types';
-import { MAX_MSG_BYTES, packSnapshot, PROTOCOL_VERSION, SNAP_MAX_ITEMS, SNAP_MAX_POOFS, SNAP_MAX_SHOTS, unpackSnapshot, wireBytes, type Msg } from '../../src/net/protocol';
+import { inputMsg, MAX_MSG_BYTES, packSnapshot, PROTOCOL_VERSION, SNAP_MAX_ITEMS, SNAP_MAX_POOFS, SNAP_MAX_SHOTS, unpackSnapshot, wireBytes, type Msg } from '../../src/net/protocol';
 
-const KINDS: MonsterKind[] = ['slime', 'ghost', 'zombie', 'brute', 'king'];
+const KINDS: MonsterKind[] = ['slime', 'ghost', 'zombie', 'brute', 'king', 'bat', 'frog', 'spider'];
 
 /** Real ids look like tabId()'s: 'p' + 8 + 4 characters. */
 const realId = (i: number) => `p${'k3j9x0qa'}${(1000 + i).toString(36).padStart(4, '0')}`;
@@ -13,17 +13,20 @@ function player(i: number, real = false): BattlePlayer {
     id: real ? realId(i) : `p${i}`, name: real ? `Wwwwwwwwwww${i}` : `Player ${i}`, role: i % 2 ? 'attacker' : 'defender', pos: { x: 12.3456 + i, y: -45.6789 },
     heading: 1.234567, hearts: 3, weapon: 1, zaps: i, cooldownSec: 0.2, invulnSec: 0, respawnSec: 0,
     breakIns: i, squashes: 1, squashCooldownSec: 0, hp: 2, look: i % 2 ? 'ghost' : null,
+    skillCooldownSec: 7.31, skillSec: 2.46, stunSec: 1.23, stuckSec: 0.71,
   };
 }
 
 function battle(np: number, nm: number, ns: number, ni: number, nf: number, real = false): Battle {
   return {
-    monsters: Array.from({ length: nm }, (_, i) => ({ id: 100 + i, kind: KINDS[i % 5], pos: { x: 100.123 + i, y: 200.987 - i }, hp: 3, next: 5 })),
+    monsters: Array.from({ length: nm }, (_, i) => ({ id: 100 + i, kind: KINDS[i % 8], pos: { x: 100.123 + i, y: 200.987 - i }, hp: 3, next: 5 })),
     shots: Array.from({ length: ns }, (_, i) => ({ pos: { x: 1.234 + i, y: 2.345 }, dir: { x: 0.70711, y: -0.70711 }, leftM: 20.55, power: 1, by: `p${i % np}`, ...(i % 3 === 0 ? { big: true } : {}) })),
     items: Array.from({ length: ni }, (_, i) => ({ id: 300 + i, pos: { x: 55.55 + i, y: 66.66 }, ttl: 9.87 })),
     poofs: Array.from({ length: nf }, (_, i) => ({ pos: { x: 7.77 + i, y: 8.88 }, ttl: 0.4, ...(i % 2 ? { bonk: true } : {}) })),
     itemInSec: 5, castle: { pos: { x: 0.04, y: 0.06 }, r: 12, gates: [1, 2, 3, 4] }, wave: 4, toSpawn: 3, bannerSec: 1.5, spawnInSec: 2, nextId: 999,
-    mode: 'versus', players: Array.from({ length: np }, (_, i) => player(i, real)), breakIns: 2, bossDue: false, over: false, timeLeftSec: 123.456, seed: 42,
+    mode: 'versus', players: Array.from({ length: np }, (_, i) => player(i, real)), breakIns: 2,
+    webs: Array.from({ length: Math.min(16, nf) }, (_, i) => ({ pos: { x: 9.99 + i, y: -1.11 }, dir: { x: 0.70711, y: 0.70711 }, leftM: 12.34 })),
+    puddles: Array.from({ length: Math.min(8, nf) }, (_, i) => ({ pos: { x: 3.33 + i, y: 4.44 }, ttl: 5.55 })), bossDue: false, over: false, timeLeftSec: 123.456, seed: 42,
   };
 }
 
@@ -113,8 +116,31 @@ describe('snapshots', () => {
     expect(out.players.map(p => p.name)).toEqual(['Lan', 'p1']);
   });
 
-  it('messages are plain JSON and the version is 3 (snapshots without names and shooters)', () => {
-    expect(PROTOCOL_VERSION).toBe(3);
+  it('round-trips skill timers and puddles', () => {
+    const b = battle(2, 0, 0, 0, 3);
+    const out = unpackSnapshot(JSON.parse(JSON.stringify(packSnapshot(b))));
+    const p = out.players[1];
+    expect([p.skillCooldownSec, p.skillSec, p.stunSec]).toEqual([7.4, 2.5, 1.3]);   // rounded up to 0.1 s: never ends early
+    expect(out.puddles).toEqual([{ pos: { x: 3.3, y: 4.4 }, ttl: 5.6 }, { pos: { x: 4.3, y: 4.4 }, ttl: 5.6 }, { pos: { x: 5.3, y: 4.4 }, ttl: 5.6 }]);
+  });
+
+  it('round-trips webs, stuck tanks, frogs in the air and the new kinds', () => {
+    const b = battle(2, 8, 0, 0, 2);
+    b.monsters[6].hop = { from: { x: 0, y: 0 }, to: { x: 5, y: 5 }, leftSec: 0.3 };
+    const out = unpackSnapshot(JSON.parse(JSON.stringify(packSnapshot(b))));
+    expect(out.monsters.map(m => m.kind)).toEqual(KINDS);
+    expect(out.monsters.map(m => !!m.hop)).toEqual([false, false, false, false, false, false, true, false]);
+    expect(out.players[0].stuckSec).toBeCloseTo(0.8, 5);
+    expect(out.webs).toEqual([{ pos: { x: 10, y: -1.1 }, dir: { x: 0.71, y: 0.71 }, leftM: 12.3 }, { pos: { x: 11, y: -1.1 }, dir: { x: 0.71, y: 0.71 }, leftM: 12.3 }]);
+  });
+
+  it('inputMsg keeps a skill press (and leaves it out otherwise)', () => {
+    expect(inputMsg({ pos: { x: 1, y: 2 }, heading: 0, fire: false, skill: true }).skill).toBe(true);
+    expect('skill' in inputMsg({ pos: { x: 1, y: 2 }, heading: 0, fire: false })).toBe(false);
+  });
+
+  it('messages are plain JSON and the version is 4 (snapshots without names and shooters)', () => {
+    expect(PROTOCOL_VERSION).toBe(4);
     const m: Msg = { t: 'input', pos: { x: 1.2, y: 3.4 }, heading: 0.5, fire: true };
     expect(JSON.parse(JSON.stringify(m))).toEqual(m);
   });

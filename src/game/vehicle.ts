@@ -3,7 +3,8 @@ import { roadAt, surfaceAt, type SpatialIndex } from '../map/spatial';
 
 export type Vehicle = { pos: Vec2; heading: number; speed: number; wobbleSec: number };
 export type DriveInput = { throttle: number; steer: number };
-export type Modifiers = { grip: number; speedMul: number };
+/** `fly`: pass over buildings and water (a bat monster in flight). */
+export type Modifiers = { grip: number; speedMul: number; fly?: boolean };
 
 export const MAX_SPEED = 14;        // m/s on road
 export const OFFROAD_MUL = 0.4;
@@ -75,7 +76,7 @@ export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index:
   const dx = (Math.cos(heading) * travel) / steps, dy = (Math.sin(heading) * travel) / steps;
   let bumped = false, scraped = false;
   const solid = (s: string) => s === 'building' || s === 'water';
-  const blocked = (q: Vec2) => solid(surfaceAt(index, q));
+  const blocked = (q: Vec2) => !mods.fly && solid(surfaceAt(index, q));
   // If we're already inside something solid (bad spawn, map overlap), let the scooter drive out.
   const stuck = solid(surface);
   for (let i = 0; i < steps; i++) {

@@ -134,4 +134,9 @@ describe('getting unstuck', () => {
     expect(v.pos.x).toBeLessThan(192);
     expect(bumps).toBeLessThanOrEqual(1);
   });
+  it('with fly it passes through a building', () => {
+    let v: Vehicle = { pos: { x: 190, y: 0 }, heading: 0, speed: 10, wobbleSec: 0 };
+    for (let i = 0; i < 120; i++) v = stepVehicle(v, { throttle: 1, steer: 0 }, 1 / 60, idx, { grip: 1, speedMul: 1, fly: true }).v;
+    expect(v.pos.x).toBeGreaterThan(203);   // the wall is x 200–202
+  });
 });

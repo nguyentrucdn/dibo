@@ -1,4 +1,4 @@
-import { ATTACKER_SPEED, FIGHT_TIME_SEC, cooldownFor, startBattle } from '../game/battle/battle';
+import { ATTACKER_SPEED, FIGHT_TIME_SEC, JUMP_M, JUMP_SEC, canFly, cooldownFor, driveSpeedMul, jumpLanding, leaping, startBattle } from '../game/battle/battle';
 import type { BattlePlayer, PlayerInput, Role } from '../game/battle/types';
 import { revealAround, type Fog } from '../game/fog';
 import type { MonsterKind, QuestEnv } from '../game/quests/types';
@@ -25,7 +25,7 @@ export type MatchEnd = { kind: 'results'; results: Results } | { kind: 'hostLeft
 export type MatchFrame = { view: DrawnBattle | null; vehicle: Vehicle; me: BattlePlayer | null; waiting: boolean; fired: boolean };
 
 type HostSide = { match: MatchHost; session: HostSession; inputs: Record<string, PlayerInput>; notReady: Set<string>; waitSec: number; waiting: boolean };
-type GuestSide = { match: MatchGuest; session: GuestSession; got: boolean; sendSec: number; fire: boolean };
+type GuestSide = { match: MatchGuest; session: GuestSession; got: boolean; sendSec: number; fire: boolean; skill: boolean };
 
 /** Face along the street at `pos`, pointing away from the castle (or straight away from it off-road). */
 function startHeading(env: QuestEnv, pos: Vec2, castle: Vec2): number {
@@ -55,12 +55,15 @@ export class MatchRun {
   /** Set once the round is over for this player (results, or the host is gone). */
   ended: MatchEnd | null = null;
   private onEnd: (e: MatchEnd) => void = () => {};
-  private readonly mods: Modifiers;
+  private mods: Modifiers;
   private host: HostSide | null = null;
   private guest: GuestSide | null = null;
   private wasOut = false;
   private squashes = 0;
   private localCooldown = 0;
+  /** A frog player's leap in progress (from → to over JUMP_SEC), and its skill timer last frame (a rise from 0 starts a leap). */
+  private leap: { from: Vec2; to: Vec2; t: number } | null = null;
+  private lastSkillSec = 0;
   private castle: Vec2;
   private readonly onPageHide = (e: PageTransitionEvent) => { if (!e.persisted) this.leave(); };
 
@@ -89,7 +92,7 @@ export class MatchRun {
     } else {
       const session = ctx.session as GuestSession;
       const match = new MatchGuest(ctx.me, names);
-      const g: GuestSide = (this.guest = { match, session, got: false, sendSec: SEND_EVERY_SEC, fire: false });
+      const g: GuestSide = (this.guest = { match, session, got: false, sendSec: SEND_EVERY_SEC, fire: false, skill: false });
       // The same seed builds the same battle: that's where we start, before the host's first snapshot arrives.
       const players = Object.entries(start.roles).map(([id, role]) => ({ id, name: names[id] ?? id, role }));
       const { battle, starts } = startBattle(env, start.seed, start.mode, players);
@@ -135,9 +138,9 @@ export class MatchRun {
       waiting = h.waiting;
       if (!waiting && !this.ended) {
         const out = !!mine()?.respawnSec;
-        if (!out) this.drive(drive, dt);
-        fired = canFire && !out && this.fireLocally(drive.honk, mine()?.weapon ?? 1, dt);
-        const r = h.match.step(dt, { pos: this.vehicle.pos, heading: this.vehicle.heading, fire: canFire && drive.honk }, h.inputs);
+        if (!out) this.drive(drive, dt, mine(), view);
+        fired = canFire && !out && this.fireLocally(drive.honk, mine(), dt);
+        const r = h.match.step(dt, { pos: this.vehicle.pos, heading: this.vehicle.heading, fire: canFire && drive.honk, skill: !canFire && drive.honk }, h.inputs);
         h.inputs = {};   // each guest pose counts once: a stale one must never pull a respawned tank back
         if (r.snapshot) h.session.broadcast({ t: 'snap', s: r.snapshot });
         if (r.over) {
@@ -155,16 +158,18 @@ export class MatchRun {
       if (now) this.follow(now);
       const out = !!now?.respawnSec;
       if (!waiting && !out && !this.ended) {
-        this.drive(drive, dt);
-        fired = canFire && this.fireLocally(drive.honk, mine()?.weapon ?? 1, dt);
+        this.drive(drive, dt, now, view);
+        fired = canFire && this.fireLocally(drive.honk, now, dt);
       }
       // Send our pose at 20 Hz (also while waiting: that tells the host we're in), but not while knocked out.
+      // A skill press is a single tap: latch it until the next send so the host can't miss it.
       g.fire ||= canFire && drive.honk && !waiting;
+      g.skill ||= !canFire && drive.honk && !waiting;
       g.sendSec += dt;
       if (g.sendSec >= SEND_EVERY_SEC && !out && !this.ended) {
         g.sendSec = 0;
-        g.session.sendInput({ pos: this.vehicle.pos, heading: this.vehicle.heading, fire: g.fire });
-        g.fire = false;
+        g.session.sendInput({ pos: this.vehicle.pos, heading: this.vehicle.heading, fire: g.fire, ...(g.skill ? { skill: true } : {}) });
+        g.fire = false; g.skill = false;
       }
     }
     const me = mine();
@@ -189,17 +194,36 @@ export class MatchRun {
     this.onEnd(e);
   }
 
-  private drive(input: RunInput, dt: number): void {
+  /** Drive our own vehicle; the battle decides how fast (monster cap, a brute's charge, a tank in goo). */
+  private drive(input: RunInput, dt: number, me: BattlePlayer | null, view: DrawnBattle | null): void {
+    if (me) this.mods = { ...this.mods, speedMul: driveSpeedMul({ ...me, pos: this.vehicle.pos }, view?.puddles ?? []), fly: canFly(me) };
+    // The host has started our frog's JUMP: leap ahead over anything (or don't, if there's nowhere open to land).
+    if (me && leaping(me) && this.lastSkillSec === 0 && !this.leap) {
+      const to = jumpLanding(this.env, this.vehicle.pos, this.vehicle.heading, JUMP_M);
+      if (to) this.leap = { from: { ...this.vehicle.pos }, to, t: 0 };
+    }
+    this.lastSkillSec = me?.skillSec ?? 0;
+    if (this.leap) {
+      const l = this.leap;
+      l.t = Math.min(JUMP_SEC, l.t + dt);
+      const k = l.t / JUMP_SEC;
+      this.vehicle = { ...this.vehicle, pos: { x: l.from.x + (l.to.x - l.from.x) * k, y: l.from.y + (l.to.y - l.from.y) * k } };
+      if (l.t >= JUMP_SEC) this.leap = null;
+      revealAround(this.fog, this.vehicle.pos);
+      return;
+    }
+    // Webbed in place: no driving until it wears off.
+    if (me && me.stuckSec > 0) { this.vehicle = { ...this.vehicle, speed: 0 }; return; }
     const n = Math.ceil(dt / VEHICLE_MAX_DT);
     for (let i = 0; i < n; i++) this.vehicle = stepVehicle(this.vehicle, input, dt / n, this.env.index, this.mods).v;
     revealAround(this.fog, this.vehicle.pos);
   }
 
-  /** Our own barrel kicks back the moment we fire; the host decides the actual goo. */
-  private fireLocally(held: boolean, weapon: number, dt: number): boolean {
+  /** Our own barrel kicks back the moment we fire (not while a roar has us stunned); the host decides the actual goo. */
+  private fireLocally(held: boolean, me: BattlePlayer | null, dt: number): boolean {
     this.localCooldown = Math.max(0, this.localCooldown - dt);
-    if (!held || this.localCooldown > 0) return false;
-    this.localCooldown = cooldownFor(weapon);
+    if (!held || this.localCooldown > 0 || (me?.stunSec ?? 0) > 0) return false;
+    this.localCooldown = cooldownFor(me?.weapon ?? 1);
     return true;
   }
 
@@ -207,6 +231,7 @@ export class MatchRun {
   private follow(me: BattlePlayer): void {
     const out = me.respawnSec > 0;
     if (out) this.vehicle = { ...this.vehicle, speed: 0 };
+    if (out) this.leap = null;
     if (this.wasOut && !out) this.vehicle = { pos: { ...me.pos }, heading: startHeading(this.env, me.pos, this.castle), speed: 0, wobbleSec: 0 };
     this.wasOut = out;
     if (me.squashes > this.squashes) this.vehicle = { ...this.vehicle, speed: this.vehicle.speed * BOUNCE, wobbleSec: WOBBLE_SEC };

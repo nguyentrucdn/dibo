@@ -23,9 +23,10 @@ import type { HudScene } from '../ui/hud';
 import { PlayerSprites, poseBarrels, poseMonster, tankParts } from '../render/playerSprites';
 import { clearMatch, getMatch } from '../net/matchContext';
 import { matchSaveEffect } from '../net/match';
-import { matchClock, matchHud, rankLines, resultTitle } from '../net/matchView';
+import { matchClock, matchHud, rankLines, resultTitle, skillButton } from '../net/matchView';
 import type { DrawnBattle } from '../net/protocol';
-import { WAVES } from '../game/battle/battle';
+import { AIR_SCALE, PUDDLE_R, ROAR_M, SKILL_CUE_SEC, SKILL_OF, VANISH_ALPHA, WAVES, airborne, leaping, vanished } from '../game/battle/battle';
+import type { BattlePlayer, Puddle, Web } from '../game/battle/types';
 import { getCtx } from './context';
 import type { ResultData } from './ResultScene';
 import { MatchRun, type MatchEnd } from './runMatch';
@@ -237,9 +238,9 @@ export class RunScene extends Phaser.Scene {
     if (this.matchEnd) { this.finishMatch(m, this.matchEnd); return; }
     const dt = deltaMs / 1000, t = this.time.now / 1000;
     const attacker = m.role === 'attacker';
-    this.hud.controls.setActionLabel(attacker ? STRINGS.mpRoar : STRINGS.fire);
     const f = m.step(dt, this.hud.controls.read(this.state.vehicle.heading, this.view, this.camRot, !attacker, dt), performance.now());
     const v = (this.state.vehicle = f.vehicle), me = f.me;
+    this.hud.controls.setActionLabel(attacker ? skillButton(me, m.look) : STRINGS.fire);
     this.fogLayer.revealAt(v.pos);
     if (f.fired) this.sinceFire = 0;
     this.sinceFire += dt;
@@ -251,11 +252,15 @@ export class RunScene extends Phaser.Scene {
       const dx = Math.cos(v.heading) * Math.cos(this.camRot) - Math.sin(v.heading) * Math.sin(this.camRot);
       if (Math.abs(v.speed) > 0.3 && Math.abs(dx) > 0.05) this.meFlip = dx * Math.sign(v.speed) < 0;
       poseMonster(this.meMonster, m.look, v.pos, t, 0, this.camRot + (v.wobbleSec > 0 ? Math.sin(v.wobbleSec * 40) * 0.25 : 0), this.meFlip);
-      this.meMonster.setVisible(!out).setAlpha(this.meMonster.alpha * blink);
+      this.meMonster.setVisible(!out).setAlpha(this.meMonster.alpha * blink * (me && vanished(me) ? VANISH_ALPHA : 1));
+      if (me && leaping(me)) this.meMonster.setScale(this.meMonster.scaleX * AIR_SCALE, this.meMonster.scaleY * AIR_SCALE);
     }
     this.dyn.clear();
     if (f.view) {
+      this.drawPuddles(this.dyn, t, f.view.puddles);
       this.drawFight(this.dyn, t, f.view, me?.weapon ?? 1);
+      this.drawWebs(this.dyn, f.view.webs);
+      this.drawSkillCues(this.dyn, t, f.view.players.map(p => (p.id === m.me ? { ...p, pos: v.pos } : p)));
       this.others?.sync(f.view.players, m.me, this.camRot, t);
     }
     this.moveCamera(deltaMs);
@@ -383,7 +388,13 @@ export class RunScene extends Phaser.Scene {
     for (; li < this.markerNums.length; li++) this.markerNums[li].setVisible(false);
 
     const f = this.state.quest.fight;
-    if (f) this.drawFight(g, t, f, this.state.quest.counters.weapon ?? 1);
+    if (f) {
+      this.drawFight(g, t, f, this.state.quest.counters.weapon ?? 1);
+      this.drawWebs(g, f.webs);
+      // Solo: a webbed tank is wrapped up until it wears off.
+      const me = f.players[0];
+      if (me?.stuckSec > 0) this.drawStuck(g, this.state.vehicle.pos, me.stuckSec);
+    }
     this.drawTaxi(t);
     this.drawPup(t);
     this.drawGhost();
@@ -474,7 +485,9 @@ export class RunScene extends Phaser.Scene {
       if (m.hp < sp.lastHp) sp.flash = 0.12;
       sp.lastHp = m.hp;
       sp.flash = Math.max(0, sp.flash - dt);
-      const pose = monsterPose(m.kind, t, m.id * 1.7), D = 11 * MONSTERS[m.kind].size / 256;
+      // A frog in the air is drawn bigger (closer to the camera), lifted off its shadow.
+      const pose = monsterPose(m.kind, t, m.id * 1.7), D = 11 * MONSTERS[m.kind].size / 256 * (airborne(m) ? AIR_SCALE : 1);
+      if (airborne(m)) pose.dy += 3;
       const up = { x: -Math.sin(this.camRot), y: -Math.cos(this.camRot) };
       sp.img.setPosition(m.pos.x + up.x * pose.dy, m.pos.y + up.y * pose.dy)
         .setScale(D * pose.sx * (sp.flip ? -1 : 1), D * pose.sy)
@@ -485,6 +498,78 @@ export class RunScene extends Phaser.Scene {
   }
 
   /** Cartoon monsters (no gore): slimes, zombies, ghosts; goo shots; sparkly poofs. `weapon` = your blaster level. */
+  /** Slime goo: wobbly green pools that fade out in their last second. */
+  private drawPuddles(g: Phaser.GameObjects.Graphics, t: number, puddles: Puddle[]) {
+    for (const [i, pd] of puddles.entries()) {
+      const a = Math.min(1, pd.ttl), { x, y } = pd.pos;
+      g.fillStyle(0x7cb342, 0.45 * a).fillCircle(x, y, PUDDLE_R);
+      for (let k = 0; k < 5; k++) {
+        const ang = (k / 5) * Math.PI * 2 + i, r = PUDDLE_R * (0.55 + 0.08 * Math.sin(t * 2 + k + i));
+        g.fillStyle(0x9ccc65, 0.5 * a).fillCircle(x + Math.cos(ang) * r, y + Math.sin(ang) * r, PUDDLE_R * 0.35);
+      }
+      g.fillStyle(0xdcedc8, 0.5 * a).fillCircle(x - PUDDLE_R * 0.3, y - PUDDLE_R * 0.3, 1.2);
+    }
+  }
+
+  /** Spider webs in flight: a white ball with a thread trailing behind it. */
+  private drawWebs(g: Phaser.GameObjects.Graphics, webs: Web[]) {
+    for (const w of webs) {
+      const { x, y } = w.pos;
+      g.lineStyle(0.4, 0xffffff, 0.7).lineBetween(x, y, x - w.dir.x * 6, y - w.dir.y * 6);
+      g.fillStyle(0xffffff, 0.9).lineStyle(0.3, 0x9e9e9e, 1).fillCircle(x, y, 1.4).strokeCircle(x, y, 1.4);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI;
+        g.lineStyle(0.25, 0x9e9e9e, 1).lineBetween(x - Math.cos(a) * 1.4, y - Math.sin(a) * 1.4, x + Math.cos(a) * 1.4, y + Math.sin(a) * 1.4);
+      }
+    }
+  }
+
+  /** A web wrapped over a stuck tank: spokes and rings, fading as it wears off. */
+  private drawStuck(g: Phaser.GameObjects.Graphics, pos: { x: number; y: number }, leftSec: number) {
+    const a = Math.min(1, leftSec / 0.4) * 0.85, R = 6.5;
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      g.lineStyle(0.35, 0xffffff, a).lineBetween(pos.x, pos.y, pos.x + Math.cos(ang) * R, pos.y + Math.sin(ang) * R);
+    }
+    for (const r of [2.2, 4.2, 6.2]) g.lineStyle(0.3, 0xffffff, a).strokeCircle(pos.x, pos.y, r);
+  }
+
+  /** What skills look like to everyone: a roar ring, a charging brute's dust, dizzy stars over a stunned tank. */
+  private drawSkillCues(g: Phaser.GameObjects.Graphics, t: number, players: BattlePlayer[]) {
+    for (const p of players) {
+      if (p.respawnSec > 0) continue;
+      const { x, y } = p.pos;
+      if (p.role === 'attacker' && p.look && p.skillSec > 0) {
+        const skill = SKILL_OF[p.look];
+        if (skill === 'roar') {
+          const k = 1 - p.skillSec / SKILL_CUE_SEC;
+          g.lineStyle(1.2, 0xffffff, 0.8 * (1 - k)).strokeCircle(x, y, 4 + k * (ROAR_M - 4));
+          g.lineStyle(0.6, 0xff7043, 0.7 * (1 - k)).strokeCircle(x, y, 2 + k * (ROAR_M - 6));
+        } else if (skill === 'charge') {
+          for (let i = 0; i < 6; i++) {
+            const a = t * 6 + (i / 6) * Math.PI * 2, r = 6 + Math.sin(t * 20 + i) * 0.8;
+            g.fillStyle(0xd7ccc8, 0.7).fillCircle(x + Math.cos(a) * r, y + Math.sin(a) * r, 1.3);
+          }
+          g.lineStyle(0.6, 0xff9800, 0.8).strokeCircle(x, y, 6.5);
+        }
+      }
+      if (p.role === 'defender' && p.stuckSec > 0) this.drawStuck(g, p.pos, p.stuckSec);
+      if (p.role === 'defender' && p.stunSec > 0) {
+        const up = { x: -Math.sin(this.camRot), y: -Math.cos(this.camRot) };
+        const cx = x + up.x * 7, cy = y + up.y * 7;
+        for (let i = 0; i < 3; i++) {
+          const a = t * 5 + (i / 3) * Math.PI * 2;
+          const sx = cx + Math.cos(a) * 3, sy = cy + Math.sin(a) * 1.4;
+          const star = Array.from({ length: 10 }, (_, j) => {
+            const b = -Math.PI / 2 + (j * Math.PI) / 5, r = j % 2 ? 0.45 : 1.1;
+            return { x: sx + Math.cos(b) * r, y: sy + Math.sin(b) * r };
+          });
+          g.fillStyle(0xffeb3b, 1).fillPoints(star, true);
+        }
+      }
+    }
+  }
+
   private drawFight(g: Phaser.GameObjects.Graphics, t: number, f: FightView, weapon: number) {
     this.drawCastle(g, f.castle, f.monsters, t);
     this.syncMonsterSprites(f.monsters, t);

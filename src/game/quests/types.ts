@@ -4,11 +4,14 @@ import type { Battle } from '../battle/types';
 
 export type QuestKind = 'classic' | 'batch' | 'combo' | 'fight' | 'taxi' | 'pup' | 'race';
 
-export type MonsterKind = 'slime' | 'ghost' | 'zombie' | 'brute' | 'king';
-/** `next`: road node it's walking to (−1 = not chosen yet). */
-export type Monster = { id: number; kind: MonsterKind; pos: Vec2; hp: number; next: number };
-/** `by`: id of the player who fired it (their zap if it lands). */
-export type Shot = { pos: Vec2; dir: Vec2; leftM: number; big?: boolean; power: number; by: string };
+export type MonsterKind = 'slime' | 'ghost' | 'zombie' | 'brute' | 'king' | 'bat' | 'frog' | 'spider';
+/**
+ * `next`: road node it's walking to (−1 = not chosen yet). `cd`: seconds until a frog's next hop or a spider's next web.
+ * `hop`: a frog in the air, from → to, with `leftSec` to go (it can't be hit or touch anyone until it lands).
+ */
+export type Monster = { id: number; kind: MonsterKind; pos: Vec2; hp: number; next: number; cd?: number; hop?: { from: Vec2; to: Vec2; leftSec: number } };
+/** `by`: id of the player who fired it (their zap if it lands). `high`: it has flown over a rooftop, so only flying monsters can be hit now. */
+export type Shot = { pos: Vec2; dir: Vec2; leftM: number; big?: boolean; power: number; by: string; high?: boolean };
 export type PowerUp = { id: number; pos: Vec2; ttl: number };
 export type Poof = { pos: Vec2; ttl: number; bonk?: boolean };
 /** The castle you defend: centre, wall radius (m), and the street nodes around it monsters aim for. */
@@ -90,6 +93,8 @@ export interface QuestDef {
   noChaos?: boolean;
   /** While true (e.g. a countdown) the vehicle, chaos and clock are frozen; tick still runs. */
   holding?(q: QuestState): boolean;
+  /** The vehicle is held in place (a webbed tank) while everything else runs. */
+  stuck?(q: QuestState): boolean;
   /** Crashes and chaos cost no seconds (races time real driving). */
   noTimePenalties?: boolean;
   /** Stop radius in metres (default ARRIVE_M). */

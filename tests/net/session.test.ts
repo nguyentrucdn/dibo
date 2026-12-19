@@ -54,9 +54,11 @@ describe('sessions over the in-memory network', () => {
     host.onInput((id, i) => inputs.push([id, i]));
     minh.sendInput({ pos: { x: 1.234, y: 5.678 }, heading: 0.5, fire: true });
     expect(inputs).toEqual([['m', { pos: { x: 1.2, y: 5.7 }, heading: 0.5, fire: true }]]);
+    minh.sendInput({ pos: { x: 1, y: 2 }, heading: 0, fire: false, skill: true });
+    expect(inputs[1]).toEqual(['m', { pos: { x: 1, y: 2 }, heading: 0, fire: false, skill: true }]);
     const snaps: unknown[] = [];
     minh.onSnapshot(s => snaps.push(s));
-    const snap = { m: 'versus', w: 1, b: 0, t: 10, o: false, bn: 0, c: [], mo: [], sh: [], it: [], pf: [], p: [] } as const;
+    const snap = { m: 'versus', w: 1, b: 0, t: 10, o: false, bn: 0, c: [], mo: [], sh: [], it: [], pf: [], pd: [], wb: [], p: [] } as const;
     host.broadcast({ t: 'snap', s: snap as never });
     expect(snaps).toEqual([snap]);
     const overs: unknown[] = [];
@@ -268,7 +270,7 @@ describe('losing only the signalling server', () => {
     expect(left).toEqual([]);
     const snaps: unknown[] = [];
     minh.onSnapshot(s => snaps.push(s));
-    host.broadcast({ t: 'snap', s: { m: 'versus', w: 1, b: 0, t: 9, o: false, bn: 0, c: [], mo: [], sh: [], it: [], pf: [], p: [] } });
+    host.broadcast({ t: 'snap', s: { m: 'versus', w: 1, b: 0, t: 9, o: false, bn: 0, c: [], mo: [], sh: [], it: [], pf: [], pd: [], wb: [], p: [] } });
     expect(snaps).toHaveLength(1);
     const inputs: string[] = [];
     host.onInput(id => inputs.push(id));

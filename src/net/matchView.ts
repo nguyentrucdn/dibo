@@ -1,4 +1,6 @@
-import { BREAK_INS_TO_WIN, FIGHT_TIME_SEC, WAVES } from '../game/battle/battle';
+import { BREAK_INS_TO_WIN, FIGHT_TIME_SEC, SKILL_OF, WAVES } from '../game/battle/battle';
+import type { BattlePlayer } from '../game/battle/types';
+import type { MonsterKind } from '../game/quests/types';
 import { STRINGS } from '../strings';
 import type { DrawnBattle, Results } from './protocol';
 
@@ -12,6 +14,13 @@ export function matchHud(view: DrawnBattle, me: string): { task: string; badge: 
     ? `${STRINGS.mpBreakIns(view.breakIns, BREAK_INS_TO_WIN)} · ${p.role === 'attacker' ? STRINGS.mpAttackLine : STRINGS.mpDefendLine}`
     : STRINGS.fightWave(view.wave + 1, WAVES.length);
   return { task, badge };
+}
+
+/** An attacker's action button: its skill's name, or the seconds left while it recharges. `look` covers the wait before the first snapshot. */
+export function skillButton(me: BattlePlayer | null, look: MonsterKind | null = me?.look ?? null): string {
+  const kind = me?.look ?? look ?? 'zombie';
+  if (me && me.skillCooldownSec > 0) return `${Math.ceil(me.skillCooldownSec)}s`;
+  return STRINGS.mpSkill[SKILL_OF[kind]];
 }
 
 /**

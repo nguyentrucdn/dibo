@@ -92,6 +92,59 @@ export const MONSTER_SVG: Record<MonsterKind, string> = {
       '<circle cx="64" cy="22" r="5" fill="#e53935" stroke="#7f0000" stroke-width="2"/><circle cx="44" cy="30" r="3.5" fill="#43a047" stroke="#1b5e20" stroke-width="1.5"/><circle cx="84" cy="30" r="3.5" fill="#1e88e5" stroke="#0d47a1" stroke-width="1.5"/>' +
       '<circle cx="30" cy="10" r="3" fill="#fff59d" stroke="#8a5a00" stroke-width="1.5"/><circle cx="64" cy="4" r="3" fill="#fff59d" stroke="#8a5a00" stroke-width="1.5"/><circle cx="98" cy="10" r="3" fill="#fff59d" stroke="#8a5a00" stroke-width="1.5"/>',
   ),
+  bat: svg(
+    radial('g', [[0, '#e6c8ff'], [0.5, '#8e5cc9'], [1, '#3e1f6b']]) + radial('w', [[0, '#b58ae6'], [1, '#4a2580']], '50%', '20%'),
+    // Flying: a small shadow far below.
+    '<ellipse cx="64" cy="118" rx="22" ry="5" fill="#000" opacity="0.16"/>' +
+      // Scalloped wings.
+      '<path d="M50 56 Q34 30 6 34 Q14 44 10 54 Q20 52 24 62 Q32 56 38 66 Q44 60 50 66 Z" fill="url(#w)" stroke="#2a1150" stroke-width="3.5" stroke-linejoin="round"/>' +
+      '<path d="M78 56 Q94 30 122 34 Q114 44 118 54 Q108 52 104 62 Q96 56 90 66 Q84 60 78 66 Z" fill="url(#w)" stroke="#2a1150" stroke-width="3.5" stroke-linejoin="round"/>' +
+      '<path d="M14 40 Q26 44 34 56 M114 40 Q102 44 94 56" fill="none" stroke="#2a1150" stroke-width="2" opacity="0.6"/>' +
+      // Pointy ears and a round fuzzy body.
+      '<path d="M44 40 L42 16 L58 32 Z M84 40 L86 16 L70 32 Z" fill="#7a48b8" stroke="#2a1150" stroke-width="3" stroke-linejoin="round"/>' +
+      '<path d="M48 36 L47 24 L54 32 Z M80 36 L81 24 L74 32 Z" fill="#ff9ccf"/>' +
+      '<ellipse cx="64" cy="62" rx="28" ry="30" fill="url(#g)" stroke="#2a1150" stroke-width="4"/>' +
+      '<ellipse cx="64" cy="76" rx="15" ry="12" fill="#c9a6f0" opacity="0.7"/>' +
+      shine(50, 46) + eye(53, 58, 8.5, 1) + eye(75, 58, 8.5, -1) + blush(70, 20) +
+      // A happy grin with two little fangs, and tiny feet.
+      '<path d="M54 72 Q64 80 74 72" fill="none" stroke="#2a1150" stroke-width="3" stroke-linecap="round"/>' +
+      '<path d="M57 74 l2 5 l2 -4 Z M67 74 l2 4 l2 -5 Z" fill="#fff" stroke="#2a1150" stroke-width="1.2" stroke-linejoin="round"/>' +
+      '<path d="M56 91 l-3 7 M60 92 l0 7 M68 92 l0 7 M72 91 l3 7" stroke="#2a1150" stroke-width="3" stroke-linecap="round"/>',
+  ),
+  frog: svg(
+    radial('g', [[0, '#e8ffc0'], [0.45, '#8bd448'], [1, '#3d7f17']]) + radial('b', [[0, '#fffbe0'], [1, '#e8e3a0']], '50%', '30%'),
+    shadow +
+      // Big back legs folded at the sides, and front feet.
+      '<path d="M22 100 Q6 92 14 74 Q24 62 36 76 Q40 92 30 102 Z" fill="#6cbf33" stroke="#24520c" stroke-width="3.5" stroke-linejoin="round"/>' +
+      '<path d="M106 100 Q122 92 114 74 Q104 62 92 76 Q88 92 98 102 Z" fill="#6cbf33" stroke="#24520c" stroke-width="3.5" stroke-linejoin="round"/>' +
+      '<path d="M8 106 q6 -6 12 -2 q4 -6 10 0 q4 4 -2 6 Z M120 106 q-6 -6 -12 -2 q-4 -6 -10 0 q-4 4 2 6 Z" fill="#8bd448" stroke="#24520c" stroke-width="2.5" stroke-linejoin="round"/>' +
+      // A wide squat body with a pale belly.
+      '<path d="M24 92 Q20 58 64 54 Q108 58 104 92 Q100 110 64 110 Q28 110 24 92 Z" fill="url(#g)" stroke="#24520c" stroke-width="4"/>' +
+      '<ellipse cx="64" cy="94" rx="24" ry="12" fill="url(#b)" stroke="#24520c" stroke-width="2" opacity="0.95"/>' +
+      '<circle cx="40" cy="74" r="4" fill="#4f9a22" opacity="0.6"/><circle cx="88" cy="78" r="3" fill="#4f9a22" opacity="0.6"/><circle cx="82" cy="66" r="2.5" fill="#4f9a22" opacity="0.6"/>' +
+      // Eyes up on top in round bumps, and a huge smile.
+      '<circle cx="44" cy="50" r="17" fill="url(#g)" stroke="#24520c" stroke-width="4"/><circle cx="84" cy="50" r="17" fill="url(#g)" stroke="#24520c" stroke-width="4"/>' +
+      eye(44, 48, 10, 1) + eye(84, 48, 10, -1) + shine(36, 62) +
+      '<path d="M36 76 Q64 96 92 76" fill="none" stroke="#24520c" stroke-width="4" stroke-linecap="round"/>' +
+      blush(80, 34),
+  ),
+  spider: svg(
+    radial('g', [[0, '#ffb3a1'], [0.45, '#e5533d'], [1, '#7a1a10']]) + radial('h', [[0, '#ffd2c4'], [1, '#b8321f']], '40%', '30%'),
+    shadow +
+      // Eight bendy legs, four a side.
+      ['M40 70 Q18 54 8 66', 'M38 80 Q14 76 6 92', 'M40 90 Q20 98 16 114', 'M44 96 Q32 110 34 120',
+        'M88 70 Q110 54 120 66', 'M90 80 Q114 76 122 92', 'M88 90 Q108 98 112 114', 'M84 96 Q96 110 94 120']
+        .map(d => `<path d="${d}" fill="none" stroke="#3a0d07" stroke-width="7" stroke-linecap="round"/><path d="${d}" fill="none" stroke="#c8402c" stroke-width="3.5" stroke-linecap="round"/>`).join('') +
+      // A round body with a heart pattern, and a smaller head.
+      '<ellipse cx="64" cy="84" rx="28" ry="24" fill="url(#g)" stroke="#3a0d07" stroke-width="4"/>' +
+      '<path d="M64 98 C52 88 54 78 60 78 C62 78 64 80 64 82 C64 80 66 78 68 78 C74 78 76 88 64 98 Z" fill="#ffd54f" stroke="#7a1a10" stroke-width="2"/>' +
+      '<circle cx="64" cy="50" r="22" fill="url(#h)" stroke="#3a0d07" stroke-width="4"/>' +
+      shine(54, 40) + eye(55, 50, 7.5, 1) + eye(73, 50, 7.5, -1) +
+      '<circle cx="47" cy="38" r="3" fill="#1d1d1d"/><circle cx="81" cy="38" r="3" fill="#1d1d1d"/>' +
+      blush(60, 14) +
+      '<path d="M57 63 Q64 68 71 63" fill="none" stroke="#3a0d07" stroke-width="3" stroke-linecap="round"/>' +
+      '<path d="M60 64 l-1 5 M68 64 l1 5" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>',
+  ),
 };
 
 /** Texture key for a monster's art. */
@@ -108,5 +161,11 @@ export function monsterPose(kind: MonsterKind, t: number, phase: number): { sx: 
     case 'ghost': return { sx: 1, sy: 1, dy: Math.sin(t * 3 + phase) * 0.6, rot: Math.sin(t * 2 + phase) * 0.06, alpha: 0.88 };
     case 'zombie': return { sx: 1, sy: 1, dy: 0, rot: Math.sin(t * 3 + phase) * 0.09, alpha: 1 };
     case 'brute': return { sx: 1 + Math.max(0, w) * 0.04, sy: 1 - Math.max(0, w) * 0.05, dy: -Math.abs(Math.sin(t * 3 + phase)) * 0.4, rot: 0, alpha: 1 };
+    // Flapping: the wings beat (squash across) while it bobs in the air.
+    case 'bat': return { sx: 1 + Math.sin(t * 18 + phase) * 0.09, sy: 1 - Math.sin(t * 18 + phase) * 0.04, dy: 0.1 + Math.sin(t * 4 + phase) * 0.45, rot: Math.sin(t * 3 + phase) * 0.08, alpha: 1 };
+    // A frog breathes: a slow puff of the throat.
+    case 'frog': return { sx: 1 + Math.max(0, Math.sin(t * 2.5 + phase)) * 0.06, sy: 1 - Math.max(0, Math.sin(t * 2.5 + phase)) * 0.04, dy: 0, rot: 0, alpha: 1 };
+    // A spider scuttles: quick little shakes.
+    case 'spider': return { sx: 1, sy: 1 + Math.sin(t * 14 + phase) * 0.03, dy: Math.abs(Math.sin(t * 7 + phase)) * 0.15, rot: Math.sin(t * 14 + phase) * 0.04, alpha: 1 };
   }
 }

@@ -176,7 +176,7 @@ export class HostSession {
         return;
       }
       if (this.links.get(id) !== link) return; // replaced by a newer connection from the same player
-      if (m.t === 'input') this.inputSig.emit(id, { pos: m.pos, heading: m.heading, fire: m.fire });
+      if (m.t === 'input') this.inputSig.emit(id, { pos: m.pos, heading: m.heading, fire: m.fire, ...(m.skill ? { skill: true } : {}) });
       else if (m.t === 'switchSide') this.setLobby(lobbySwitch(this.lobby, id));
       else if (m.t === 'rename') this.setLobby(lobbyRename(this.lobby, id, m.name));
       else if (m.t === 'bye') {

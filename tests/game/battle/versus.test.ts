@@ -40,19 +40,19 @@ describe('versus', () => {
   it('exports the constants', () => {
     expect([ATTACKER_SPEED, ATTACKER_HP, ATTACKER_RESPAWN_SEC, SQUASH_COOLDOWN_SEC, BREAK_INS_TO_WIN]).toEqual([11, 3, 3, 2, 3]);
   });
-  it('attackers start 250–400 m from the castle on a road, with 3 hp and looks taken in turn', () => {
+  it('attackers start 120–200 m from the castle on a road, with 3 hp and looks taken in turn', () => {
     const { battle, starts } = startBattle(henv, 5, 'versus', teams(1, 5));
     const as = battle.players.filter(p => p.role === 'attacker');
-    expect(as.map(p => p.look)).toEqual(['zombie', 'brute', 'ghost', 'slime', 'zombie']);
-    expect(ATTACKER_LOOKS).toEqual(['zombie', 'brute', 'ghost', 'slime']);
+    expect(as.map(p => p.look)).toEqual(['zombie', 'brute', 'ghost', 'slime', 'bat']);
+    expect(ATTACKER_LOOKS).toEqual(['zombie', 'brute', 'ghost', 'slime', 'bat', 'frog', 'spider']);
     for (const p of as) {
       const dd = d(starts[p.id], battle.castle.pos);
-      expect(dd).toBeGreaterThanOrEqual(250); expect(dd).toBeLessThanOrEqual(400);
+      expect(dd).toBeGreaterThanOrEqual(120); expect(dd).toBeLessThanOrEqual(200);
       expect(p.pos).toEqual(starts[p.id]); expect(p.hp).toBe(3);
     }
     expect(battle.players.find(p => p.role === 'defender')!.look).toBeNull();
   });
-  it('any blaster level hurts an attacker; 3 hits poof it and it comes back after 3 s 250–400 m out', () => {
+  it('any blaster level hurts an attacker; 3 hits poof it and it comes back after 3 s 120–200 m out', () => {
     const b = quiet();
     for (let n = 0; n < 3; n++) {
       P(b, 'd0').cooldownSec = 0;
@@ -67,7 +67,7 @@ describe('versus', () => {
     run(b, 1, () => ({ d0: at(-30, 0) }));   // the attacker's client has no input for a step: it keeps its respawn spot
     expect(a.respawnSec).toBe(0); expect(a.hp).toBe(3);
     const dd = d(a.pos, b.castle.pos);
-    expect(dd).toBeGreaterThanOrEqual(250); expect(dd).toBeLessThanOrEqual(400);
+    expect(dd).toBeGreaterThanOrEqual(120); expect(dd).toBeLessThanOrEqual(200);
   });
   it('an attacker touching a tank squashes it, then cannot again for 2 s', () => {
     const b = quiet();

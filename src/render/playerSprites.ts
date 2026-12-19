@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { SHOTS_AT } from '../game/battle/battle';
+import { AIR_SCALE, SHOTS_AT, VANISH_ALPHA, leaping, vanished } from '../game/battle/battle';
 import type { BattlePlayer } from '../game/battle/types';
 import type { MonsterKind } from '../game/quests/types';
 import type { Vec2 } from '../map/types';
@@ -63,7 +63,8 @@ export class PlayerSprites {
         const dx = (p.pos.x - sp.lastX) * Math.cos(camRot) - (p.pos.y - sp.lastY) * Math.sin(camRot);
         if (Math.abs(dx) > 0.01) sp.flip = dx < 0;
         poseMonster(sp.monster, p.look, p.pos, t, sp.phase, camRot, sp.flip);
-        sp.monster.setVisible(!out).setAlpha(sp.monster.alpha * blink);
+        sp.monster.setVisible(!out).setAlpha(sp.monster.alpha * blink * (vanished(p) ? VANISH_ALPHA : 1));
+        if (leaping(p)) sp.monster.setScale(sp.monster.scaleX * AIR_SCALE, sp.monster.scaleY * AIR_SCALE);
       } else {
         poseBarrels(sp.barrels, p.weapon, 0);
         sp.tank.setVisible(!out).setPosition(p.pos.x, p.pos.y).setRotation(p.heading).setAlpha(blink);
