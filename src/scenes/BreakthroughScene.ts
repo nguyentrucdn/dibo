@@ -8,6 +8,7 @@ import { VEHICLES, VEHICLE_IDS, type VehicleId } from '../game/vehicles';
 import { CITIES } from '../map/cities';
 import type { MapData } from '../map/types';
 import { STRINGS } from '../strings';
+import { statusBar } from '../ui/progressBar';
 import { beginCity } from './beginCity';
 import { safeStorage, type Fact } from './context';
 import { loadPlace } from './loadPlace';
@@ -137,7 +138,9 @@ export class BreakthroughScene extends Phaser.Scene {
         if (city && map) { beginCity(this, city, map, facts, undefined, { breakthrough: true }); return; }
         this.offerRetry(title, status, STRINGS.loadFailed); return;
       }
-      const loaded = await loadPlace(next.place, m => { if (!gone()) status.setText(m); });
+      const bar = statusBar(this, status);
+      const loaded = await loadPlace(next.place, (m, pct) => { if (!gone()) { status.setOrigin(0.5, 0).setY(title.getBounds().bottom + 12).setText(m); bar(pct); } });
+      if (!gone()) bar();
       if (gone()) return;
       // A place whose streets don't reach far enough for a stage counts as unplayable.
       if (!('fail' in loaded) && stageFits(loaded.map)) { beginCity(this, loaded.city, loaded.map, {}, loaded.index, { breakthrough: true }); return; }

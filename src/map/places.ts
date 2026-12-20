@@ -4,8 +4,11 @@ import { createOrder } from '../game/orders';
 import { createRng } from '../game/rng';
 import { poiTarget } from '../game/quests/common';
 
-/** Side of the square played around a picked point; about the size of the built-in cities. */
-export const PLACE_SIZE_M = 1200;
+/**
+ * Side of the square played around a picked point (about 6 km²). Bigger is too much for phones (the drawn map
+ * outgrows the GPU budget) and for the map server in dense city centres (it times out).
+ */
+export const PLACE_SIZE_M = 2500;
 const M_PER_DEG_LAT = 110540, M_PER_DEG_LON = 111320;   // same constants as the projection
 
 export function bboxAround(lat: number, lon: number, sizeM = PLACE_SIZE_M): BBox {

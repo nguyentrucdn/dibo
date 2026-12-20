@@ -21,8 +21,8 @@ export const roofColor = (id: string) => ROOFS[hash(id) % ROOFS.length];
 
 /** The most map pixels we keep on the GPU (4 bytes each: ~56 MB). */
 export const MAP_PIXEL_BUDGET = 14_000_000;
-/** Pixels per metre for a map of `areaM2` square metres: as sharp as the budget allows, between 1.5 and 3. */
-export const pxPerMFor = (areaM2: number) => Math.max(1.5, Math.min(3, Math.sqrt(MAP_PIXEL_BUDGET / Math.max(1, areaM2))));
+/** Pixels per metre for a map of `areaM2` square metres: as sharp as the budget allows, between 1.4 and 3. */
+export const pxPerMFor = (areaM2: number) => Math.max(1.4, Math.min(3, Math.sqrt(MAP_PIXEL_BUDGET / Math.max(1, areaM2))));
 
 export function insideRing(ring: Vec2[], p: Vec2): boolean {
   let inside = false;

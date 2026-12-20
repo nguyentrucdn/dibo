@@ -4,6 +4,13 @@ export type Surface = 'road' | 'offroad' | 'building' | 'water';
 type Seg = { a: Vec2; b: Vec2; half: number; roadId: string };
 type Cell = { segs: Seg[]; areas: Area[] };
 
+/** How far past its bounds the map is drawn; beyond that there's nothing, so it's the edge you drive up against. */
+export const MAP_MARGIN_M = 60;
+
+/** Inside the drawn map? */
+export const onMap = (map: MapData, p: { x: number; y: number }) =>
+  Math.abs(p.x) <= map.bounds.w / 2 + MAP_MARGIN_M && Math.abs(p.y) <= map.bounds.h / 2 + MAP_MARGIN_M;
+
 export type SpatialIndex = { cellM: number; cells: Map<string, Cell>; segs: Seg[]; map: MapData; roads: Map<string, Road> };
 
 const key = (cx: number, cy: number) => `${cx},${cy}`;

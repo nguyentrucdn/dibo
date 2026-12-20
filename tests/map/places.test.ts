@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { MAP_MARGIN_M } from '../../src/map/spatial';
+import { MAP_PIXEL_BUDGET, pxPerMFor } from '../../src/render/mapStyle';
 import { bboxAround, placeId, parseSearchResults, checkPlayable, overpassQuery, PLACE_SIZE_M } from '../../src/map/places';
 import { makeProjection } from '../../src/map/project';
 import { createSpatialIndex } from '../../src/map/spatial';
@@ -6,14 +8,19 @@ import { loadFixtureMap } from '../fixtures';
 import type { MapData } from '../../src/map/types';
 
 describe('picking any place', () => {
-  it('bboxAround makes a ~1.2 km square centred on the point', () => {
+  it('bboxAround makes a ~2.5 km square centred on the point', () => {
     const b = bboxAround(52.37, 4.89);
     const proj = makeProjection({ lat: 52.37, lon: 4.89 });
     const sw = proj.toLocal(b.south, b.west), ne = proj.toLocal(b.north, b.east);
     expect(ne.x - sw.x).toBeCloseTo(PLACE_SIZE_M, -1);
     expect(sw.y - ne.y).toBeCloseTo(PLACE_SIZE_M, -1);
     expect((b.south + b.north) / 2).toBeCloseTo(52.37, 6);
-    expect(PLACE_SIZE_M).toBe(1200);
+    expect(PLACE_SIZE_M).toBe(2500);
+  });
+  it('a whole Anywhere map, drawn, fits the GPU pixel budget (phones)', () => {
+    const side = PLACE_SIZE_M + 2 * MAP_MARGIN_M, px = pxPerMFor(side * side);
+    expect(side * side * px * px).toBeLessThanOrEqual(MAP_PIXEL_BUDGET);
+    expect(px).toBeGreaterThanOrEqual(1.4);                          // still sharp enough up close
   });
   it('placeId is stable for nearby taps (≈10 m)', () => {
     expect(placeId(21.028512, 105.854213)).toBe('place:21.0285,105.8542');

@@ -1,4 +1,5 @@
 import { makeProjection } from './project';
+import { MAP_MARGIN_M } from './spatial';
 import type { AreaKind, BBox, MapData, PoiKind, Road, RoadClass, Vec2 } from './types';
 
 type Tags = Record<string, string>;
@@ -197,6 +198,8 @@ export function parseOverpass(json: unknown, bbox: BBox): MapData {
     }
   }
 
-  out.roads = clipRoads(out.roads, clipRect);
+  // Roads end where the map stops being drawn (areas may reach a little further; nobody can drive there).
+  const R = MAP_MARGIN_M;
+  out.roads = clipRoads(out.roads, { x0: sw.x - R, y0: ne.y - R, x1: ne.x + R, y1: sw.y + R });
   return out;
 }

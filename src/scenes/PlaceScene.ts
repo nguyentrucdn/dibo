@@ -4,7 +4,7 @@ import { placeId, searchPlaces } from '../map/places';
 import { STRINGS } from '../strings';
 import { beginCity } from './beginCity';
 import { safeStorage } from './context';
-import { css, el } from './dom';
+import { css, domBar, el } from './dom';
 import { loadPlace } from './loadPlace';
 
 /** "Anywhere": search (Nominatim) or geolocate, download that square from Overpass, check it's playable, play. */
@@ -107,21 +107,23 @@ export class PlaceScene extends Phaser.Scene {
     actions.append(retry, other);
     const back = el('button', css.back, STRINGS.back);
     back.onclick = () => this.scene.start('menu');       // safe mid-download: play() checks this.root
-    panel.append(el('h1', css.h1, place.name), status, actions, back);
-    void this.play(place, status, () => { actions.style.display = 'flex'; });
+    const bar = domBar();
+    panel.append(el('h1', css.h1, place.name), status, bar.el, actions, back);
+    void this.play(place, status, bar.set, () => { actions.style.display = 'flex'; });
   }
 
-  private async play(place: SavedPlace, status: HTMLElement, onFail: () => void = () => {}) {
+  private async play(place: SavedPlace, status: HTMLElement, setBar: (pct?: number) => void, onFail: () => void = () => {}) {
     if (this.busy) return;
     this.busy = true;
     const done = (msg: string) => {
       if (!this.root) return;
       status.textContent = msg;
+      setBar();
       this.busy = false;
       onFail();
     };
     status.textContent = STRINGS.downloading(place.name);
-    const loaded = await loadPlace(place, m => { status.textContent = m; });
+    const loaded = await loadPlace(place, (m, pct) => { status.textContent = m; setBar(pct); });
     if (!this.root) return;                                     // left the screen while waiting
     if ('fail' in loaded) return done(loaded.fail);
     const storage = safeStorage();

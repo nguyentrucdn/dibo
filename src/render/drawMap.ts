@@ -1,10 +1,11 @@
 import Phaser from 'phaser';
+import { MAP_MARGIN_M } from '../map/spatial';
 import type { Area, MapData, Road, Vec2 } from '../map/types';
 import { MAP_COLORS as C, pxPerMFor, roofColor, treesIn } from './mapStyle';
 
 const TILE_M = 512;
 const SEAM_M = 1;   // tiles overlap by this much so no hairline gap shows between them when zoomed in
-export const MARGIN_M = 60;
+export const MARGIN_M = MAP_MARGIN_M;
 const TILE_KEY = 'maptile-';
 
 type BBox = { x0: number; y0: number; x1: number; y1: number };

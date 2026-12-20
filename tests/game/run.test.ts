@@ -250,14 +250,14 @@ describe('run hooks used by the street race', () => {
     stepRun(r, idle, 1 / 60, henv); expect(g.status).toBe('done');
   });
 
-  it('goalArrows, Runaway pup: an arrow to the last woof heard, gone once the pup is in sight', () => {
+  it('goalArrows, Runaway pup: an arrow to the last woof heard; once the pup is close, to the pup itself', () => {
     const r = startRun(env, createFog(map), 3, 'pup');
     const p = r.quest.pup!, me = r.vehicle.pos;
     expect(goalArrows(r)).toEqual([]);                       // nothing heard yet
     p.heard = { x: me.x + 120, y: me.y };
     p.pos = { x: me.x + 130, y: me.y };
     expect(goalArrows(r)).toEqual([{ angle: 0, distM: 120, role: 'woof', num: 0 }]);
-    p.pos = { x: me.x + 40, y: me.y };                       // close enough to see it: no arrow
-    expect(goalArrows(r)).toEqual([]);
+    p.pos = { x: me.x, y: me.y + 40 };                       // close (it may still be off a phone screen): point at it
+    expect(goalArrows(r)).toEqual([{ angle: Math.PI / 2, distM: 40, role: 'pup', num: 0 }]);
   });
 });

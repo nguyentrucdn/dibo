@@ -21,3 +21,17 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, style: string,
   e.textContent = text;
   return e;
 };
+
+/** A progress bar for the DOM screens; hidden until it has a percent. */
+export function domBar() {
+  const track = el('div', 'display:none;height:10px;margin:2px 0 10px;border-radius:5px;background:#e0d3b8;overflow:hidden');
+  const fill = el('div', 'height:100%;width:0;background:#ff7a1a;border-radius:5px;transition:width .25s');
+  track.append(fill);
+  return {
+    el: track,
+    set(pct?: number) {
+      track.style.display = pct === undefined ? 'none' : 'block';
+      if (pct !== undefined) fill.style.width = `${pct}%`;
+    },
+  };
+}

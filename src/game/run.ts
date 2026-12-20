@@ -159,13 +159,15 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
 
 /**
  * Arrows for the active stops, nearest first (at most 4). Angles are world angles.
- * Runaway pup: one arrow to where the last woof came from, until the pup itself is in sight.
+ * Runaway pup: one arrow to where the last woof came from; once the pup is close, to the pup itself (a phone screen
+ * is narrower than SEE_M, so a nearby pup can still be off screen).
  */
-export function goalArrows(s: RunState): { angle: number; distM: number; role: Stop['role'] | 'woof'; num: number }[] {
+export function goalArrows(s: RunState): { angle: number; distM: number; role: Stop['role'] | 'woof' | 'pup'; num: number }[] {
   const p = s.vehicle.pos, pup = s.quest.pup;
   if (pup) {
-    const at = pup.heard;
-    return at && s.quest.over === false && dist(p, pup.pos) > SEE_M ? [{ angle: Math.atan2(at.y - p.y, at.x - p.x), distM: dist(p, at), role: 'woof', num: 0 }] : [];
+    if (s.quest.over !== false) return [];
+    const near = dist(p, pup.pos) <= SEE_M, at = near ? pup.pos : pup.heard;
+    return at ? [{ angle: Math.atan2(at.y - p.y, at.x - p.x), distM: dist(p, at), role: near ? 'pup' : 'woof', num: 0 }] : [];
   }
   return activeStops(s)
     .map(st => ({ angle: Math.atan2(st.target.y - p.y, st.target.x - p.x), distM: dist(p, st.target), role: st.role, num: st.num }))

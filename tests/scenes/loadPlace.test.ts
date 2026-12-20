@@ -9,16 +9,34 @@ describe('loadPlace', () => {
   });
 });
 
-import { downloadStatus } from '../../src/scenes/loadPlace';
+import { downloadStatus, estimatePercent } from '../../src/scenes/loadPlace';
+
+describe('estimatePercent: an honest-looking bar without knowing the size', () => {
+  it('starts at 0 and creeps up to at most 30% while the server prepares the map', () => {
+    expect(estimatePercent(0, null)).toBe(0);
+    expect(estimatePercent(10, null)).toBeGreaterThan(estimatePercent(5, null));
+    expect(estimatePercent(600, null)).toBeLessThanOrEqual(30);
+  });
+  it('climbs with the data received, never past 95% before it is done', () => {
+    const a = estimatePercent(20, { bytes: 200_000 }), b = estimatePercent(20, { bytes: 2_000_000 }), c = estimatePercent(20, { bytes: 50_000_000 });
+    expect(a).toBeGreaterThan(estimatePercent(20, null));
+    expect(b).toBeGreaterThan(a);
+    expect(c).toBeLessThanOrEqual(95);
+  });
+  it('ignores a size from the server: a tiny error page from a busy server must not fill the bar', () => {
+    expect(estimatePercent(2, { bytes: 900, total: 900 })).toBeLessThan(10);
+  });
+});
 
 describe('downloadStatus: what the player sees while a map downloads', () => {
-  it('counts the seconds while the map server prepares the map', () => {
-    expect(downloadStatus('Thảo Điền', 12, null)).toBe('Downloading the map around Thảo Điền…\nThe map server is preparing it · 12 s');
+  it('the percent after the title, then the detail line', () => {
+    expect(downloadStatus('X', 12, null, 25)).toBe('Downloading the map around X… 25%\nThe map server is preparing it · 12 s');
+    expect(downloadStatus('X', 20, { bytes: 1_430_000 }, 70)).toBe('Downloading the map around X… 70%\n1.4 MB received · 20 s');
+    expect(downloadStatus('X', 3, { bytes: 180_000 }, 40)).toBe('Downloading the map around X… 40%\n180 KB received · 3 s');
   });
-  it('shows the megabytes received, with a percentage when the size is known', () => {
-    expect(downloadStatus('X', 20, { bytes: 1_430_000 })).toBe('Downloading the map around X…\n1.4 MB received · 20 s');
-    expect(downloadStatus('X', 20, { bytes: 1_500_000, total: 3_000_000 })).toBe('Downloading the map around X…\n50% · 1.5 of 3.0 MB');
-    expect(downloadStatus('X', 3, { bytes: 180_000 })).toBe('Downloading the map around X…\n180 KB received · 3 s');
-    expect(downloadStatus('X', 3, { bytes: 300_000, total: 600_000 })).toBe('Downloading the map around X…\n50% · 300 of 600 KB');
+  it('loadPlace reports the percent with each message, for the screens to draw a bar', async () => {
+    const pcts: (number | undefined)[] = [];
+    await loadPlace({ id: 'w-x', name: 'X', lat: 1, lon: 2 }, (_m, pct) => pcts.push(pct));
+    expect(pcts[0]).toBe(0);
   });
 });

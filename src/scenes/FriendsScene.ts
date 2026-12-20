@@ -8,7 +8,7 @@ import { waitForWelcome, type JoinOutcome } from '../net/joinWait';
 import { GuestSession, HostSession, tabId } from '../net/session';
 import { STRINGS } from '../strings';
 import { safeStorage } from './context';
-import { css, el } from './dom';
+import { css, domBar, el } from './dom';
 import { loadPlace, type LoadedPlace } from './loadPlace';
 
 type Pick = { kind: 'city'; id: string; name: string } | { kind: 'place'; place: SavedPlace; name: string };
@@ -160,7 +160,10 @@ export class FriendsScene extends Phaser.Scene {
     let loaded: LoadedPlace | undefined;
     if (pick.kind === 'place') {
       status.textContent = STRINGS.downloading(pick.place.name);
-      const r = await loadPlace(pick.place, m => { status.textContent = m; });
+      const bar = domBar();
+      status.after(bar.el);
+      const r = await loadPlace(pick.place, (m, pct) => { status.textContent = m; bar.set(pct); });
+      bar.el.remove();
       if (!this.root) return;
       if ('fail' in r) return fail(r.fail);
       loaded = r;

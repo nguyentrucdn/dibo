@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { loadFixtureMap, FIXTURE_BBOX } from '../fixtures';
 import { clipRoads, parseOverpass } from '../../src/map/parseOverpass';
+import { onMap } from '../../src/map/spatial';
+import { CITIES } from '../../src/map/cities';
+import type { MapData } from '../../src/map/types';
+import { readFileSync } from 'node:fs';
 
 describe('parseOverpass', () => {
   const map = loadFixtureMap();
@@ -108,11 +112,8 @@ describe('clipRoads: roads stop at the edge of the downloaded map', () => {
     expect(out.map(r => r.pts)).toEqual([[{ x: -100, y: 10 }, { x: 100, y: 10 }]]);
   });
 
-  it('parsed maps have no road beyond the area margin', () => {
-    const m = loadFixtureMap(), M = AREA_CLIP_MARGIN_M + 0.01;
-    for (const r of m.roads) for (const p of r.pts) {
-      expect(Math.abs(p.x)).toBeLessThanOrEqual(m.bounds.w / 2 + M + 1);
-      expect(Math.abs(p.y)).toBeLessThanOrEqual(m.bounds.h / 2 + M + 1);
-    }
+  it('roads stop at the edge of the drawn map, in parsed maps and every built-in city', () => {
+    const maps = [loadFixtureMap(), ...CITIES.map(c => JSON.parse(readFileSync(`public/${c.dataUrl}`, 'utf8')) as MapData)];
+    for (const m of maps) for (const r of m.roads) for (const p of r.pts) expect(onMap(m, { x: p.x * 0.999, y: p.y * 0.999 }), r.id).toBe(true);
   });
 });

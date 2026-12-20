@@ -3,6 +3,7 @@ import { createRng } from '../game/rng';
 import { loadSave, writeSave } from '../game/save';
 import { skipPlace, startTrip, type TravelSave } from '../game/travel';
 import { STRINGS } from '../strings';
+import { statusBar } from '../ui/progressBar';
 import { beginCity } from './beginCity';
 import { safeStorage } from './context';
 import { loadPlace } from './loadPlace';
@@ -41,7 +42,9 @@ export class TravelScene extends Phaser.Scene {
       save = { ...loadSave(storage), travel: trip };
       writeSave(storage, save);
       title.setText(STRINGS.flyingTo(trip.place.name));
-      const loaded = await loadPlace(trip.place, m => { if (!gone()) status.setText(m); });
+      const bar = statusBar(this, status);
+      const loaded = await loadPlace(trip.place, (m, pct) => { if (!gone()) { status.setOrigin(0.5, 0).setY(title.getBounds().bottom + 12).setText(m); bar(pct); } });
+      bar();
       if (gone()) return;
       if (!('fail' in loaded)) { beginCity(this, loaded.city, loaded.map, {}, loaded.index, { travel: true }); return; }
       // Couldn't download (offline, busy servers): keep the trip as it is and offer to try again.

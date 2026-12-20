@@ -15,7 +15,7 @@ import { loadSettings, writeSettings } from '../game/save';
 import { safeStorage } from '../scenes/context';
 
 const FONT = 'system-ui, -apple-system, sans-serif';
-export type HudArrow = { angle: number; distM: number; role: 'pickup' | 'dropoff' | 'woof'; num: number };
+export type HudArrow = { angle: number; distM: number; role: 'pickup' | 'dropoff' | 'woof' | 'pup'; num: number };
 /** What the HUD needs in a match: the clock, the task and badge (matchHud), a big centre banner, and the radar's world. */
 export type MatchHud = {
   clock: { text: string; urgent: boolean }; task: string; badge: string; banner: { text: string; alpha: number } | null;
@@ -335,9 +335,9 @@ export class HudScene extends Phaser.Scene {
       const ax = scooterScreen.x + Math.cos(a.angle) * r, ay = scooterScreen.y + Math.sin(a.angle) * r;
       const tip = (o: number, d: number) => ({ x: ax + Math.cos(a.angle + o) * d, y: ay + Math.sin(a.angle + o) * d });
       const p1 = tip(0, 14), p2 = tip(2.5, 11), p3 = tip(-2.5, 11);
-      const color = a.role === 'pickup' ? 0x2e7d32 : a.role === 'woof' ? 0xf57f17 : 0xd81b60;
+      const color = a.role === 'pickup' ? 0x2e7d32 : a.role === 'woof' || a.role === 'pup' ? 0xf57f17 : 0xd81b60;
       this.arrow.fillStyle(color, 0.95).lineStyle(2, 0xffffff, 1).fillTriangle(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y).strokeTriangle(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
-      const label = this.dists[i].setVisible(true).setText(a.role === 'woof' ? `🐶 ~${Math.round(a.distM)} m` : a.num ? `${a.num} · ${Math.round(a.distM)} m` : `${Math.round(a.distM)} m`);
+      const label = this.dists[i].setVisible(true).setText(a.role === 'woof' ? `🐶 ~${Math.round(a.distM)} m` : a.role === 'pup' ? `🐶 ${Math.round(a.distM)} m` : a.num ? `${a.num} · ${Math.round(a.distM)} m` : `${Math.round(a.distM)} m`);
       // Push the label outward until it no longer overlaps an earlier one (arrows can point the same way).
       for (let push = 0; push < 6; push++) {
         const lr = r + 24 + push * 18;

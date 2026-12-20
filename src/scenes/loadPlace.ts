@@ -17,23 +17,43 @@ export function placeCity(place: SavedPlace): CityDef {
 /** A failed load: `download` = couldn't fetch the map (try again later); `unplayable` = fetched, but not drivable here. */
 export type PlaceFail = { fail: string; reason: 'download' | 'unplayable' };
 
-/** The line shown while a map downloads: seconds while the server prepares it, then the megabytes arriving. */
-export function downloadStatus(name: string, sec: number, p: DownloadProgress | null): string {
-  // Megabytes once there's a megabyte, else kilobytes (both numbers in the unit of the larger).
-  const unit = (b: number) => (b >= 1e6 ? 'MB' : 'KB');
-  const num = (b: number, u: string) => (u === 'MB' ? (b / 1e6).toFixed(1) : String(Math.round(b / 1e3)));
-  const line = !p ? STRINGS.mapPreparing(sec)
-    : p.total ? STRINGS.mapPercent(Math.min(100, Math.floor((p.bytes / p.total) * 100)), num(p.bytes, unit(p.total)), `${num(p.total, unit(p.total))} ${unit(p.total)}`)
-    : STRINGS.mapReceived(`${num(p.bytes, unit(p.bytes))} ${unit(p.bytes)}`, sec);
-  return `${STRINGS.downloadingAround(name)}\n${line}`;
+/** While the server prepares the map the bar creeps toward this; the data received fills the rest. */
+const WAIT_MAX_PCT = 30, WAIT_SEC = 15;
+/** Never claims more than this before the download has really finished. */
+const MAX_PCT = 95;
+/** A typical Anywhere download (bytes): about two thirds of the bar's data share by then. */
+const TYPICAL_BYTES = 2e6;
+
+/**
+ * How far along the download looks, 0–95. Map data comes without a size, so it's an estimate: time while the server
+ * prepares the map, then the data received (easing, so a big map slows near the end instead of overshooting).
+ * A size, when sent, is ignored: only a busy server's short error page has one, and it would fill the bar.
+ */
+export function estimatePercent(sec: number, p: DownloadProgress | null): number {
+  const waited = WAIT_MAX_PCT * (1 - Math.exp(-sec / WAIT_SEC));
+  if (!p) return Math.floor(waited);
+  return Math.floor(waited + (MAX_PCT - waited) * (1 - Math.exp(-p.bytes / TYPICAL_BYTES)));
 }
 
-export async function loadPlace(place: SavedPlace, log: (m: string) => void): Promise<LoadedPlace | PlaceFail> {
+/** What's shown while a map downloads: the percent, then seconds or the size received (screens draw the bar). */
+export function downloadStatus(name: string, sec: number, p: DownloadProgress | null, pct: number): string {
+  // Megabytes once there's a megabyte, else kilobytes. (A size from the server is ignored, as in estimatePercent.)
+  const size = (b: number) => (b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
+  const detail = !p ? STRINGS.mapPreparing(sec) : STRINGS.mapReceived(size(p.bytes), sec);
+  return `${STRINGS.downloadingAround(name)} ${pct}%\n${detail}`;
+}
+
+/** `log`: a message for the screen, with how far the download is (0–100) while it runs, for a progress bar. */
+export async function loadPlace(place: SavedPlace, log: (m: string, pct?: number) => void): Promise<LoadedPlace | PlaceFail> {
   const city = placeCity(place);
   // Show the download moving: a seconds counter while the server works, then the size as it arrives.
   const t0 = Date.now();
-  let progress: DownloadProgress | null = null, note = '';
-  const show = () => log(downloadStatus(place.name, Math.floor((Date.now() - t0) / 1000), progress) + (note ? `\n${note}` : ''));
+  let progress: DownloadProgress | null = null, note = '', pct = 0;
+  const show = () => {
+    const sec = Math.floor((Date.now() - t0) / 1000);
+    pct = Math.max(pct, estimatePercent((Date.now() - t0) / 1000, progress));   // a retried server never moves it back
+    log(downloadStatus(place.name, sec, progress, pct) + (note ? `\n${note}` : ''), pct);
+  };
   show();
   const ticker = setInterval(show, 250);
   try {
@@ -42,7 +62,7 @@ export async function loadPlace(place: SavedPlace, log: (m: string) => void): Pr
       onProgress: p => { const first = !progress && p; progress = p; if (p) note = ''; if (first) show(); },
     });
     clearInterval(ticker);
-    log(STRINGS.buildingMap);
+    log(`${STRINGS.downloadingAround(place.name)} 100%\n${STRINGS.buildingMap}`, 100);
     // Let the screen show it before the (blocking) build.
     await new Promise(r => setTimeout(r, 30));
     const map = parseOverpass(json, city.bbox);

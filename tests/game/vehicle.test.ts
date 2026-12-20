@@ -139,4 +139,20 @@ describe('getting unstuck', () => {
     for (let i = 0; i < 120; i++) v = stepVehicle(v, { throttle: 1, steer: 0 }, 1 / 60, idx, { grip: 1, speedMul: 1, fly: true }).v;
     expect(v.pos.x).toBeGreaterThan(203);   // the wall is x 200–202
   });
+  it('the edge of the drawn map (60 m past its bounds) is a wall: you cannot drive off into nothing', () => {
+    // bounds 600 × 300: the drawn map ends at x = ±360, y = ±210.
+    let { v, bumped } = drive(v0(0, 100, Math.PI / 2), 30);
+    expect(v.pos.y).toBeLessThanOrEqual(210);
+    expect(v.pos.y).toBeGreaterThan(200);
+    expect(bumped).toBe(true);
+    ({ v } = drive(v0(-100, 100, Math.PI * 0.75), 40));     // at an angle: slides along it, still inside
+    expect(Math.abs(v.pos.x)).toBeLessThanOrEqual(360);
+    expect(Math.abs(v.pos.y)).toBeLessThanOrEqual(210);
+  });
+  it('flying does not get past the map edge either', () => {
+    let v = v0(0, 100, Math.PI / 2);
+    for (let i = 0; i < 1800; i++) v = stepVehicle(v, { throttle: 1, steer: 0 }, 1 / 60, idx, { grip: 1, speedMul: 1, fly: true }).v;
+    expect(v.pos.y).toBeLessThanOrEqual(210);
+    expect(v.pos.y).toBeGreaterThan(200);                     // it really got there
+  });
 });
