@@ -1,10 +1,20 @@
 import { nextName } from '../game/breakthroughTrip';
 import { fmtTime } from '../game/quests/race';
-import type { SaveData } from '../game/save';
+import type { QuestChoice, SaveData } from '../game/save';
 import { LEVELS_PER_CITY } from '../game/travel';
 import { STRINGS } from '../strings';
 
-export type TileId = 'deliveries' | 'travel' | 'breakthrough' | 'friends' | 'anywhere' | 'records';
+export type GroupId = 'deliveries' | 'battle' | 'challenges';
+export type TileId = GroupId | 'travel' | 'friends' | 'records';
+
+/** The games under each tile: deliveries, fighting, and the odd city challenges. */
+export const GROUPS: Record<GroupId, QuestChoice[]> = {
+  deliveries: ['classic', 'batch', 'combo', 'taxi', 'surprise'],
+  battle: ['fight', 'survival', 'breakthrough'],
+  challenges: ['race', 'pup'],
+};
+export const groupOf = (kind: QuestChoice): GroupId =>
+  (Object.keys(GROUPS) as GroupId[]).find(g => GROUPS[g].includes(kind)) ?? 'deliveries';
 export type Tile = { id: TileId; icon: string; title: string; sub: string };
 
 /** The home screen's modes, each with a live subtitle (what's in progress, or what it is). */
@@ -12,13 +22,14 @@ export function menuTiles(s: SaveData, cityName: (id: string) => string): Tile[]
   const run = s.breakthrough, trip = s.travel, best = s.breakthroughBest;
   return [
     { id: 'deliveries', icon: '🛵', title: STRINGS.deliveries, sub: STRINGS.deliveriesSub },
-    { id: 'travel', icon: '✈️', title: STRINGS.travel, sub: trip ? STRINGS.travelContinue(trip.place.name.split(' · ')[0], trip.level, LEVELS_PER_CITY) : STRINGS.travelSub },
     {
-      id: 'breakthrough', icon: '🚩', title: STRINGS.breakthrough,
-      sub: run ? STRINGS.btContinue(run.stage, nextName(run.next, cityName)) : best ? STRINGS.btBest(best.stages, best.zaps) : STRINGS.breakthroughSub,
+      id: 'battle', icon: '⚔️', title: STRINGS.battle,
+      // A Breakthrough run in progress (or your best) is the news here.
+      sub: run ? `🚩 ${STRINGS.btContinue(run.stage, nextName(run.next, cityName))}` : best ? `🚩 ${STRINGS.btBest(best.stages, best.zaps)}` : STRINGS.battleSub,
     },
+    { id: 'challenges', icon: '🏁', title: STRINGS.challenges, sub: STRINGS.challengesSub },
+    { id: 'travel', icon: '✈️', title: STRINGS.travel, sub: trip ? STRINGS.travelContinue(trip.place.name.split(' · ')[0], trip.level, LEVELS_PER_CITY) : STRINGS.travelSub },
     { id: 'friends', icon: '👥', title: STRINGS.playWithFriends, sub: STRINGS.playWithFriendsSub },
-    { id: 'anywhere', icon: '🌍', title: STRINGS.anywhere, sub: STRINGS.anywhereSub },
     { id: 'records', icon: '🏆', title: STRINGS.records, sub: STRINGS.recordsSub },
   ];
 }

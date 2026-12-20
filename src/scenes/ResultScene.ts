@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { STRINGS } from '../strings';
-import { loadSave, writeSave } from '../game/save';
+import { loadSave, loadSettings, writeSave } from '../game/save';
+import { groupOf } from './menuModel';
 import { safeStorage } from './context';
 import type { Fact } from './context';
 
@@ -106,7 +107,7 @@ export class ResultScene extends Phaser.Scene {
         const st = safeStorage(), { breakthrough: _gone, ...rest } = loadSave(st);
         writeSave(st, rest);
         this.scene.start('breakthrough', { pick: true });
-      } else this.scene.start('quest', { target: 'current' });
+      } else this.scene.start('quest', { group: groupOf(loadSettings(safeStorage()).quest), target: 'current' });
     });
     this.input.keyboard?.once('keydown-ESC', toMenu);
     this.input.keyboard?.once('keydown-ENTER', next);

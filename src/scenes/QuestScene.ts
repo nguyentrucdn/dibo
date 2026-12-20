@@ -1,53 +1,60 @@
 import Phaser from 'phaser';
-import { loadSave, loadSettings, writeSettings, type QuestChoice, type SavedPlace } from '../game/save';
-import { CITIES } from '../map/cities';
+import { nextName } from '../game/breakthroughTrip';
+import { loadSave, loadSettings, writeSettings, type QuestChoice } from '../game/save';
 import { STRINGS } from '../strings';
 import { getCtx, safeStorage } from './context';
+import { GROUPS, groupOf, type GroupId } from './menuModel';
+import { cityNameOf } from './MenuScene';
 import { pickerLayout } from './pickerLayout';
 
 const FONT = 'system-ui, -apple-system, sans-serif';
-export type QuestTarget = { cityId: string } | { place: SavedPlace } | 'current';
+const GROUP_TITLE: Record<GroupId, string> = { deliveries: `🛵 ${STRINGS.deliveries}`, battle: `⚔️ ${STRINGS.battle}`, challenges: `🏁 ${STRINGS.challenges}` };
 
-/** Pick the kind of run before playing a city or place (or from the results screen). */
+/**
+ * Pick a game from one group (Deliveries, Battle, Challenges), then the city — or, from the results screen
+ * (`current`), play it again right here. Breakthrough has its own trip and skips the city.
+ */
 export class QuestScene extends Phaser.Scene {
   constructor() { super('quest'); }
 
-  create(data: { target: QuestTarget }) {
-    const target = data.target;
+  create(data: { group?: GroupId; target?: 'current' }) {
     const storage = safeStorage();
     const settings = loadSettings(storage);
     const save = loadSave(storage);
-    const where = target === 'current' ? { id: getCtx().city.id, name: getCtx().city.name }
-      : 'cityId' in target ? { id: target.cityId, name: CITIES.find(c => c.id === target.cityId)?.name ?? '' }
-      : { id: target.place.id, name: target.place.name };
-    const best = save.bestChain?.[where.id];
+    const current = data.target === 'current';
+    const group = data.group ?? groupOf(settings.quest);
+    const here = current ? getCtx().city : null;
+    const best = here ? save.bestChain?.[here.id] : undefined;
+    const run = save.breakthrough;
 
     const go = (choice: QuestChoice) => {
+      if (choice === 'breakthrough') { this.scene.stop('run'); this.scene.start('breakthrough', {}); return; }
       writeSettings(storage, { ...loadSettings(storage), quest: choice });
-      if (target === 'current') this.scene.start('run');
-      else if ('cityId' in target) this.scene.start('boot', { cityId: target.cityId });
-      else this.scene.start('place', { place: target.place });
+      this.scene.start(current ? 'run' : 'cities');
     };
 
-    const cards: { choice: QuestChoice; title: string; blurb: string }[] = [
-      { choice: 'classic', title: STRINGS.questClassic, blurb: STRINGS.questClassicBlurb },
-      { choice: 'batch', title: STRINGS.questBatch, blurb: STRINGS.questBatchBlurb },
-      { choice: 'combo', title: STRINGS.questCombo, blurb: best ? `${STRINGS.questComboBlurb} ${STRINGS.bestChain(best)}` : STRINGS.questComboBlurb },
-      { choice: 'fight', title: STRINGS.questFight, blurb: STRINGS.questFightBlurb },
-      { choice: 'taxi', title: STRINGS.questTaxi, blurb: STRINGS.questTaxiBlurb },
-      { choice: 'pup', title: STRINGS.questPup, blurb: STRINGS.questPupBlurb },
-      { choice: 'race', title: STRINGS.questRace, blurb: STRINGS.questRaceBlurb },
-      { choice: 'survival', title: STRINGS.questSurvival, blurb: STRINGS.questSurvivalBlurb },
-      { choice: 'surprise', title: STRINGS.questSurprise, blurb: STRINGS.questSurpriseBlurb },
-    ];
+    const info: Record<QuestChoice, { title: string; blurb: string }> = {
+      classic: { title: STRINGS.questClassic, blurb: STRINGS.questClassicBlurb },
+      batch: { title: STRINGS.questBatch, blurb: STRINGS.questBatchBlurb },
+      combo: { title: STRINGS.questCombo, blurb: best ? `${STRINGS.questComboBlurb} ${STRINGS.bestChain(best)}` : STRINGS.questComboBlurb },
+      taxi: { title: STRINGS.questTaxi, blurb: STRINGS.questTaxiBlurb },
+      surprise: { title: STRINGS.questSurprise, blurb: STRINGS.questSurpriseBlurb },
+      fight: { title: STRINGS.questFight, blurb: STRINGS.questFightBlurb },
+      survival: { title: STRINGS.questSurvival, blurb: STRINGS.questSurvivalBlurb },
+      breakthrough: { title: `🚩 ${STRINGS.breakthrough}`, blurb: run ? STRINGS.btContinue(run.stage, nextName(run.next, cityNameOf(save))) : STRINGS.breakthroughSub },
+      race: { title: STRINGS.questRace, blurb: STRINGS.questRaceBlurb },
+      pup: { title: STRINGS.questPup, blurb: STRINGS.questPupBlurb },
+    };
+    // From a finished run, Breakthrough (its own trip) isn't offered as "play here again".
+    const cards = GROUPS[group].filter(c => !(current && c === 'breakthrough')).map(choice => ({ choice, ...info[choice] }));
     const W = this.scale.width, H = this.scale.height, cx = W / 2;
     const panelW = Math.min(440, W - 32);
-    // Short phones get smaller cards so every quest and the Back link fit.
+    // Short phones get smaller cards so every game and the Back link fit.
     const { cardH, gap, top, headerH, compact, blurbLines } = pickerLayout(H, cards.length);
     const slim = headerH < 82;
     let y = top - headerH;
-    this.add.text(cx, y, STRINGS.chooseQuest, { fontFamily: FONT, fontSize: slim ? '22px' : '28px', color: '#ff7a1a', fontStyle: 'bold' }).setOrigin(0.5, 0).setStroke('#7a3200', 5);
-    this.add.text(cx, y + (slim ? 28 : 42), where.name, { fontFamily: FONT, fontSize: slim ? '13px' : '16px', color: '#5d4037' }).setOrigin(0.5, 0);
+    this.add.text(cx, y, GROUP_TITLE[group], { fontFamily: FONT, fontSize: slim ? '22px' : '28px', color: '#ff7a1a', fontStyle: 'bold' }).setOrigin(0.5, 0).setStroke('#7a3200', 5);
+    this.add.text(cx, y + (slim ? 28 : 42), here ? here.name : STRINGS.chooseGame, { fontFamily: FONT, fontSize: slim ? '13px' : '16px', color: '#5d4037' }).setOrigin(0.5, 0);
     y = top;
     for (const c of cards) {
       const picked = c.choice === settings.quest;
@@ -61,11 +68,11 @@ export class QuestScene extends Phaser.Scene {
       y += cardH + gap;
     }
     const back = this.add.text(cx, y + (slim ? 4 : 10), STRINGS.back, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5, 0).setInteractive({ useHandCursor: true });
-    // Back to the city list when you came from it (Deliveries), otherwise the menu.
-    const backTo = target !== 'current' && 'cityId' in target ? 'cities' : 'menu';
-    back.on('pointerdown', () => this.scene.start(backTo));
-    this.input.keyboard?.once('keydown-ENTER', () => go(settings.quest));
-    this.input.keyboard?.once('keydown-ESC', () => this.scene.start(backTo));
+    const toMenu = () => { this.scene.stop('run'); this.scene.start('menu'); };
+    back.on('pointerdown', toMenu);
+    const pick = GROUPS[group].includes(settings.quest) ? settings.quest : cards[0].choice;
+    this.input.keyboard?.once('keydown-ENTER', () => go(pick));
+    this.input.keyboard?.once('keydown-ESC', toMenu);
     const relayout = () => this.scene.restart(data);
     this.scale.once('resize', relayout);
     this.events.once('shutdown', () => this.scale.off('resize', relayout));

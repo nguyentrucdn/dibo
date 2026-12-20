@@ -162,9 +162,10 @@ export function writeSettings(storage: Storage, s: Settings): void {
   try { storage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch { /* not kept */ }
 }
 
-/** Surprise me = a different quest each run. */
+/** Surprise me = a different delivery game each run (it lives under Deliveries). */
+const SURPRISE_KINDS: QuestKind[] = ['classic', 'batch', 'combo', 'taxi'];
 export const resolveQuest = (choice: QuestChoice, rng: Rng): QuestKind =>
-  choice === 'surprise' ? QUEST_KINDS[Math.floor(rng() * QUEST_KINDS.length)] : choice;
+  choice === 'surprise' ? SURPRISE_KINDS[Math.floor(rng() * SURPRISE_KINDS.length)] : choice;
 
 export function recordChain(s: SaveData, cityId: string, chain: number): { save: SaveData; best: number; isNewBest: boolean } {
   const prev = s.bestChain?.[cityId] ?? 0;

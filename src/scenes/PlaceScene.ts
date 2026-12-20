@@ -47,7 +47,7 @@ export class PlaceScene extends Phaser.Scene {
       for (const p of recent) panel.append(this.item(p.name, '', () => this.toQuest(p)));
     }
     const back = el('button', css.back, STRINGS.back);
-    back.onclick = () => { if (!this.busy) this.scene.start('menu'); };
+    back.onclick = () => { if (!this.busy) this.scene.start('cities'); };
     panel.append(back);
 
     form.onsubmit = async e => {
@@ -82,9 +82,9 @@ export class PlaceScene extends Phaser.Scene {
     input.focus();
   }
 
-  /** Choose the quest first; the picker comes back here with the place to download and play. */
+  /** The game was chosen before the place: download it and play. */
   private toQuest(place: SavedPlace) {
-    if (!this.busy) this.scene.start('quest', { target: { place } });
+    if (!this.busy) this.scene.restart({ place });
   }
 
   private item(title: string, detail: string, onClick: () => void) {

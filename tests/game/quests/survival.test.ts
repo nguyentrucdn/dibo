@@ -83,10 +83,10 @@ describe('Survival', () => {
     expect(recordSurvival(s, 'hanoi', 120)).toMatchObject({ best: 120, isNewBest: true });
   });
 
-  it('is one of the quests Surprise me can pick', () => {
+  it('lives under Battle, so Surprise me (a delivery game) never picks it', () => {
     const seen = new Set<string>();
     let x = 0.0;
     for (let i = 0; i < 80; i++) seen.add(resolveQuest('surprise', () => (x = (x + 0.0127) % 1)));
-    expect(seen.has('survival')).toBe(true);
+    expect(seen.has('survival')).toBe(false);
   });
 });

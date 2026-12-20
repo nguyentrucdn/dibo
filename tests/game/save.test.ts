@@ -140,9 +140,9 @@ describe('quest settings and best chain', () => {
     writeSettings(st, { ...loadSettings(st), view: 'map' });
     expect(loadSettings(st)).toEqual({ view: 'map', quest: 'combo' });
   });
-  it('resolveQuest: surprise picks each quest kind across seeds; others pass through', () => {
+  it('resolveQuest: surprise picks among the delivery games; others pass through', () => {
     const seen = new Set(Array.from({ length: 80 }, (_, i) => resolveQuest('surprise', createRng(i))));
-    expect([...seen].sort()).toEqual(['batch', 'classic', 'combo', 'fight', 'pup', 'race', 'survival', 'taxi']);
+    expect([...seen].sort()).toEqual(['batch', 'classic', 'combo', 'taxi']);
     expect(resolveQuest('batch', createRng(1))).toBe('batch');
   });
   it('recordChain: first chain is a new best; lower is not; per city', () => {

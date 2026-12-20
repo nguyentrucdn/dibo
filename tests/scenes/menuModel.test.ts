@@ -1,12 +1,21 @@
 import { describe, it, expect } from 'vitest';
-import { menuTiles, recordRows } from '../../src/scenes/menuModel';
+import { GROUPS, groupOf, menuTiles, recordRows } from '../../src/scenes/menuModel';
 import { defaultSave } from '../../src/game/save';
 
 const name = (id: string) => ({ 'hanoi-old-quarter': 'Hanoi', 'da-lat': 'Da Lat' } as Record<string, string>)[id] ?? id;
 
 describe('home menu tiles', () => {
-  it('six modes, deliveries first, records last', () => {
-    expect(menuTiles(defaultSave(), name).map(t => t.id)).toEqual(['deliveries', 'travel', 'breakthrough', 'friends', 'anywhere', 'records']);
+  it('six tiles: the three kinds of game, then Travel, friends and records', () => {
+    expect(menuTiles(defaultSave(), name).map(t => t.id)).toEqual(['deliveries', 'battle', 'challenges', 'travel', 'friends', 'records']);
+  });
+
+  it('each kind of game holds only its own games', () => {
+    expect(GROUPS.deliveries).toEqual(['classic', 'batch', 'combo', 'taxi', 'surprise']);
+    expect(GROUPS.battle).toEqual(['fight', 'survival', 'breakthrough']);
+    expect(GROUPS.challenges).toEqual(['race', 'pup']);
+    expect(groupOf('taxi')).toBe('deliveries');
+    expect(groupOf('survival')).toBe('battle');
+    expect(groupOf('pup')).toBe('challenges');
   });
 
   it('subtitles show what is in progress', () => {
@@ -16,11 +25,11 @@ describe('home menu tiles', () => {
       travel: { place: { id: 'w-x', name: 'Kyoto · Gion', lat: 0, lon: 0 }, level: 2, cities: 1, visited: [] },
     };
     const t = Object.fromEntries(menuTiles(s, name).map(x => [x.id, x.sub]));
-    expect(t.breakthrough).toContain('stage 3');
-    expect(t.breakthrough).toContain('Hanoi');
+    expect(t.battle).toContain('stage 3');
+    expect(t.battle).toContain('Hanoi');
     expect(t.travel).toContain('Kyoto');
     const best = Object.fromEntries(menuTiles({ ...defaultSave(), breakthroughBest: { stages: 4, zaps: 30 } }, name).map(x => [x.id, x.sub]));
-    expect(best.breakthrough).toContain('4');
+    expect(best.battle).toContain('4');
   });
 });
 

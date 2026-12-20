@@ -12,8 +12,8 @@ const FONT = 'system-ui, -apple-system, sans-serif';
 const ORANGE = 0xff7a1a, DARK = 0x7a3200;
 /** Each mode's tile colours: fill and border. */
 const TILE_COLORS: Record<TileId, [number, number]> = {
-  deliveries: [0xfff3e0, 0xff7a1a], travel: [0xe3f2fd, 0x1565c0], breakthrough: [0xffebee, 0xc62828],
-  friends: [0xe8f5e9, 0x2e7d32], anywhere: [0xfff8e1, 0xf9a825], records: [0xf3e5f5, 0x7b1fa2],
+  deliveries: [0xfff3e0, 0xff7a1a], battle: [0xffebee, 0xc62828], challenges: [0xfff8e1, 0xf9a825],
+  travel: [0xe3f2fd, 0x1565c0], friends: [0xe8f5e9, 0x2e7d32], records: [0xf3e5f5, 0x7b1fa2],
 };
 
 /** Start screen: continue, the modes (each with what's in progress), sound toggles, or wipe progress. */
@@ -81,11 +81,11 @@ export class MenuScene extends Phaser.Scene {
     // The modes, two to a row.
     const colW = (panelW - gap) / 2;
     const go: Record<TileId, () => void> = {
-      deliveries: () => this.scene.start('cities'),
+      deliveries: () => this.scene.start('quest', { group: 'deliveries' }),
+      battle: () => this.scene.start('quest', { group: 'battle' }),
+      challenges: () => this.scene.start('quest', { group: 'challenges' }),
       travel: () => this.scene.start('travel'),
-      breakthrough: () => this.scene.start('breakthrough', {}),
       friends: () => this.scene.start('friends'),
-      anywhere: () => this.scene.start('place'),
       records: () => this.scene.start('records'),
     };
     tiles.forEach((t, i) => {
@@ -122,7 +122,7 @@ export class MenuScene extends Phaser.Scene {
         if (dragged) cam.scrollY = clamp(startScroll - (p.y - startY));
       });
     }
-    this.input.keyboard?.once('keydown-ENTER', () => (resumeTrip ? this.scene.start('travel') : resumeId ? play(resumeId) : this.scene.start('cities')));
+    this.input.keyboard?.once('keydown-ENTER', () => (resumeTrip ? this.scene.start('travel') : resumeId ? play(resumeId) : this.scene.start('quest', { group: 'deliveries' })));
     const relayout = () => this.scene.restart();
     this.scale.once('resize', relayout);
     this.events.once('shutdown', () => this.scale.off('resize', relayout));
