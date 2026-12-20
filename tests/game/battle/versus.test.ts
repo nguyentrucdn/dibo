@@ -115,7 +115,7 @@ describe('versus', () => {
     expect(c.over).toBe('defendersWin');
   });
   it('versus AI waves are half the solo count and repeat with the boss until time runs out', () => {
-    expect(WAVES.map((_, i) => waveCount(i, 3, 'versus'))).toEqual([3, 4, 4, 3]);
+    expect(WAVES.map((_, i) => waveCount(i, 3, 'versus'))).toEqual([5, 6, 6, 4]);
     expect(waveCount(0, 1, 'versus')).toBe(waveCount(0, 6, 'versus'));
     const b = startBattle(yenv, 1, 'versus', teams(2, 1)).battle;
     b.castle = { pos: { x: 0, y: 0 }, r: 10, gates: [] };

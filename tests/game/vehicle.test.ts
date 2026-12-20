@@ -21,7 +21,7 @@ const drive = (v: Vehicle, secs: number, throttle = 1, steer = 0) => {
 describe('stepVehicle', () => {
   it('reaches near max speed on road in 3 s', () => {
     expect(drive(v0(0, 0), 3).v.speed).toBeGreaterThan(MAX_SPEED * 0.9);
-    expect(MAX_SPEED).toBe(14);
+    expect(MAX_SPEED).toBe(20);
   });
   it('top speed follows the pedal: half throttle settles near half speed', () => {
     const { v } = drive(v0(0, 0), 6, 0.5);
@@ -32,10 +32,10 @@ describe('stepVehicle', () => {
     const { v } = drive(v0(0, 0, 0, 14), 4, 0.3);
     expect(v.speed).toBeLessThan(MAX_SPEED * 0.3 + 0.5);
   });
-  it('offroad caps at 40% of max (5.6 m/s)', () => {
+  it('offroad caps at 40% of max (8 m/s)', () => {
     const { v } = drive(v0(0, 100, Math.PI), 3);
     expect(surfaceAt(idx, v.pos)).toBe('offroad');
-    expect(v.speed).toBeLessThanOrEqual(5.6 + 1e-6);
+    expect(v.speed).toBeLessThanOrEqual(8 + 1e-6);
   });
   it('never ends inside a building and reports the bump', () => {
     let v = v0(170, 0, 0, 14), bumped = false;

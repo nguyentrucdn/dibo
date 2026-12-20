@@ -29,10 +29,10 @@ describe('MatchHost', () => {
   it('a guest drops mid-round: gone from the next snapshot, no monster chases them, round goes on', () => {
     const guestAt = { pos: { x: 100, y: 0 }, heading: 0, fire: false };
     const hostAt = { pos: { x: -150, y: 0 }, heading: 0, fire: false };
-    /** A monster 10 m from the guest's tank, the castle beyond it, the host's tank far away; returns where the monster ends up. */
+    /** A monster 20 m from the guest's tank (clear of its body), the castle beyond it, the host's tank far away; returns where the monster ends up. */
     const monsterAfter = (dropGuest: boolean) => {
       const h = new MatchHost(env, start('coop', { h: 'defender', g: 'defender' }), 'h');
-      h.battle.monsters = [{ id: 900, kind: 'slime', pos: { x: 110, y: 0 }, hp: 99, next: -1 }];
+      h.battle.monsters = [{ id: 900, kind: 'slime', pos: { x: 120, y: 0 }, hp: 99, next: -1 }];
       h.battle.spawnInSec = 1e9; h.battle.itemInSec = 1e9;
       h.battle.castle = { pos: { x: 250, y: 0 }, r: 10, gates: [] };   // beyond the monster, away from the guest
       if (dropGuest) h.drop('g');
@@ -49,8 +49,8 @@ describe('MatchHost', () => {
       }
       return h.battle.monsters.find(m => m.id === 900)!.pos.x;
     };
-    expect(monsterAfter(false)).toBeLessThan(110);   // control: with the guest there it goes for their tank
-    expect(monsterAfter(true)).toBeGreaterThan(110);  // dropped: it heads for the castle instead
+    expect(monsterAfter(false)).toBeLessThan(120);   // control: with the guest there it goes for their tank
+    expect(monsterAfter(true)).toBeGreaterThan(120);  // dropped: it heads for the castle instead
   });
 
   it('reports results once when the battle ends, then stops stepping', () => {

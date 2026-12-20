@@ -61,9 +61,11 @@ export class QuestScene extends Phaser.Scene {
       y += cardH + gap;
     }
     const back = this.add.text(cx, y + (slim ? 4 : 10), STRINGS.back, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5, 0).setInteractive({ useHandCursor: true });
-    back.on('pointerdown', () => this.scene.start('menu'));
+    // Back to the city list when you came from it (Deliveries), otherwise the menu.
+    const backTo = target !== 'current' && 'cityId' in target ? 'cities' : 'menu';
+    back.on('pointerdown', () => this.scene.start(backTo));
     this.input.keyboard?.once('keydown-ENTER', () => go(settings.quest));
-    this.input.keyboard?.once('keydown-ESC', () => this.scene.start('menu'));
+    this.input.keyboard?.once('keydown-ESC', () => this.scene.start(backTo));
     const relayout = () => this.scene.restart(data);
     this.scale.once('resize', relayout);
     this.events.once('shutdown', () => this.scale.off('resize', relayout));

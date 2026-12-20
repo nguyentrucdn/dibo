@@ -9,6 +9,7 @@ import type { Vec2 } from '../map/types';
 import type { DrawnBattle } from '../net/protocol';
 import { WEATHER, type WeatherKind } from '../game/weather';
 import { sfx } from '../audio/sfx';
+import { music } from '../audio/music';
 import { loadSettings, writeSettings } from '../game/save';
 import { safeStorage } from '../scenes/context';
 
@@ -41,6 +42,7 @@ export class HudScene extends Phaser.Scene {
   private credit!: Phaser.GameObjects.Text;
   private hint!: Phaser.GameObjects.Text;
   private soundBtn!: Phaser.GameObjects.Text;
+  private musicBtn!: Phaser.GameObjects.Text;
   /** Where the weather and stage chips start (set by the layout). */
   private chipTop = 54;
   private vignette!: Phaser.GameObjects.Image;
@@ -91,6 +93,11 @@ export class HudScene extends Phaser.Scene {
       .setOrigin(1, 0).setInteractive({ useHandCursor: true });
     this.soundBtn.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => { e.stopPropagation(); this.toggleSound(); });
     this.input.keyboard?.on('keydown-M', () => this.toggleSound());
+    // Background music on/off on its own (🎵, or B).
+    this.musicBtn = this.add.text(0, 14, '🎵', { fontFamily: FONT, fontSize: '15px', color: '#333', fontStyle: 'bold', backgroundColor: '#ffffffd9', padding: { x: 10, y: 6 } })
+      .setOrigin(1, 0).setInteractive({ useHandCursor: true });
+    this.musicBtn.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => { e.stopPropagation(); this.toggleMusic(); });
+    this.input.keyboard?.on('keydown-B', () => this.toggleMusic());
     this.showSound();
     // Hit: the screen edges flash red.
     if (!this.textures.exists('fx-vignette')) {
@@ -108,7 +115,19 @@ export class HudScene extends Phaser.Scene {
     this.setTravel(this.pendingTravel);
   }
 
-  private showSound() { this.soundBtn?.setText(sfx.muted ? '🔇' : '🔊'); }
+  private showSound() {
+    this.soundBtn?.setText(sfx.muted ? '🔇' : '🔊');
+    // Music off (or everything muted): the note is greyed out.
+    this.musicBtn?.setAlpha(music.isEnabled && !sfx.muted ? 1 : 0.45);
+  }
+
+  private toggleMusic() {
+    sfx.unlock();
+    music.setEnabled(!music.isEnabled);
+    const st = safeStorage(), { music: _old, ...rest } = loadSettings(st);
+    writeSettings(st, music.isEnabled ? rest : { ...rest, music: false });
+    this.showSound();
+  }
 
   private toggleSound() {
     sfx.unlock();
@@ -280,12 +299,17 @@ export class HudScene extends Phaser.Scene {
     this.menuBtn.setPosition(W - 12, 14);
     this.viewBtn.setPosition(this.menuBtn.x - this.menuBtn.width - 8, 14);
     // Phones: no room beside the timer, so the sound button takes the free top-left corner (the radar sits lower there).
-    if (narrow) this.soundBtn.setOrigin(0, 0).setPosition(12, 14);
-    else this.soundBtn.setOrigin(1, 0).setPosition(this.viewBtn.x - this.viewBtn.width - 8, 14);
+    if (narrow) {
+      this.soundBtn.setOrigin(0, 0).setPosition(12, 14);
+      this.musicBtn.setOrigin(0, 0).setPosition(12 + this.soundBtn.width + 6, 14);
+    } else {
+      this.soundBtn.setOrigin(1, 0).setPosition(this.viewBtn.x - this.viewBtn.width - 8, 14);
+      this.musicBtn.setOrigin(1, 0).setPosition(this.soundBtn.x - this.soundBtn.width - 8, 14);
+    }
     // The badge sits beside the timer when it fits before the buttons; otherwise (phones, long badges) under it.
     this.badge.setVisible(!!badge).setText(badge ?? '');
     const besideX = W / 2 + this.timer.width / 2 + 10;
-    const under = narrow || (!!badge && besideX + this.badge.width > this.soundBtn.x - this.soundBtn.width - 8);
+    const under = narrow || (!!badge && besideX + this.badge.width > this.musicBtn.x - this.musicBtn.width - 8);
     // The weather and stage chips go under the corner buttons, or (phones) under the task line so they don't cover the badge.
     if (under) this.badge.setOrigin(0.5, 0).setPosition(W / 2, 54);
     else this.badge.setOrigin(0, 0).setPosition(besideX, 20);

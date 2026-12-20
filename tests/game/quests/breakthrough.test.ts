@@ -42,4 +42,13 @@ describe('Breakthrough as a run', () => {
     let x = 0;
     for (let i = 0; i < 200; i++) expect(resolveQuest('surprise', () => (x = (x + 0.0049) % 1))).not.toBe('breakthrough');
   });
+
+  it('knocked out: no coins (zaps pay only when the stage is cleared, so retries can’t farm them)', () => {
+    const s = startRun({ ...base, carry: newCarry('taxi') }, createFog(map), 4, 'breakthrough');
+    s.quest.breakthrough!.zaps += 10;
+    s.quest.over = 'defeated';
+    expect(QUESTS.breakthrough.result(s.quest, 100).coins).toBe(0);
+    s.quest.over = 'complete';
+    expect(QUESTS.breakthrough.result(s.quest, 100).coins).toBe(30 + 10 + 20);
+  });
 });

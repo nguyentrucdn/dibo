@@ -13,7 +13,7 @@ const d = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hyp
 describe('shooters in the solo quests', () => {
   it('come with delivery, batch, combo, taxi and pup, but not fights or races', () => {
     expect(ENEMY_QUESTS).toEqual(['classic', 'batch', 'combo', 'taxi', 'pup']);
-    for (const k of ENEMY_QUESTS) expect(startRun(env, createFog(map), 3, k).quest.enemies?.enemies.length, k).toBe(2);
+    for (const k of ENEMY_QUESTS) expect(startRun(env, createFog(map), 3, k).quest.enemies?.enemies.length, k).toBe(3);
     expect(startRun(env, createFog(map), 3, 'fight').quest.enemies).toBeUndefined();
     expect(startRun(env, createFog(map), 3, 'race').quest.enemies).toBeUndefined();
   });
@@ -21,7 +21,7 @@ describe('shooters in the solo quests', () => {
   it('more of them at higher levels, never right on top of the start', () => {
     for (let seed = 0; seed < 10; seed++) {
       const r = startRun({ ...env, level: 7 }, createFog(map), seed, 'classic');
-      expect(r.quest.enemies!.enemies).toHaveLength(5);
+      expect(r.quest.enemies!.enemies).toHaveLength(6);
       for (const e of r.quest.enemies!.enemies) expect(d(e.pos, r.vehicle.pos)).toBeGreaterThanOrEqual(40);
     }
   });

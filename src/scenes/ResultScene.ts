@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
 import { STRINGS } from '../strings';
+import { loadSave, writeSave } from '../game/save';
+import { safeStorage } from './context';
 import type { Fact } from './context';
 
 /** `match`: a round with friends (no stars, and only a way back to the menu); `noCoins` hides the coins line. */
@@ -9,7 +11,7 @@ export type ResultData = {
   /** Travel the world: how the level went, and (when the city is done) where you fly next. */
   travel?: { outcome: 'retry' | 'next' | 'city'; next?: string };
   /** Breakthrough: on to the next city, or the run is over. */
-  breakthrough?: { outcome: 'next' | 'over'; next?: string };
+  breakthrough?: { outcome: 'next' | 'over'; next?: string; stage?: number };
 };
 const FONT = 'system-ui, -apple-system, sans-serif';
 /** Seconds before a finished city flies you on by itself. */
@@ -71,20 +73,21 @@ export class ResultScene extends Phaser.Scene {
     const tr = d.travel, bt = d.breakthrough;
     // Flying on to a new city (Travel or Breakthrough): a blue button that counts down and goes by itself.
     const flying = tr?.outcome === 'city' || bt?.outcome === 'next';
-    const label = bt ? (bt.outcome === 'next' ? STRINGS.flyTo(bt.next ?? '') : STRINGS.btNewRun)
+    const label = bt ? (bt.outcome === 'next' ? STRINGS.flyTo(bt.next ?? '') : STRINGS.btRetry(bt.stage ?? 1))
       : !tr ? STRINGS.nextRun : tr.outcome === 'city' ? STRINGS.flyTo(tr.next ?? '') : tr.outcome === 'next' ? STRINGS.nextLevel : STRINGS.tryAgain;
     const btnLabel = this.add.text(cx, btnY, label, { fontFamily: FONT, fontSize: '18px', color: '#fff', fontStyle: 'bold' }).setOrigin(0.5);
     const btn = this.add.rectangle(cx, btnY, Math.max(180, btnLabel.width + 70), 46, flying ? 0x1565c0 : 0xff7a1a)
       .setStrokeStyle(2, flying ? 0x0d3b66 : 0x7a3200).setInteractive({ useHandCursor: true });
     btnLabel.setDepth(1);
     // In travel mode the levels pick the quest, so there's no "Change quest".
-    const menuBtn = this.add.text(tr || bt ? cx : cx - 60, btnY + 40, STRINGS.menu, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-    const questBtn = this.add.text(cx + 50, btnY + 40, STRINGS.changeQuest, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5).setInteractive({ useHandCursor: true }).setVisible(!tr && !bt);
+    const menuBtn = this.add.text(tr || bt?.outcome === 'next' ? cx : cx - 60, btnY + 40, STRINGS.menu, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    const questBtn = this.add.text(cx + 50, btnY + 40, bt ? STRINGS.btNewRun : STRINGS.changeQuest, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5).setInteractive({ useHandCursor: true }).setVisible(!tr && bt?.outcome !== 'next');
     y = btnY + 40 + 12 + 16;
     panel.fillStyle(0xffffff, 0.97).fillRoundedRect(cx - panelW / 2, top, panelW, y - top, 16).setDepth(-1);
 
     let left = AUTO_FLY_SEC;
-    const next = bt ? () => { this.scene.stop('run'); this.scene.start('breakthrough', { pick: bt.outcome === 'over' }); }
+    // Breakthrough: on to the next city, or (knocked out) the same stage again.
+    const next = bt ? () => { this.scene.stop('run'); this.scene.start('breakthrough', {}); }
       : tr?.outcome === 'city' ? () => { this.scene.stop('run'); this.scene.start('travel'); }
       : () => { this.scene.stop(); this.scene.start('run'); };
     // City done: fly on by yourself after a short countdown (the button flies now).
@@ -96,7 +99,15 @@ export class ResultScene extends Phaser.Scene {
     const toMenu = () => { this.scene.stop('run'); this.scene.start('menu'); };
     btn.on('pointerdown', next);
     menuBtn.on('pointerdown', toMenu);
-    questBtn.on('pointerdown', () => { this.scene.stop('run'); this.scene.start('quest', { target: 'current' }); });
+    questBtn.on('pointerdown', () => {
+      this.scene.stop('run');
+      if (bt) {
+        // New run: forget the saved one and pick a vehicle.
+        const st = safeStorage(), { breakthrough: _gone, ...rest } = loadSave(st);
+        writeSave(st, rest);
+        this.scene.start('breakthrough', { pick: true });
+      } else this.scene.start('quest', { target: 'current' });
+    });
     this.input.keyboard?.once('keydown-ESC', toMenu);
     this.input.keyboard?.once('keydown-ENTER', next);
     // Rebuild the layout on rotate/resize (keeps the fact card state simple: it reappears).

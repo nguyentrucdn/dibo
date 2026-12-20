@@ -1,3 +1,4 @@
+import { music } from '../audio/music';
 import Phaser from 'phaser';
 import { cityInstead, pickNextStop, nextName, startBtTrip, type BtSave } from '../game/breakthroughTrip';
 import { createRng, type Rng } from '../game/rng';
@@ -31,6 +32,7 @@ export class BreakthroughScene extends Phaser.Scene {
 
   create(data: { pick?: boolean } = {}) {
     this.cameras.main.setBackgroundColor('#fff3e0');
+    music.play('battle');
     const save = loadSave(safeStorage());
     if (save.breakthrough && !data.pick) this.fly(save.breakthrough);
     else this.picker();

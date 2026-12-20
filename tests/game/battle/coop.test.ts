@@ -55,12 +55,12 @@ describe('battle simulation (co-op)', () => {
     }
   });
   it('co-op waves grow +50% per extra player, rounded up', () => {
-    expect(waveCount(0, 1, 'coop')).toBe(6);
-    expect(waveCount(0, 2, 'coop')).toBe(9);
-    expect(waveCount(0, 3, 'coop')).toBe(12);
-    expect(waveCount(1, 4, 'coop')).toBe(20);
-    expect(waveCount(1, 1, 'solo')).toBe(8);
-    expect(startBattle(henv, 3, 'coop', crew(2)).battle.toSpawn + 3).toBe(9);   // 3 came out at the start
+    expect(waveCount(0, 1, 'coop')).toBe(9);
+    expect(waveCount(0, 2, 'coop')).toBe(14);
+    expect(waveCount(0, 3, 'coop')).toBe(18);
+    expect(waveCount(1, 4, 'coop')).toBe(30);
+    expect(waveCount(1, 1, 'solo')).toBe(12);
+    expect(startBattle(henv, 3, 'coop', crew(2)).battle.toSpawn + 3).toBe(14);   // 3 came out at the start
   });
   it('the King Slime gets +50% hit points per extra player', () => {
     const b = startBattle(henv, 1, 'coop', crew(4)).battle;
@@ -70,7 +70,7 @@ describe('battle simulation (co-op)', () => {
     expect(king?.hp).toBe(63);
   });
   it('more players, busier battlefield', () => {
-    expect([aliveCap(1), aliveCap(3), aliveCap(8)]).toEqual([8, 16, 24]);
+    expect([aliveCap(1), aliveCap(3), aliveCap(8)]).toEqual([10, 18, 24]);
     expect([spawnEverySec(1), spawnEverySec(3), spawnEverySec(8)]).toEqual([1.5, 0.5, 0.4]);
   });
   it('monsters chase the nearest tank within 30 m, otherwise head for the castle', () => {

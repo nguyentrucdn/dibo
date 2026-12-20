@@ -1,3 +1,6 @@
+import { CitiesScene } from './scenes/CitiesScene';
+import { RecordsScene } from './scenes/RecordsScene';
+import { music } from './audio/music';
 import { sfx } from './audio/sfx';
 import { loadSettings } from './game/save';
 import { safeStorage } from './scenes/context';
@@ -21,7 +24,7 @@ const game = new Phaser.Game({
   backgroundColor: '#e9e1c9',
   antialias: true,
   scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },
-  scene: [MenuScene, QuestScene, PlaceScene, FriendsScene, LobbyScene, BootScene, TravelScene, BreakthroughScene, RunScene, HudScene, ResultScene],
+  scene: [MenuScene, CitiesScene, RecordsScene, QuestScene, PlaceScene, FriendsScene, LobbyScene, BootScene, TravelScene, BreakthroughScene, RunScene, HudScene, ResultScene],
 });
 
 // An invite link (?join=CODE) opens the join screen with the code filled in. The code is taken out of the address
@@ -39,6 +42,8 @@ if (joinCode) {
 
 // Sound: muted if the player turned it off; browsers only allow it after the first tap or key press.
 sfx.setMuted(loadSettings(safeStorage()).sound === false);
+music.setEnabled(loadSettings(safeStorage()).music !== false);
+music.start();
 // Kept for every input (cheap): iOS may suspend audio again after the page was in the background.
 for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) window.addEventListener(ev, () => sfx.unlock(), { passive: true });
 

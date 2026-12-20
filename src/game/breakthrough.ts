@@ -1,3 +1,4 @@
+import { hullAt, monsterTouches } from './hull';
 import { pushFx, type Fx } from './fx';
 import type { MapData, Vec2 } from '../map/types';
 import { MONSTERS, SHOTS_AT, cooldownFor } from './battle/battle';
@@ -34,14 +35,14 @@ export const SHOOTER_HP: Record<EnemyKind, number> = { turret: 3, catapult: 4, s
 /** Extra hearts over the vehicle's own, and the top gun, engine and shield levels. */
 export const ITEM_CAPS = { hearts: 2, weapon: 4, engine: 4, shield: 4 };
 export const ENGINE_STEP = 0.1, SHIELD_PER_ITEM = 2, PICKUP_R = 5, DROP_CHANCE = 0.4;
-const SHOT_SPEED = 40, SHOT_RANGE_M = 60, MUZZLE_M = 3, SPREAD = 0.14, MONSTER_HIT_R = 3.2, SHOOTER_HIT_R = 3, TOUCH_R = 3, CLEAR_M = 3;
+const SHOT_SPEED = 40, SHOT_RANGE_M = 60, MUZZLE_M = 3, SPREAD = 0.14, MONSTER_HIT_R = 3.2, SHOOTER_HIT_R = 3, CLEAR_M = 3;
 const FREEZE_MONSTER_SEC = 3, FREEZE_SHOOTER_SEC = 2, POOF_SEC = 0.5;
 
 export const monsterKindsFor = (stage: number): MonsterKind[] =>
   [['slime', 'bat'], ['ghost', 'frog'], ['zombie', 'spider'], ['brute']].slice(0, Math.min(4, stage)).flat() as MonsterKind[];
-const monsterCount = (stage: number) => Math.min(30, 6 + 3 * stage);
-const shooterCount = (stage: number) => Math.min(16, 3 + 2 * stage);
-const itemCount = (stage: number) => 6 + stage;
+const monsterCount = (stage: number) => Math.min(40, 10 + 4 * stage);
+const shooterCount = (stage: number) => Math.min(24, 5 + 3 * stage);
+const itemCount = (stage: number) => 7 + stage;
 
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 const ITEMS: ItemKind[] = ['repair', 'blaster', 'engine', 'shield'];
@@ -134,6 +135,8 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
   const v = VEHICLES[b.vehicle], g = roadGraph(env.map);
   const solid = (p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
   if (ctx.shot) hurt(b, ctx.pos, true);
+  // Your vehicle's body: monsters touching any of it hurt, like a shot.
+  const body = hullAt(ctx.pos, ctx.heading);
   b.poofs = b.poofs.map(p => ({ ...p, ttl: p.ttl - dt })).filter(p => p.ttl > 0);
   // The ambulance patches itself up.
   if (v.healEverySec > 0) {
@@ -188,7 +191,7 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
       const dd = dist(m.pos, ctx.pos), st = Math.min(dd, speed * dt);
       if (dd > 1e-9) m.pos = { x: m.pos.x + ((ctx.pos.x - m.pos.x) / dd) * st, y: m.pos.y + ((ctx.pos.y - m.pos.y) / dd) * st };
     } else stepOnRoads(g, m, ctx.pos, speed, dt);
-    if (dist(m.pos, ctx.pos) > TOUCH_R * MONSTERS[m.kind].size) continue;
+    if (!monsterTouches(m.pos, MONSTERS[m.kind].size, body)) continue;
     if (crushes(b.vehicle, MONSTERS[m.kind].tier, ctx.speed)) { b.monsters = b.monsters.filter(x => x !== m); b.zaps += 1; poof(b, m.pos); pushFx(b.fx, { k: 'pop', pos: { ...m.pos } }); continue; }
     if (f.invulnSec > 0) continue;
     b.monsters = b.monsters.filter(x => x !== m); poof(b, m.pos);

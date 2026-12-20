@@ -4,7 +4,8 @@
  */
 export type SfxName =
   | 'turret' | 'mortar' | 'whistle' | 'blast' | 'pew' | 'railCharge' | 'rail' | 'zapCharge' | 'zap'
-  | 'plasma' | 'pop' | 'boom' | 'clank' | 'shield' | 'ding' | 'pickup' | 'beep' | 'fanfare' | 'sad';
+  | 'plasma' | 'pop' | 'boom' | 'clank' | 'shield' | 'ding' | 'pickup' | 'beep' | 'fanfare' | 'sad'
+  | 'deliver' | 'count' | 'go' | 'woof' | 'bump';
 
 /** At most this many copies of one sound play at once (16 turrets must not become a wall of noise). */
 export const MAX_VOICES = 3;
@@ -53,6 +54,13 @@ export class Sfx {
   }
 
   setMuted(m: boolean): void { this.muted = m; }
+
+  /** The audio context and output (for the music), once sound is unlocked. */
+  bus(): { ctx: Ctx; out: AudioNode; noise: AudioBuffer } | null {
+    if (!this.ctx || !this.out || !this.noiseBuf || !this.unlocked) return null;
+    this.wake();
+    return { ctx: this.ctx, out: this.out, noise: this.noiseBuf };
+  }
 
   /** Phones suspend audio when the page goes to the background: start it again (old browsers' resume() returns nothing). */
   private wake() {
@@ -158,6 +166,22 @@ export class Sfx {
       case 'fanfare':     // made it
         [523, 659, 784, 1047].forEach((f, i) => this.tone(ctx, 'triangle', f, f, t + i * 0.11, i === 3 ? 0.4 : 0.12, 0.3 * v));
         return 0.75;
+      case 'deliver':     // a drop-off done: a bright two-note chime
+        this.tone(ctx, 'triangle', 1047, 1047, t, 0.12, 0.28 * v); this.tone(ctx, 'triangle', 1568, 1568, t + 0.1, 0.25, 0.28 * v);
+        return 0.35;
+      case 'count':       // race countdown
+        this.tone(ctx, 'square', 660, 660, t, 0.16, 0.12 * v);
+        return 0.16;
+      case 'go':          // and go!
+        this.tone(ctx, 'square', 1320, 1320, t, 0.4, 0.14 * v);
+        return 0.4;
+      case 'woof':        // the runaway pup
+        this.tone(ctx, 'sawtooth', 420, 220, t, 0.12, 0.25 * v); this.noise(ctx, 'bandpass', 900, 500, t, 0.1, 0.25 * v);
+        this.tone(ctx, 'sawtooth', 400, 210, t + 0.18, 0.12, 0.22 * v); this.noise(ctx, 'bandpass', 900, 500, t + 0.18, 0.1, 0.22 * v);
+        return 0.32;
+      case 'bump':        // a crash into something
+        this.noise(ctx, 'lowpass', 700, 150, t, 0.2, 0.5 * v); this.tone(ctx, 'sine', 120, 60, t, 0.15, 0.4 * v);
+        return 0.2;
       case 'sad':         // didn't make it
         [392, 370, 349, 294].forEach((f, i) => this.tone(ctx, 'triangle', f, f * (i === 3 ? 0.9 : 1), t + i * 0.22, i === 3 ? 0.6 : 0.2, 0.25 * v));
         return 1.3;

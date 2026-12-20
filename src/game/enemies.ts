@@ -1,3 +1,4 @@
+import { distToHull, type Hull } from './hull';
 import { pushFx, type Fx } from './fx';
 import type { MapData, Vec2 } from '../map/types';
 import type { QuestKind } from './quests/types';
@@ -17,6 +18,8 @@ export const ENEMY: Record<EnemyKind, { rangeM: number; everySec: number }> = {
 };
 export const HIT_INVULN_SEC = 1.5;
 export const BOLT = { speed: 22, r: 2.2 }, PELLET = { speed: 12, r: 1.3 }, SNIPE = { speed: 60, r: 1.2 };
+/** How big each shot looks (metres): against a vehicle's body, a shot hits when it touches it. */
+export const SHOT_SIZE: Record<BulletKind, number> = { bolt: 0.6, pellet: 0.3, snipe: 0.3 };
 export const MELON_SEC = 1.5, MELON_R = 4, MELON_LEAD_SEC = 1.2;
 export const SPIRAL_WAVES = 3, SPIRAL_PELLETS = 8, SPIRAL_GAP_SEC = 0.25, SPIRAL_TURN = 0.25;
 export const AIM_SEC = 1, AIM_LOCK_SEC = 0.25;
@@ -56,7 +59,7 @@ export function addEnemy(f: EnemyField, kind: EnemyKind, pos: Vec2): Enemy {
 
 export const kindsForLevel = (level: number): EnemyKind[] =>
   (['turret', 'catapult', 'spinner', 'sniper', 'zapper'] as const).filter((_, i) => i < 2 || level >= i + 1);
-export const countForLevel = (level: number) => Math.min(8, 2 + Math.floor((Math.max(1, level) - 1) / 2));
+export const countForLevel = (level: number) => Math.min(12, 3 + Math.floor((Math.max(1, level) - 1) / 2));
 
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 const toward = (a: Vec2, b: Vec2) => Math.atan2(b.y - a.y, b.x - a.x);
@@ -72,7 +75,7 @@ const shoot = (f: EnemyField, kind: BulletKind, from: Vec2, dir: number, spec: {
  * One step: shooters in range fire (each its own way), shots fly, melons land, beams burn. `solid` says where buildings
  * are. Returns `hit` once per hit; after a hit you can't be hit again for HIT_INVULN_SEC.
  */
-export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, solid: (p: Vec2) => boolean): { hit: boolean } {
+export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, solid: (p: Vec2) => boolean, hull?: Hull): { hit: boolean } {
   let hit = false;
   f.invulnSec = Math.max(0, f.invulnSec - dt);
   if (f.graceSec > 0) { f.graceSec = Math.max(0, f.graceSec - dt); return { hit: false }; }
@@ -111,7 +114,9 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
         const z = e.zap;
         if (z.warnSec > 0) { z.warnSec -= dt; if (z.warnSec <= 0) pushFx(f.fx, { k: 'zap', a: { ...z.a }, b: { ...z.b } }); }
         else {
-          if (distToSeg(player, z.a, z.b) <= ZAP_HALF_W) hit = true;
+          // Against a body: its front, middle or back in the beam counts.
+          const parts = hull ? [hull.a, player, hull.b] : [player];
+          if (parts.some(p => distToSeg(p, z.a, z.b) <= ZAP_HALF_W + (hull?.r ?? 0))) hit = true;
           z.beamSec -= dt;
           if (z.beamSec <= 0) { e.zap = undefined; e.cd = spec.everySec; }
         }
@@ -131,7 +136,7 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
       b.pos = { x: b.pos.x + (b.vel.x / speed) * st, y: b.pos.y + (b.vel.y / speed) * st };
       b.flownM += st;
       if (b.flownM > CLEAR_M && solid(b.pos)) return false;
-      if (dist(b.pos, player) <= b.r) { hit = true; return false; }
+      if (hull ? distToHull(b.pos, hull) <= SHOT_SIZE[b.kind] : dist(b.pos, player) <= b.r) { hit = true; return false; }
     }
     return b.leftM > 0;
   });
@@ -139,7 +144,7 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
     m.leftSec -= dt;
     if (m.leftSec > 0) return true;
     pushFx(f.fx, { k: 'land', pos: { ...m.to } });
-    if (dist(m.to, player) <= MELON_R) hit = true;
+    if ((hull ? distToHull(m.to, hull) : dist(m.to, player)) <= MELON_R) hit = true;
     return false;
   });
   if (!hit || f.invulnSec > 0) return { hit: false };

@@ -15,13 +15,13 @@ const d = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hyp
 const fresh = () => startRun(env, createFog(map), 5, 'survival');
 
 describe('Survival', () => {
-  it('starts on a road with 3 hearts, no stops, no chaos, and 3 shooters 70–130 m away', () => {
+  it('starts on a road with 3 hearts, no stops, no chaos, and 5 shooters 70–130 m away', () => {
     const s = fresh();
     expect(surfaceAt(env.index, s.vehicle.pos)).toBe('road');
     expect(s.quest.stops).toEqual([]); expect(s.chaos).toEqual([]);
     expect(s.quest.counters.hearts).toBe(3);
     const es = s.quest.enemies!.enemies;
-    expect(es).toHaveLength(3);
+    expect(es).toHaveLength(5);
     for (const e of es) { expect(d(e.pos, s.vehicle.pos)).toBeGreaterThan(60); expect(d(e.pos, s.vehicle.pos)).toBeLessThan(140); }
   });
 
@@ -45,8 +45,8 @@ describe('Survival', () => {
     expect(s.quest.over).toBe('defeated');
   });
 
-  it('another shooter every 15 s, up to 14, and new kinds unlock with time', () => {
-    expect([SPAWN_EVERY_SEC, MAX_SHOOTERS]).toEqual([15, 14]);
+  it('another shooter every 10 s, up to 20, and new kinds unlock with time', () => {
+    expect([SPAWN_EVERY_SEC, MAX_SHOOTERS]).toEqual([10, 20]);
     expect(survivalKinds(0)).toEqual(['turret', 'catapult']);
     expect(survivalKinds(50)).toContain('spinner');
     expect(survivalKinds(100)).toContain('sniper');
@@ -55,7 +55,7 @@ describe('Survival', () => {
     s.quest.enemies!.invulnSec = 1e9;          // can't be hit: just watch them arrive
     let r = s;
     for (let t = 0; t < 31; t += 1 / 30) r = stepRun(r, idle, 1 / 30, env);
-    expect(r.quest.enemies!.enemies.length).toBe(5);
+    expect(r.quest.enemies!.enemies.length).toBe(8);
   });
 
   it('shooters left far behind move up ahead of you', () => {

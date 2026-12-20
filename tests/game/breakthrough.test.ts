@@ -28,8 +28,8 @@ describe('Breakthrough stage', () => {
   it('a long way from the start to the flag, through monsters, shooters and items', () => {
     const { state: b, field, start, flag } = startBreakthrough(env, 3, newCarry('taxi'));
     expect(d(start, flag)).toBeGreaterThanOrEqual(400);
-    expect(b.monsters).toHaveLength(9);                  // 6 + 3 × stage 1
-    expect(field.enemies).toHaveLength(5);               // 3 + 2 × stage 1
+    expect(b.monsters).toHaveLength(14);                 // 10 + 4 × stage 1
+    expect(field.enemies).toHaveLength(8);               // 5 + 3 × stage 1
     expect(b.items.length).toBeGreaterThanOrEqual(7);
     for (const m of b.monsters) expect(d(m.pos, start)).toBeGreaterThanOrEqual(60);
     for (const e of field.enemies) { expect(d(e.pos, start)).toBeGreaterThanOrEqual(60); expect(e.hp).toBe(SHOOTER_HP[e.kind]); }
@@ -39,8 +39,8 @@ describe('Breakthrough stage', () => {
 
   it('later stages: more of everything, and tougher monsters', () => {
     const late = startBreakthrough(env, 3, { ...newCarry('taxi'), stage: 5 });
-    expect(late.state.monsters).toHaveLength(21);
-    expect(late.field.enemies).toHaveLength(13);
+    expect(late.state.monsters).toHaveLength(30);     // 10 + 4 × 5
+    expect(late.field.enemies).toHaveLength(20);      // 5 + 3 × 5
     expect(monsterKindsFor(1)).toEqual(['slime', 'bat']);
     expect(monsterKindsFor(4)).toEqual(['slime', 'bat', 'ghost', 'frog', 'zombie', 'spider', 'brute']);
   });

@@ -1,0 +1,49 @@
+import { nextName } from '../game/breakthroughTrip';
+import { fmtTime } from '../game/quests/race';
+import type { SaveData } from '../game/save';
+import { LEVELS_PER_CITY } from '../game/travel';
+import { STRINGS } from '../strings';
+
+export type TileId = 'deliveries' | 'travel' | 'breakthrough' | 'friends' | 'anywhere' | 'records';
+export type Tile = { id: TileId; icon: string; title: string; sub: string };
+
+/** The home screen's modes, each with a live subtitle (what's in progress, or what it is). */
+export function menuTiles(s: SaveData, cityName: (id: string) => string): Tile[] {
+  const run = s.breakthrough, trip = s.travel, best = s.breakthroughBest;
+  return [
+    { id: 'deliveries', icon: '🛵', title: STRINGS.deliveries, sub: STRINGS.deliveriesSub },
+    { id: 'travel', icon: '✈️', title: STRINGS.travel, sub: trip ? STRINGS.travelContinue(trip.place.name.split(' · ')[0], trip.level, LEVELS_PER_CITY) : STRINGS.travelSub },
+    {
+      id: 'breakthrough', icon: '🚩', title: STRINGS.breakthrough,
+      sub: run ? STRINGS.btContinue(run.stage, nextName(run.next, cityName)) : best ? STRINGS.btBest(best.stages, best.zaps) : STRINGS.breakthroughSub,
+    },
+    { id: 'friends', icon: '👥', title: STRINGS.playWithFriends, sub: STRINGS.playWithFriendsSub },
+    { id: 'anywhere', icon: '🌍', title: STRINGS.anywhere, sub: STRINGS.anywhereSub },
+    { id: 'records', icon: '🏆', title: STRINGS.records, sub: STRINGS.recordsSub },
+  ];
+}
+
+export type RecordRow = { label: string; value: string; header?: boolean };
+
+/** Every best kept in the save: Breakthrough, Travel, then each city's explored share and best runs. Empty: none yet. */
+export function recordRows(s: SaveData, cityName: (id: string) => string): RecordRow[] {
+  const rows: RecordRow[] = [];
+  if (s.breakthroughBest) rows.push({ label: `🚩 ${STRINGS.breakthrough}`, value: STRINGS.recBreakthrough(s.breakthroughBest.stages, s.breakthroughBest.zaps) });
+  if (s.travel?.cities) rows.push({ label: `✈️ ${STRINGS.travel}`, value: STRINGS.recTravel(s.travel.cities) });
+  const ids = new Set([
+    ...Object.entries(s.explored ?? {}).filter(([, v]) => v > 0).map(([k]) => k),
+    ...Object.keys(s.survivalBest ?? {}), ...Object.keys(s.bestChain ?? {}), ...Object.keys(s.raceBest ?? {}),
+  ]);
+  for (const id of [...ids].sort((a, b) => cityName(a).localeCompare(cityName(b)))) {
+    rows.push({ label: cityName(id), value: '', header: true });
+    const ex = s.explored?.[id];
+    if (ex) rows.push({ label: STRINGS.recExplored, value: `${ex < 10 ? Math.round(ex * 10) / 10 : Math.round(ex)}%` });
+    const sv = s.survivalBest?.[id];
+    if (sv !== undefined) rows.push({ label: STRINGS.recSurvival, value: fmtTime(sv) });
+    const ch = s.bestChain?.[id];
+    if (ch !== undefined) rows.push({ label: STRINGS.recChain, value: String(ch) });
+    const rc = s.raceBest?.[id];
+    if (rc) rows.push({ label: STRINGS.recRace, value: fmtTime(rc.timeSec) });
+  }
+  return rows;
+}

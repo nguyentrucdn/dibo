@@ -36,7 +36,7 @@ export const breakthrough: QuestDef = {
     const stars = (won ? (lost <= 0 ? 3 : lost <= 1 ? 2 : 1) : 0) as 0 | 1 | 2 | 3;
     const zaps = b.zaps - q.counters.startZaps;
     return {
-      success: won, stars, coins: (won ? 30 + 10 * b.stage : 0) + 2 * zaps,
+      success: won, stars, coins: won ? 30 + 10 * b.stage + 2 * zaps : 0,
       lines: [won ? STRINGS.btCleared(b.stage, fmtTime(q.counters.sec)) : STRINGS.btDown(b.stage), STRINGS.btZaps(zaps)],
     };
   },

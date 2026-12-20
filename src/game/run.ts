@@ -1,3 +1,4 @@
+import { hullAt } from './hull';
 import { roadAt, surfaceAt } from '../map/spatial';
 import type { Vec2 } from '../map/types';
 import { CHAOS_DEFS, pickChaos } from './chaos/select';
@@ -92,7 +93,7 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
   let shot = false;
   if (s.quest.enemies) {
     const v = s.vehicle, solid = (p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
-    shot = stepEnemies(s.quest.enemies, dt, v.pos, { x: Math.cos(v.heading) * v.speed, y: Math.sin(v.heading) * v.speed }, solid).hit;
+    shot = stepEnemies(s.quest.enemies, dt, v.pos, { x: Math.cos(v.heading) * v.speed, y: Math.sin(v.heading) * v.speed }, solid, hullAt(v.pos, v.heading)).hit;
     if (shot) { penalty += SHOT_PENALTY_SEC; mood += SHOT_MOOD; s.vehicle = { ...s.vehicle, wobbleSec: SHOT_WOBBLE_SEC }; }
   }
   // Storm gusts shove you sideways every few seconds.

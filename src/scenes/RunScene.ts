@@ -17,6 +17,8 @@ import { AIM_LOCK_SEC, MELON_R, MELON_SEC, ZAP_HALF_W, type EnemyField, type Ene
 import { SHOOTER_ART, shooterTexture } from '../render/shooterArt';
 import { Effects } from '../render/effects';
 import { distanceGain, sfx } from '../audio/sfx';
+import { music, trackFor } from '../audio/music';
+import { cueSnap, cues, type CueSnap } from '../audio/cues';
 import { svgDataUri as svgUri } from '../render/tankArt';
 import { SURVIVAL_BEST_COINS } from '../game/quests/survival';
 import { applyRun, bestRaceFor, recordSurvival, loadSettings, recordChain, recordRace, resolveQuest, writeSave, writeSettings } from '../game/save';
@@ -38,7 +40,7 @@ import { AIR_SCALE, PUDDLE_R, ROAR_M, SKILL_CUE_SEC, SKILL_OF, VANISH_ALPHA, WAV
 import type { BattlePlayer, Puddle, Web } from '../game/battle/types';
 import { getCtx } from './context';
 import { carryOn, type BreakState } from '../game/breakthrough';
-import { afterStage, nextName, recordBreakthrough } from '../game/breakthroughTrip';
+import { afterStage, nextName, recordBreakthrough, retryRun } from '../game/breakthroughTrip';
 import { CITIES } from '../map/cities';
 import { VEHICLE_TEXTURE, loadVehicleArt } from './vehicleTextures';
 import type { ResultData } from './ResultScene';
@@ -53,7 +55,7 @@ const zoomFor = (w: number, h: number) => Phaser.Math.Clamp(Math.min(w, h) / 150
 function scooterImage(scene: Phaser.Scene): Phaser.GameObjects.Image {
   return scene.add.image(0, 0, 'scooter').setDisplaySize(128 / PX_PER_UNIT, 128 / PX_PER_UNIT);
 }
-const SCOOTER_SCALE = 2.2;          // drawn ~10 m long: chunky and easy to see, collision is still a point
+const SCOOTER_SCALE = 2.2;          // drawn ~12 m long: chunky and easy to see (hits use a body about this size, game/hull)
 /** Shooter machines are drawn this wide (metres): big enough to tell apart at a glance; hits don't change. */
 const SHOOTER_SIZE_M = 13;
 const LOOK_AHEAD_S = 1.6;           // camera leads the scooter by this many seconds of travel
@@ -72,6 +74,10 @@ export class RunScene extends Phaser.Scene {
   private charging = new Map<number, number>();
   private pickedAt: { x: number; y: number }[] = [];
   private honked = false;
+  /** Monster mayhem: the tank's hearts last frame (a drop is a hit). */
+  private fightHearts = -1;
+  /** Last frame's state, for the sounds of what changed (pick-ups, countdown, woofs, crashes). */
+  private cueLast: CueSnap | null = null;
   private hud!: HudScene;
   private done = false;
   private look = { x: 0, y: 0 };
@@ -136,7 +142,7 @@ export class RunScene extends Phaser.Scene {
     this.shooterG = this.add.graphics().setDepth(5.6);
     this.glowG = this.add.graphics().setDepth(5.65).setBlendMode(Phaser.BlendModes.ADD);
     this.fx = new Effects(this);
-    this.shooterSprites = new Map(); this.charging = new Map(); this.honked = false;
+    this.shooterSprites = new Map(); this.charging = new Map(); this.honked = false; this.fightHearts = -1; this.cueLast = null;
     this.fogLayer = new FogLayer(this, ctx.map, ctx.fog);
 
     // Travel the world: the level's quest, difficulty and weather come from the trip, not the quest picker.
@@ -159,6 +165,8 @@ export class RunScene extends Phaser.Scene {
       const weather = kind === 'race' || kind === 'breakthrough' ? 'sunny' : pickWeather(createRng(seed ^ 0x5bd1e995), trip ? travelSeverity(trip) : ctx.save.level - 1);
       this.state = startRun(this.env, ctx.fog, seed, kind, weather);
     }
+    // Music to match: a match with friends is a battle; solo, it depends on the quest.
+    music.play(this.match ? 'battle' : trackFor(this.state.quest.kind));
     this.markerNums = Array.from({ length: 4 }, () => this.add.text(0, 0, '', { fontFamily: 'system-ui, sans-serif', fontSize: '40px', color: '#fff', fontStyle: 'bold' })
       .setStroke('#000', 6).setOrigin(0.5).setScale(0.12).setDepth(4.5).setVisible(false));
 
@@ -274,6 +282,9 @@ export class RunScene extends Phaser.Scene {
     this.scooter.setPosition(v.pos.x, v.pos.y).setRotation(v.heading + (v.wobbleSec > 0 ? Math.sin(v.wobbleSec * 40) * 0.25 : 0)).setAlpha(hitBlink ? 0.35 : 1);
     this.drawDynamic();
     this.playFx(deltaMs / 1000);
+    const snap = cueSnap(this.state.quest, this.state.vehicle);
+    for (const c of cues(this.cueLast, snap)) sfx.play(c);
+    this.cueLast = snap;
     // The beep (outside the modes where Space fires).
     const honk = input.honk;
     if (honk && !this.honked && !shooting) sfx.play('beep');
@@ -295,7 +306,23 @@ export class RunScene extends Phaser.Scene {
     const v = (this.state.vehicle = f.vehicle), me = f.me;
     this.hud.controls.setActionLabel(attacker ? skillButton(me, m.look) : STRINGS.fire);
     this.fogLayer.revealAt(v.pos);
-    if (f.fired) this.sinceFire = 0;
+    if (f.fired) {
+      this.sinceFire = 0;
+      this.fx.muzzle({ x: v.pos.x + Math.cos(v.heading) * 6, y: v.pos.y + Math.sin(v.heading) * 6 }, v.heading, 0x76ff03);
+      sfx.play('plasma');
+    }
+    // Sounds and effects with friends too: monsters zapped, you hit, crashes.
+    for (const p of f.view?.poofs ?? []) {
+      if (p.ttl < 0.5 - 1e-6) continue;
+      const g = distanceGain(Math.hypot(p.pos.x - v.pos.x, p.pos.y - v.pos.y));
+      if (p.bonk) { this.fx.sparks(p.pos, 0xb0bec5, 6); sfx.play('ding', g); } else { this.fx.plasmaPop(p.pos); sfx.play('pop', g); }
+    }
+    if (me && this.fightHearts >= 0 && me.hearts < this.fightHearts) { this.fx.sparks(v.pos, 0xffd180, 14); this.hud.flashHurt(); sfx.play('clank'); this.fx.shake(5, 160); }
+    this.fightHearts = me?.hearts ?? -1;
+    const bumped = v.wobbleSec > 0;
+    if (bumped && !this.cueLast?.bumped) sfx.play('bump');
+    this.cueLast = { done: new Map(), over: false, race: false, count: 0, woofTtl: -1, bumped };
+    this.fx.update(dt);
     this.sinceFire += dt;
     poseBarrels(this.barrels, me?.weapon ?? 1, recoilAt(this.sinceFire));
     const out = !!me && me.respawnSec > 0;
@@ -798,6 +825,12 @@ export class RunScene extends Phaser.Scene {
       if (now && now !== was) sfx.play(now === 1 ? 'railCharge' : 'zapCharge', near(x.pos));
       this.charging.set(x.id, now);
     }
+    // Monster mayhem: a monster reaching the tank is felt like a shot.
+    const tank = q.fight?.players[0];
+    if (tank) {
+      if (this.fightHearts >= 0 && tank.hearts < this.fightHearts) { this.fx.sparks(me, 0xffd180, 14); this.hud.flashHurt(); sfx.play('clank'); this.fx.shake(5, 160); }
+      this.fightHearts = tank.hearts;
+    }
     // Monsters zapped (any mode): a green energy pop; too tough for your blaster: a ding.
     const poofs = q.breakthrough?.poofs ?? q.fight?.poofs ?? [];
     for (const p of poofs) {
@@ -956,12 +989,13 @@ export class RunScene extends Phaser.Scene {
       ctx.save = { ...ctx.save, lastCity };   // Continue isn't for a Breakthrough stage
       const r = afterStage(run, carryOn(q.breakthrough), res.success, createRng((Date.now() ^ (Math.random() * 1e9)) >>> 0), CITIES.map(c => c.id));
       if (r.over) {
-        const { breakthrough: _gone, ...rest } = ctx.save;
-        const rec = recordBreakthrough(rest, r.reached - 1, r.zaps);
+        // Knocked out: the best run so far is kept, and the saved run stays as it was when this stage began, so
+        // the stage can be tried again (New run starts over).
+        const rec = recordBreakthrough({ ...ctx.save, breakthrough: retryRun(run) }, r.reached - 1, r.zaps);
         ctx.save = rec.save;
         const best = ctx.save.breakthroughBest!;
         lines = [...lines, STRINGS.btBest(best.stages, best.zaps), ...(rec.isNewBest ? [STRINGS.newBest] : [])];
-        breakthrough = { outcome: 'over' };
+        breakthrough = { outcome: 'over', stage: q.breakthrough.stage };
         title = STRINGS.btOver;
       } else {
         const next = nextName(r.trip.next, id => CITIES.find(c => c.id === id)?.name ?? id);

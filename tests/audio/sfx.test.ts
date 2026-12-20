@@ -1,23 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { Sfx, distanceGain, MAX_VOICES } from '../../src/audio/sfx';
 import { loadSettings, writeSettings, SETTINGS_KEY } from '../../src/game/save';
-
-/** A stand-in AudioContext: every node and parameter accepts any call; counts sounds started. */
-function fakeCtx() {
-  let started = 0;
-  const param = () => new Proxy({ value: 0 }, { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : () => undefined) });
-  const node = (): unknown => new Proxy({}, {
-    get: (_t, k) => (k === 'start' ? () => { started += 1; } : ['frequency', 'gain', 'Q', 'detune', 'playbackRate'].includes(String(k)) ? param() : k === 'buffer' ? null : () => undefined),
-    set: () => true,
-  });
-  const ctx = {
-    currentTime: 0, sampleRate: 8000, state: 'running', destination: node(),
-    resume: () => Promise.resolve(),
-    createOscillator: node, createGain: node, createBiquadFilter: node, createBufferSource: node, createDynamicsCompressor: node,
-    createBuffer: (_c: number, n: number) => ({ getChannelData: () => new Float32Array(n) }),
-  };
-  return { ctx: ctx as unknown as AudioContext, started: () => started };
-}
+import { fakeCtx } from './fakeCtx';
 
 class MemStorage implements Storage {
   private m = new Map<string, string>();
@@ -67,7 +51,7 @@ describe('sound', () => {
   it('every sound can be played', () => {
     const f = fakeCtx(), s = new Sfx(() => f.ctx);
     s.unlock();
-    for (const n of ['turret', 'mortar', 'whistle', 'blast', 'pew', 'railCharge', 'rail', 'zapCharge', 'zap', 'plasma', 'pop', 'boom', 'clank', 'shield', 'ding', 'pickup', 'beep', 'fanfare', 'sad'] as const) {
+    for (const n of ['turret', 'mortar', 'whistle', 'blast', 'pew', 'railCharge', 'rail', 'zapCharge', 'zap', 'plasma', 'pop', 'boom', 'clank', 'shield', 'ding', 'pickup', 'beep', 'fanfare', 'sad', 'deliver', 'count', 'go', 'woof', 'bump'] as const) {
       expect(() => s.play(n)).not.toThrow();
     }
   });

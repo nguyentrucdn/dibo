@@ -6,11 +6,11 @@ export type DriveInput = { throttle: number; steer: number };
 /** `fly`: pass over buildings and water (a bat monster in flight). */
 export type Modifiers = { grip: number; speedMul: number; fly?: boolean };
 
-export const MAX_SPEED = 14;        // m/s on road
+export const MAX_SPEED = 20;        // m/s on road (~72 km/h)
 export const OFFROAD_MUL = 0.4;
-const MAX_REVERSE = 4;
-const ACCEL = 8;                    // m/s²
-const BRAKE = 14;
+const MAX_REVERSE = 5;
+const ACCEL = 11;                   // m/s²
+const BRAKE = 18;
 const DRAG = 1.5;
 const EASE_OFF = 4;                 // m/s² when the pedal is eased back below the current speed
 const OVERSPEED_DECEL = 12;         // pulling down to the surface cap (e.g. entering offroad)

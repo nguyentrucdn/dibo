@@ -73,9 +73,9 @@ describe('Taxi! quest', () => {
   });
   it('party fan: +1 every 2 s above 75% of top speed, up to 15', () => {
     const q = T.start(henv, 1).quest; board(q, 'party');
-    tick(q, 4, { speed: 11 }); expect(q.taxi!.tip).toBe(4);
-    tick(q, 4, { speed: 9 }); expect(q.taxi!.tip).toBe(4);
-    tick(q, 60, { speed: 13 }); expect(q.taxi!.tip).toBe(15);
+    tick(q, 4, { speed: 16 }); expect(q.taxi!.tip).toBe(4);
+    tick(q, 4, { speed: 13 }); expect(q.taxi!.tip).toBe(4);
+    tick(q, 60, { speed: 19 }); expect(q.taxi!.tip).toBe(15);
   });
   it('delivering pays the fare, counts the passenger, and brings the next pickup near you', () => {
     const q = T.start(henv, 1).quest;

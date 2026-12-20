@@ -1,28 +1,34 @@
-import { LEVELS_PER_CITY } from '../game/travel';
-import { nextName } from '../game/breakthroughTrip';
+import { music } from '../audio/music';
 import Phaser from 'phaser';
-import { continueCity, defaultSave, loadSave, writeSave } from '../game/save';
+import { continueCity, defaultSave, loadSave, loadSettings, writeSave, writeSettings, type SaveData } from '../game/save';
+import { sfx } from '../audio/sfx';
+import { WORLD_PLACES } from '../game/travel';
+import { menuTiles, type TileId } from './menuModel';
 import { CITIES } from '../map/cities';
 import { STRINGS } from '../strings';
 import { safeStorage } from './context';
 
 const FONT = 'system-ui, -apple-system, sans-serif';
 const ORANGE = 0xff7a1a, DARK = 0x7a3200;
-/** Height of one row of city cards. */
-const CITY_ROW = 88;
+/** Each mode's tile colours: fill and border. */
+const TILE_COLORS: Record<TileId, [number, number]> = {
+  deliveries: [0xfff3e0, 0xff7a1a], travel: [0xe3f2fd, 0x1565c0], breakthrough: [0xffebee, 0xc62828],
+  friends: [0xe8f5e9, 0x2e7d32], anywhere: [0xfff8e1, 0xf9a825], records: [0xf3e5f5, 0x7b1fa2],
+};
 
-/** Start screen: continue, pick a city (with explored %), or wipe progress. */
+/** Start screen: continue, the modes (each with what's in progress), sound toggles, or wipe progress. */
 export class MenuScene extends Phaser.Scene {
   constructor() { super('menu'); }
 
   create() {
+    music.play('city');
     const storage = safeStorage();
     const save = loadSave(storage);
     const W = this.scale.width, H = this.scale.height, cx = W / 2;
     // The menu can be taller than the screen: drag or scroll it. A press that turned into a drag isn't a tap.
     let dragged = false;
     const tap = (obj: Phaser.GameObjects.GameObject, fn: () => void) => obj.on('pointerup', () => { if (!dragged) fn(); });
-    const panelW = Math.min(420, W - 32);
+    const panelW = Math.min(460, W - 24);
     const text = (x: number, y: number, t: string, size: number, color = '#222', bold = true) =>
       this.add.text(x, y, t, { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: bold ? 'bold' : 'normal', align: 'center', wordWrap: { width: panelW - 24 } });
     const play = (cityId: string) => {
@@ -35,9 +41,29 @@ export class MenuScene extends Phaser.Scene {
     // (World places have w- ids; right after a city is done, lastCity is still the city you just left.)
     const resumeTrip = !!save.travel && !!save.lastCity?.startsWith('w-');
     const resumeId = resumeTrip ? null : continueCity(save, CITIES.map(c => c.id));
-    const rows = Math.ceil(CITIES.length / 2);
-    const contentH = 150 + (resumeId || resumeTrip ? 70 : 0) + 34 + rows * CITY_ROW + 4 * 78 + 60;
-    let y = Math.max(20, (H - contentH) / 2);
+    const tiles = menuTiles(save, cityNameOf(save));
+    const rows = Math.ceil(tiles.length / 2), tileH = H < 640 ? 76 : 92, gap = 10;
+    const contentH = 150 + (resumeId || resumeTrip ? 70 : 0) + rows * (tileH + gap) + 50;
+    let y = Math.max(16, (H - contentH) / 2);
+
+    // Sound and music toggles, top right.
+    const toggle = (x: number, label: () => string, fn: () => void) => {
+      const b = this.add.text(x, 12, label(), { fontFamily: FONT, fontSize: '16px', color: '#333', backgroundColor: '#ffffffd9', padding: { x: 9, y: 5 } })
+        .setOrigin(1, 0).setInteractive({ useHandCursor: true }).setScrollFactor(0).setDepth(5);
+      b.on('pointerup', () => { sfx.unlock(); fn(); b.setText(label()); musicBtn?.setAlpha(music.isEnabled && !sfx.muted ? 1 : 0.45); });
+      return b;
+    };
+    const soundBtn = toggle(W - 12, () => (sfx.muted ? '🔇' : '🔊'), () => {
+      sfx.setMuted(!sfx.muted);
+      const { sound: _o, ...rest } = loadSettings(storage);
+      writeSettings(storage, sfx.muted ? { ...rest, sound: false } : rest);
+    });
+    const musicBtn: Phaser.GameObjects.Text = toggle(soundBtn.x - soundBtn.width - 8, () => '🎵', () => {
+      music.setEnabled(!music.isEnabled);
+      const { music: _o, ...rest } = loadSettings(storage);
+      writeSettings(storage, music.isEnabled ? rest : { ...rest, music: false });
+    });
+    musicBtn.setAlpha(music.isEnabled && !sfx.muted ? 1 : 0.45);
 
     text(cx, y, 'Dibo', 52, '#ff7a1a').setOrigin(0.5, 0).setStroke('#7a3200', 6);
     y += 66; text(cx, y, STRINGS.tagline, 17, '#5d4037', false).setOrigin(0.5, 0);
@@ -45,87 +71,46 @@ export class MenuScene extends Phaser.Scene {
     y += 44;
 
     if (resumeId || resumeTrip) {
-      const name = resumeTrip ? save.travel!.place.name.split(' · ')[0] : CITIES.find(c => c.id === resumeId)?.name ?? save.places?.find(p => p.id === resumeId)?.name ?? '';
+      const name = resumeTrip ? save.travel!.place.name.split(' · ')[0] : cityNameOf(save)(resumeId!);
       const btn = this.add.rectangle(cx, y + 24, panelW, 52, ORANGE).setStrokeStyle(2, DARK).setInteractive({ useHandCursor: true });
       text(cx, y + 24, `▶  ${STRINGS.continueIn(name)}`, 20, '#fff').setOrigin(0.5);
       tap(btn, () => (resumeTrip ? this.scene.start('travel') : play(resumeId!)));
       y += 70;
     }
 
-    text(cx, y, STRINGS.chooseCity, 15, '#5d4037').setOrigin(0.5, 0);
-    y += 28;
-    // Cities two to a row: name, area, and how much you've explored.
-    const colW = (panelW - 10) / 2;
-    CITIES.forEach((city, i) => {
-      const x = cx - panelW / 2 + (i % 2) * (colW + 10), top = y + Math.floor(i / 2) * CITY_ROW;
-      const card = this.add.rectangle(x + colW / 2, top + 39, colW, 78, 0xffffff, 0.95).setStrokeStyle(2, 0xd7c4a3).setInteractive({ useHandCursor: true });
-      const wrap = { wordWrap: { width: colW - 24 } };
-      this.add.text(x + 12, top + 9, city.name, { fontFamily: FONT, fontSize: '17px', color: '#222', fontStyle: 'bold', ...wrap });
-      this.add.text(x + 12, top + 33, city.areaName.replace(/^the /, ''), { fontFamily: FONT, fontSize: '12px', color: '#6d6d6d', ...wrap });
-      this.add.text(x + 12, top + 53, STRINGS.cityExplored(save.explored?.[city.id] ?? 0, (save.fog[city.id]?.length ?? 0) > 0), { fontFamily: FONT, fontSize: '12px', color: '#2e7d32', fontStyle: 'bold' });
-      card.on('pointerover', () => card.setFillStyle(0xfff3e0, 1));
-      card.on('pointerout', () => card.setFillStyle(0xffffff, 0.95));
-      tap(card, () => this.scene.start('quest', { target: { cityId: city.id } }));
+    // The modes, two to a row.
+    const colW = (panelW - gap) / 2;
+    const go: Record<TileId, () => void> = {
+      deliveries: () => this.scene.start('cities'),
+      travel: () => this.scene.start('travel'),
+      breakthrough: () => this.scene.start('breakthrough', {}),
+      friends: () => this.scene.start('friends'),
+      anywhere: () => this.scene.start('place'),
+      records: () => this.scene.start('records'),
+    };
+    tiles.forEach((t, i) => {
+      const [fill, stroke] = TILE_COLORS[t.id];
+      const x = cx - panelW / 2 + (i % 2) * (colW + gap), top = y + Math.floor(i / 2) * (tileH + gap);
+      const card = this.add.rectangle(x + colW / 2, top + tileH / 2, colW, tileH, fill, 0.96).setStrokeStyle(2, stroke).setInteractive({ useHandCursor: true });
+      const wrap = { wordWrap: { width: colW - 20 } };
+      // Narrow tiles (phones): the title may take two lines, the subtitle follows it.
+      const narrow = colW < 220;
+      const title = this.add.text(x + 10, top + 8, `${t.icon} ${t.title}`, { fontFamily: FONT, fontSize: narrow ? '15px' : tileH < 90 ? '16px' : '18px', color: '#222', fontStyle: 'bold', ...wrap, maxLines: 2 });
+      const subY = title.y + title.height + 4;
+      this.add.text(x + 10, subY, t.sub, { fontFamily: FONT, fontSize: '12px', color: '#5f5f5f', ...wrap, maxLines: Math.max(1, Math.floor((top + tileH - 6 - subY) / 15)) });
+      card.on('pointerover', () => card.setFillStyle(0xffffff, 1));
+      card.on('pointerout', () => card.setFillStyle(fill, 0.96));
+      tap(card, go[t.id]);
     });
-    y += rows * CITY_ROW;
-
-    {
-      // Travel the world: 5 levels a city, then fly on.
-      const card = this.add.rectangle(cx, y + 34, panelW, 66, 0xe3f2fd, 0.95).setStrokeStyle(2, 0x1565c0).setInteractive({ useHandCursor: true });
-      const left = cx - panelW / 2 + 16;
-      const trip = save.travel;
-      this.add.text(left, y + 12, `✈️ ${STRINGS.travel}`, { fontFamily: FONT, fontSize: '19px', color: '#222', fontStyle: 'bold' });
-      this.add.text(left, y + 38, trip ? STRINGS.travelContinue(trip.place.name.split(' · ')[0], trip.level, LEVELS_PER_CITY) : STRINGS.travelSub,
-        { fontFamily: FONT, fontSize: '13px', color: '#6d6d6d', wordWrap: { width: panelW - 32 } });
-      card.on('pointerover', () => card.setFillStyle(0xeef6ff, 1));
-      card.on('pointerout', () => card.setFillStyle(0xe3f2fd, 0.95));
-      tap(card, () => this.scene.start('travel'));
-      y += 78;
-    }
-
-    {
-      // Breakthrough: fight across a city to the flag, then on to a harder one.
-      const card = this.add.rectangle(cx, y + 34, panelW, 66, 0xffebee, 0.95).setStrokeStyle(2, 0xc62828).setInteractive({ useHandCursor: true });
-      const left = cx - panelW / 2 + 16;
-      const run = save.breakthrough;
-      this.add.text(left, y + 12, `🚩 ${STRINGS.breakthrough}`, { fontFamily: FONT, fontSize: '19px', color: '#222', fontStyle: 'bold' });
-      this.add.text(left, y + 38, run ? STRINGS.btContinue(run.stage, nextName(run.next, id => CITIES.find(c => c.id === id)?.name ?? id)) : STRINGS.breakthroughSub,
-        { fontFamily: FONT, fontSize: '13px', color: '#6d6d6d', wordWrap: { width: panelW - 32 } });
-      card.on('pointerover', () => card.setFillStyle(0xfff5f5, 1));
-      card.on('pointerout', () => card.setFillStyle(0xffebee, 0.95));
-      tap(card, () => this.scene.start('breakthrough', {}));
-      y += 78;
-    }
-
-    {
-      const card = this.add.rectangle(cx, y + 34, panelW, 66, 0xfff8e1, 0.95).setStrokeStyle(2, 0xff7a1a).setInteractive({ useHandCursor: true });
-      const left = cx - panelW / 2 + 16;
-      this.add.text(left, y + 12, `🌍 ${STRINGS.anywhere}`, { fontFamily: FONT, fontSize: '19px', color: '#222', fontStyle: 'bold' });
-      this.add.text(left, y + 38, STRINGS.anywhereSub, { fontFamily: FONT, fontSize: '13px', color: '#6d6d6d' });
-      card.on('pointerover', () => card.setFillStyle(0xfff3e0, 1));
-      card.on('pointerout', () => card.setFillStyle(0xfff8e1, 0.95));
-      tap(card, () => this.scene.start('place'));
-      y += 78;
-    }
-
-    {
-      const card = this.add.rectangle(cx, y + 34, panelW, 66, 0xe8f5e9, 0.95).setStrokeStyle(2, 0x2e7d32).setInteractive({ useHandCursor: true });
-      const left = cx - panelW / 2 + 16;
-      this.add.text(left, y + 12, `👥 ${STRINGS.playWithFriends}`, { fontFamily: FONT, fontSize: '19px', color: '#222', fontStyle: 'bold' });
-      this.add.text(left, y + 38, STRINGS.playWithFriendsSub, { fontFamily: FONT, fontSize: '13px', color: '#6d6d6d' });
-      card.on('pointerover', () => card.setFillStyle(0xf1f8e9, 1));
-      card.on('pointerout', () => card.setFillStyle(0xe8f5e9, 0.95));
-      tap(card, () => this.scene.start('friends'));
-      y += 78;
-    }
+    y += rows * (tileH + gap);
 
     if (save.runs > 0) {
-      const ng = text(cx, y + 14, STRINGS.newGame, 14, '#c62828').setOrigin(0.5, 0).setInteractive({ useHandCursor: true });
+      const ng = text(cx, y + 10, STRINGS.newGame, 14, '#c62828').setOrigin(0.5, 0).setInteractive({ useHandCursor: true });
       tap(ng, () => this.confirmNewGame(() => { writeSave(storage, defaultSave()); this.scene.restart(); }));
     }
 
     const cam = this.cameras.main.setScroll(0, 0);
-    const maxScroll = Math.max(0, contentH + 40 - H);
+    const maxScroll = Math.max(0, contentH + 30 - H);
     if (maxScroll > 0) {
       const clamp = (v: number) => Math.max(0, Math.min(maxScroll, v));
       this.input.on('wheel', (_p: unknown, _o: unknown, _dx: number, dy: number) => { cam.scrollY = clamp(cam.scrollY + dy); });
@@ -137,7 +122,7 @@ export class MenuScene extends Phaser.Scene {
         if (dragged) cam.scrollY = clamp(startScroll - (p.y - startY));
       });
     }
-    this.input.keyboard?.once('keydown-ENTER', () => (resumeTrip ? this.scene.start('travel') : play(resumeId ?? CITIES[0].id)));
+    this.input.keyboard?.once('keydown-ENTER', () => (resumeTrip ? this.scene.start('travel') : resumeId ? play(resumeId) : this.scene.start('cities')));
     const relayout = () => this.scene.restart();
     this.scale.once('resize', relayout);
     this.events.once('shutdown', () => this.scale.off('resize', relayout));
@@ -158,3 +143,7 @@ export class MenuScene extends Phaser.Scene {
     cancel.on('pointerdown', () => layer.destroy());
   }
 }
+
+/** A city or place's display name: built-in cities, saved Anywhere places and Travel places. */
+export const cityNameOf = (save: SaveData) => (id: string) =>
+  CITIES.find(c => c.id === id)?.name ?? save.places?.find(p => p.id === id)?.name.split(' · ')[0] ?? WORLD_PLACES.find(p => p.id === id)?.name.split(' · ')[0] ?? id;

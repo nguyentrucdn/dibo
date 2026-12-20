@@ -1,3 +1,5 @@
+import { distToHull, HULL, hullAt, monsterTouches } from '../hull';
+
 import { nearestRoadPoint, surfaceAt } from '../../map/spatial';
 import type { Vec2 } from '../../map/types';
 import { createRng, pick, type Rng } from '../rng';
@@ -105,21 +107,21 @@ export const MONSTERS: Record<MonsterKind, { tier: number; hp: number; speed: nu
   king: { tier: 4, hp: 25, speed: 1.6, size: 2.4 },
 };
 export const WAVES: { count: number; kinds: MonsterKind[]; boss?: MonsterKind }[] = [
-  { count: 6, kinds: ['slime', 'bat'] },
-  { count: 8, kinds: ['slime', 'ghost', 'zombie', 'frog'] },
-  { count: 8, kinds: ['zombie', 'brute', 'spider'] },
-  { count: 5, kinds: ['zombie'], boss: 'king' },
+  { count: 9, kinds: ['slime', 'bat'] },
+  { count: 12, kinds: ['slime', 'ghost', 'zombie', 'frog'] },
+  { count: 12, kinds: ['zombie', 'brute', 'spider'] },
+  { count: 8, kinds: ['zombie'], boss: 'king' },
 ];
 const START_MONSTERS = 3, WAVE_BREAK_SEC = 3, BANNER_SEC = 2.5;
-const SHOT_SPEED = 40, SHOT_RANGE_M = 60, HIT_R = 3.2, TOUCH_R = 3, INVULN_SEC = 1, POOF_SEC = 0.5;
+const SHOT_SPEED = 40, SHOT_RANGE_M = 60, HIT_R = 3.2, INVULN_SEC = 1, POOF_SEC = 0.5;
 
 /** +50% per extra player (co-op wave sizes and the King Slime's hit points). */
 const crewScale = (n: number) => 1 + 0.5 * (Math.max(1, n) - 1);
 /** Monsters in wave `wave` (boss not counted), rounded up: solo is the base count, co-op grows with players, versus is half of solo. */
 export const waveCount = (wave: number, n: number, mode: BattleMode) =>
   mode === 'versus' ? Math.ceil(WAVES[wave].count / 2) : Math.ceil(WAVES[wave].count * crewScale(mode === 'solo' ? 1 : n));
-/** At most 8 monsters alive, +4 per extra player, never more than 24. */
-export const aliveCap = (n: number) => Math.min(24, 8 + 4 * (Math.max(1, n) - 1));
+/** At most 10 monsters alive, +4 per extra player, never more than 24. */
+export const aliveCap = (n: number) => Math.min(24, 10 + 4 * (Math.max(1, n) - 1));
 /** A new monster every 1.5 s ÷ players, never faster than every 0.4 s. */
 export const spawnEverySec = (n: number) => Math.max(0.4, 1.5 / Math.max(1, n));
 /** Only the boss grows tougher with more players. */
@@ -289,7 +291,7 @@ function tickWebs(b: Battle, dt: number, env: QuestEnv) {
       const st = Math.min(1, travel); travel -= st;
       w.pos = { x: w.pos.x + w.dir.x * st, y: w.pos.y + w.dir.y * st };
       if (solid(env, w.pos)) return false;
-      const hit = activeDefenders(b).find(p => dist(p.pos, w.pos) <= WEB_HIT_R);
+      const hit = activeDefenders(b).find(p => onTank(p, w.pos, WEB_HIT_R));
       if (hit) { hit.stuckSec = STUCK_SEC; return false; }
     }
     return w.leftM > 0;
@@ -449,17 +451,25 @@ function flyHop(b: Battle, m: Monster, dt: number) {
   m.pos = { x: h.from.x + (h.to.x - h.from.x) * k, y: h.from.y + (h.to.y - h.from.y) * k };
   if (h.leftSec > 0) return;
   m.pos = { ...h.to }; m.hop = undefined; m.next = -1;
-  const victim = activeDefenders(b).find(p => p.invulnSec === 0 && dist(p.pos, m.pos) <= LAND_R);
+  const victim = activeDefenders(b).find(p => p.invulnSec === 0 && onTank(p, m.pos, LAND_R));
   if (!victim) return;
   b.monsters = b.monsters.filter(x => x !== m);
   b.poofs.push({ pos: { ...m.pos }, ttl: POOF_SEC });
   hurtDefender(b, victim);
 }
 
+/**
+ * `x` reaches tank `p` within `reach` m — measured from its body (reach to the side is unchanged; the nose and
+ * tail reach further, as drawn).
+ */
+const onTank = (p: BattlePlayer, x: Vec2, reach: number) => distToHull(x, hullAt(p.pos, p.heading)) <= Math.max(0.5, reach - HULL.r);
+
 /** A monster touching a tank poofs; the tank loses a heart and a blaster level. Out of hearts: solo ends, co-op knocks the tank out. */
 function touchTanks(b: Battle) {
   for (const p of activeDefenders(b)) {
-    const touching = b.monsters.find(m => !airborne(m) && dist(m.pos, p.pos) <= TOUCH_R * MONSTERS[m.kind].size);
+    // Anywhere on the tank's body, like a shot.
+    const body = hullAt(p.pos, p.heading);
+    const touching = b.monsters.find(m => !airborne(m) && monsterTouches(m.pos, MONSTERS[m.kind].size, body));
     if (!touching || p.invulnSec > 0) continue;
     b.monsters = b.monsters.filter(x => x !== touching);
     b.poofs.push({ pos: { ...touching.pos }, ttl: POOF_SEC });
@@ -483,7 +493,7 @@ function hurtDefender(b: Battle, p: BattlePlayer, hearts = 1) {
 function squashTanks(b: Battle) {
   for (const a of activeAttackers(b)) {
     if (a.squashCooldownSec > 0 || leaping(a)) continue;
-    const victim = activeDefenders(b).find(p => p.invulnSec === 0 && dist(p.pos, a.pos) <= SQUASH_R);
+    const victim = activeDefenders(b).find(p => p.invulnSec === 0 && onTank(p, a.pos, SQUASH_R));
     if (!victim) continue;
     a.squashes += 1; a.squashCooldownSec = SQUASH_COOLDOWN_SEC;
     hurtDefender(b, victim, charging(a) ? 2 : 1);
@@ -496,7 +506,7 @@ function landFrogs(b: Battle, wereLeaping: Set<BattlePlayer>) {
     if (leaping(a) || a.respawnSec > 0) continue;
     // Land where the host worked out at take-off: a guest's pose reaches us a round trip late.
     if (a.leapTo) { a.pos = { ...a.leapTo }; a.leapTo = undefined; }
-    const victim = activeDefenders(b).find(p => p.invulnSec === 0 && dist(p.pos, a.pos) <= LAND_R);
+    const victim = activeDefenders(b).find(p => p.invulnSec === 0 && onTank(p, a.pos, LAND_R));
     if (!victim) continue;
     a.squashes += 1; a.squashCooldownSec = SQUASH_COOLDOWN_SEC;
     hurtDefender(b, victim);

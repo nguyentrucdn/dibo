@@ -90,3 +90,12 @@ describe('Breakthrough: when a world place will not download', () => {
     expect(['a', 'b']).toContain((cityInstead(['a', 'b'], rng, ['a', 'b']) as { city: string }).city);
   });
 });
+
+import { retryRun } from '../../src/game/breakthroughTrip';
+describe('retrying a stage after a knock-out', () => {
+  it('starts with at least the vehicle’s own hearts, and otherwise as the stage began', () => {
+    const t: BtSave = { ...startBtTrip('taxi', createRng(1), CITY_IDS), stage: 7, hearts: 1, weapon: 3, engine: 2 };
+    expect(retryRun(t)).toEqual({ ...t, hearts: 5 });
+    expect(retryRun({ ...t, hearts: 6 }).hearts).toBe(6);
+  });
+});

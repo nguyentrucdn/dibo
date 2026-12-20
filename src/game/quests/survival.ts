@@ -13,7 +13,7 @@ import type { QuestDef } from './types';
  */
 /** Bonus for a new best time in a city. */
 export const SURVIVAL_BEST_COINS = 25;
-export const SURVIVAL_HEARTS = 3, START_SHOOTERS = 3, SPAWN_EVERY_SEC = 15, MAX_SHOOTERS = 14;
+export const SURVIVAL_HEARTS = 3, START_SHOOTERS = 5, SPAWN_EVERY_SEC = 10, MAX_SHOOTERS = 20;
 const START_MIN_M = 70, START_MAX_M = 130, SPAWN_MIN_M = 80, SPAWN_MAX_M = 140, LEFT_BEHIND_M = 250, AHEAD_M = 110;
 const ENDLESS_SEC = 1e6;
 const SUCCESS_SEC = 60, STAR_SEC = [60, 120, 180] as const;

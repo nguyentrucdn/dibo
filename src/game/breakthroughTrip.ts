@@ -80,3 +80,6 @@ export function cityInstead(visited: readonly string[], rng: Rng, cityIds: reado
   const fresh = cityIds.filter(id => !visited.includes(id)), pool = fresh.length ? fresh : cityIds;
   return { city: pool[Math.floor(rng() * pool.length)] };
 }
+
+/** Trying a stage again after a knock-out: as it began, but with at least the vehicle's own hearts (never stuck on 1). */
+export const retryRun = (t: BtSave): BtSave => ({ ...t, hearts: Math.max(t.hearts, VEHICLES[t.vehicle].hearts) });

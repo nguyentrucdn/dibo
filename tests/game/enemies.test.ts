@@ -39,7 +39,7 @@ describe('road shooters', () => {
     expect(kindsForLevel(1)).toEqual(['turret', 'catapult']);
     expect(kindsForLevel(3)).toEqual(['turret', 'catapult', 'spinner']);
     expect(kindsForLevel(5)).toEqual(['turret', 'catapult', 'spinner', 'sniper', 'zapper']);
-    expect([countForLevel(1), countForLevel(3), countForLevel(5), countForLevel(40)]).toEqual([2, 3, 4, 8]);
+    expect([countForLevel(1), countForLevel(3), countForLevel(5), countForLevel(40)]).toEqual([3, 4, 5, 12]);
   });
 
   it('a shooter out of range holds its fire', () => {
