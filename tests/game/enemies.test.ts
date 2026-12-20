@@ -102,10 +102,10 @@ describe('road shooters', () => {
     expect(run(g, 2.2, () => ({ x: 15, y: -20 }))).toBe(0);      // stepped off the stripe
   });
 
-  it('buildings stop bolts once they have flown a few metres', () => {
+  it('shots fly through buildings: hiding behind one is no cover', () => {
     const f = field('turret', { x: 30, y: 30 });
-    // The player is behind the wall (x 40–42): the bolt splats on it.
-    expect(run(f, 1.5, () => ({ x: 60, y: 30 }))).toBe(0);
+    // The player is behind the wall (x 40–42): the bolt goes straight through it.
+    expect(run(f, 1.5, () => ({ x: 60, y: 30 }))).toBe(1);
   });
 
   it('places shooters beside the road, inside the ring, the same way for the same seed', () => {
