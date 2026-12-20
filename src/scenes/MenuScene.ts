@@ -1,4 +1,5 @@
 import { LEVELS_PER_CITY } from '../game/travel';
+import { nextName } from '../game/breakthroughTrip';
 import Phaser from 'phaser';
 import { continueCity, defaultSave, loadSave, writeSave } from '../game/save';
 import { CITIES } from '../map/cities';
@@ -35,7 +36,7 @@ export class MenuScene extends Phaser.Scene {
     const resumeTrip = !!save.travel && !!save.lastCity?.startsWith('w-');
     const resumeId = resumeTrip ? null : continueCity(save, CITIES.map(c => c.id));
     const rows = Math.ceil(CITIES.length / 2);
-    const contentH = 150 + (resumeId || resumeTrip ? 70 : 0) + 34 + rows * CITY_ROW + 3 * 78 + 60;
+    const contentH = 150 + (resumeId || resumeTrip ? 70 : 0) + 34 + rows * CITY_ROW + 4 * 78 + 60;
     let y = Math.max(20, (H - contentH) / 2);
 
     text(cx, y, 'Dibo', 52, '#ff7a1a').setOrigin(0.5, 0).setStroke('#7a3200', 6);
@@ -79,6 +80,20 @@ export class MenuScene extends Phaser.Scene {
       card.on('pointerover', () => card.setFillStyle(0xeef6ff, 1));
       card.on('pointerout', () => card.setFillStyle(0xe3f2fd, 0.95));
       tap(card, () => this.scene.start('travel'));
+      y += 78;
+    }
+
+    {
+      // Breakthrough: fight across a city to the flag, then on to a harder one.
+      const card = this.add.rectangle(cx, y + 34, panelW, 66, 0xffebee, 0.95).setStrokeStyle(2, 0xc62828).setInteractive({ useHandCursor: true });
+      const left = cx - panelW / 2 + 16;
+      const run = save.breakthrough;
+      this.add.text(left, y + 12, `🚩 ${STRINGS.breakthrough}`, { fontFamily: FONT, fontSize: '19px', color: '#222', fontStyle: 'bold' });
+      this.add.text(left, y + 38, run ? STRINGS.btContinue(run.stage, nextName(run.next, id => CITIES.find(c => c.id === id)?.name ?? id)) : STRINGS.breakthroughSub,
+        { fontFamily: FONT, fontSize: '13px', color: '#6d6d6d', wordWrap: { width: panelW - 32 } });
+      card.on('pointerover', () => card.setFillStyle(0xfff5f5, 1));
+      card.on('pointerout', () => card.setFillStyle(0xffebee, 0.95));
+      tap(card, () => this.scene.start('breakthrough', {}));
       y += 78;
     }
 

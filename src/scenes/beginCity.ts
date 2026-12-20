@@ -7,10 +7,10 @@ import type { MapData } from '../map/types';
 import { safeStorage, setCtx, type Fact } from './context';
 
 /** Build the game context for a loaded map (built-in city or picked place) and start a run. */
-/** `travel`: this city is a stop on Travel the world (levels instead of the quest picker). */
-export function beginCity(scene: Phaser.Scene, city: CityDef, map: MapData, facts: Record<string, Fact>, index?: SpatialIndex, opts: { travel?: boolean } = {}): void {
+/** `travel`: this city is a stop on Travel the world (levels instead of the quest picker); `breakthrough`: a Breakthrough stage. */
+export function beginCity(scene: Phaser.Scene, city: CityDef, map: MapData, facts: Record<string, Fact>, index?: SpatialIndex, opts: { travel?: boolean; breakthrough?: boolean } = {}): void {
   const storage = safeStorage();
   const save = loadSave(storage);
-  setCtx({ city, map, storage, save, index: index ?? createSpatialIndex(map), facts, fog: createFog(map, save.fog[city.id] ?? []), ...(opts.travel ? { travel: true } : {}) });
+  setCtx({ city, map, storage, save, index: index ?? createSpatialIndex(map), facts, fog: createFog(map, save.fog[city.id] ?? []), ...(opts.travel ? { travel: true } : {}), ...(opts.breakthrough ? { breakthrough: true } : {}) });
   scene.scene.start('run');
 }

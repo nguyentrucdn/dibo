@@ -1,0 +1,175 @@
+import type { MapData, Vec2 } from '../map/types';
+import type { QuestKind } from './quests/types';
+import { createRng, type Rng } from './rng';
+
+/**
+ * Road shooters: cartoon enemies beside the streets that fire at you while you're in range. Plain data, stepped by
+ * `stepEnemies`; every random number comes from the field's own seed, so a run plays the same way for the same seed.
+ */
+export type EnemyKind = 'turret' | 'catapult' | 'spinner' | 'sniper' | 'zapper';
+export const ENEMY: Record<EnemyKind, { rangeM: number; everySec: number }> = {
+  turret: { rangeM: 60, everySec: 1.6 },
+  catapult: { rangeM: 60, everySec: 3 },
+  spinner: { rangeM: 45, everySec: 4 },
+  sniper: { rangeM: 60, everySec: 4 },
+  zapper: { rangeM: 45, everySec: 5 },
+};
+export const HIT_INVULN_SEC = 1.5;
+export const BOLT = { speed: 22, r: 2.2 }, PELLET = { speed: 12, r: 1.3 }, SNIPE = { speed: 60, r: 1.2 };
+export const MELON_SEC = 1.5, MELON_R = 4, MELON_LEAD_SEC = 1.2;
+export const SPIRAL_WAVES = 3, SPIRAL_PELLETS = 8, SPIRAL_GAP_SEC = 0.25, SPIRAL_TURN = 0.25;
+export const AIM_SEC = 1, AIM_LOCK_SEC = 0.25;
+export const ZAP_WARN_SEC = 1.2, ZAP_BEAM_SEC = 0.8, ZAP_LEN_M = 30, ZAP_HALF_W = 1.8;
+/** Shots fly this far before a building can stop them (so a shooter beside a wall can still fire past it). */
+const CLEAR_M = 3;
+
+export type Enemy = {
+  id: number; kind: EnemyKind; pos: Vec2; cd: number;
+  /** Spinner: waves left in this burst, time to the next one, and the spiral's turn. */
+  burst: number; waveCd: number; phase: number;
+  /** Sniper: the aiming line's direction (radians) and time to the shot. */
+  aim?: { dir: number; leftSec: number };
+  /** Zapper: the stripe, its warning time left, then the beam's. */
+  zap?: { a: Vec2; b: Vec2; warnSec: number; beamSec: number };
+  /** Breakthrough: shooters can be destroyed (hit points) and frozen (no firing while it lasts). */
+  hp?: number; frozenSec?: number;
+};
+export type BulletKind = 'bolt' | 'pellet' | 'snipe';
+export type Bullet = { kind: BulletKind; pos: Vec2; vel: Vec2; r: number; leftM: number; flownM: number };
+/** A catapult melon in the air: it lands on `to` when `leftSec` runs out. */
+export type Melon = { from: Vec2; to: Vec2; leftSec: number };
+/** `graceSec`: nobody fires until it runs out (a run's first seconds, so you can get going). */
+export type EnemyField = { enemies: Enemy[]; bullets: Bullet[]; melons: Melon[]; invulnSec: number; hits: number; nextId: number; seed: number; graceSec: number };
+export const START_GRACE_SEC = 3;
+
+export const newField = (seed: number, graceSec = 0): EnemyField => ({ enemies: [], bullets: [], melons: [], invulnSec: 0, hits: 0, nextId: 1, seed: seed >>> 0 || 1, graceSec });
+/** The field's own random numbers. */
+const rnd = (f: EnemyField) => { f.seed = (Math.imul(f.seed, 1103515245) + 12345) >>> 0; return f.seed / 2 ** 32; };
+
+export function addEnemy(f: EnemyField, kind: EnemyKind, pos: Vec2): Enemy {
+  const e: Enemy = { id: f.nextId++, kind, pos: { ...pos }, cd: ENEMY[kind].everySec * (0.3 + 0.7 * rnd(f)), burst: 0, waveCd: 0, phase: 0 };
+  f.enemies.push(e);
+  return e;
+}
+
+export const kindsForLevel = (level: number): EnemyKind[] =>
+  (['turret', 'catapult', 'spinner', 'sniper', 'zapper'] as const).filter((_, i) => i < 2 || level >= i + 1);
+export const countForLevel = (level: number) => Math.min(8, 2 + Math.floor((Math.max(1, level) - 1) / 2));
+
+const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
+const toward = (a: Vec2, b: Vec2) => Math.atan2(b.y - a.y, b.x - a.x);
+function distToSeg(p: Vec2, a: Vec2, b: Vec2): number {
+  const dx = b.x - a.x, dy = b.y - a.y, L = dx * dx + dy * dy;
+  const t = L ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)) : 0;
+  return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
+}
+const shoot = (f: EnemyField, kind: BulletKind, from: Vec2, dir: number, spec: { speed: number; r: number }, leftM: number) =>
+  f.bullets.push({ kind, pos: { ...from }, vel: { x: Math.cos(dir) * spec.speed, y: Math.sin(dir) * spec.speed }, r: spec.r, leftM, flownM: 0 });
+
+/**
+ * One step: shooters in range fire (each its own way), shots fly, melons land, beams burn. `solid` says where buildings
+ * are. Returns `hit` once per hit; after a hit you can't be hit again for HIT_INVULN_SEC.
+ */
+export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, solid: (p: Vec2) => boolean): { hit: boolean } {
+  let hit = false;
+  f.invulnSec = Math.max(0, f.invulnSec - dt);
+  if (f.graceSec > 0) { f.graceSec = Math.max(0, f.graceSec - dt); return { hit: false }; }
+  for (const e of f.enemies) {
+    if (e.frozenSec && e.frozenSec > 0) { e.frozenSec = Math.max(0, e.frozenSec - dt); continue; }
+    const spec = ENEMY[e.kind], inRange = dist(e.pos, player) <= spec.rangeM;
+    e.cd = Math.max(0, e.cd - dt);
+    const ready = e.cd === 0 && inRange;
+    if (e.kind === 'turret' && ready) { shoot(f, 'bolt', e.pos, toward(e.pos, player), BOLT, spec.rangeM + 15); e.cd = spec.everySec; }
+    if (e.kind === 'catapult' && ready) {
+      f.melons.push({ from: { ...e.pos }, to: { x: player.x + vel.x * MELON_LEAD_SEC, y: player.y + vel.y * MELON_LEAD_SEC }, leftSec: MELON_SEC });
+      e.cd = spec.everySec;
+    }
+    if (e.kind === 'spinner') {
+      if (ready && e.burst === 0) { e.burst = SPIRAL_WAVES; e.waveCd = 0; e.cd = spec.everySec; }
+      if (e.burst > 0) {
+        e.waveCd -= dt;
+        if (e.waveCd <= 0) {
+          for (let k = 0; k < SPIRAL_PELLETS; k++) shoot(f, 'pellet', e.pos, e.phase + (k * Math.PI * 2) / SPIRAL_PELLETS, PELLET, spec.rangeM + 10);
+          e.phase += SPIRAL_TURN; e.burst -= 1; e.waveCd = SPIRAL_GAP_SEC;
+        }
+      }
+    }
+    if (e.kind === 'sniper') {
+      if (e.aim) {
+        e.aim.leftSec -= dt;
+        if (e.aim.leftSec > AIM_LOCK_SEC) e.aim.dir = toward(e.pos, player);
+        if (e.aim.leftSec <= 0) { shoot(f, 'snipe', e.pos, e.aim.dir, SNIPE, spec.rangeM + 20); e.aim = undefined; e.cd = spec.everySec; }
+      } else if (ready) e.aim = { dir: toward(e.pos, player), leftSec: AIM_SEC };
+    }
+    if (e.kind === 'zapper') {
+      if (e.zap) {
+        const z = e.zap;
+        if (z.warnSec > 0) z.warnSec -= dt;
+        else {
+          if (distToSeg(player, z.a, z.b) <= ZAP_HALF_W) hit = true;
+          z.beamSec -= dt;
+          if (z.beamSec <= 0) { e.zap = undefined; e.cd = spec.everySec; }
+        }
+      } else if (ready) {
+        const d = toward(e.pos, player);
+        e.zap = { a: { ...e.pos }, b: { x: e.pos.x + Math.cos(d) * ZAP_LEN_M, y: e.pos.y + Math.sin(d) * ZAP_LEN_M }, warnSec: ZAP_WARN_SEC, beamSec: ZAP_BEAM_SEC };
+      }
+    }
+  }
+  // Shots fly in ≤ 1 m steps so they can't skip past you.
+  f.bullets = f.bullets.filter(b => {
+    const speed = Math.hypot(b.vel.x, b.vel.y);
+    let travel = Math.min(speed * dt, b.leftM);
+    b.leftM -= travel;
+    while (travel > 0) {
+      const st = Math.min(1, travel); travel -= st;
+      b.pos = { x: b.pos.x + (b.vel.x / speed) * st, y: b.pos.y + (b.vel.y / speed) * st };
+      b.flownM += st;
+      if (b.flownM > CLEAR_M && solid(b.pos)) return false;
+      if (dist(b.pos, player) <= b.r) { hit = true; return false; }
+    }
+    return b.leftM > 0;
+  });
+  f.melons = f.melons.filter(m => {
+    m.leftSec -= dt;
+    if (m.leftSec > 0) return true;
+    if (dist(m.to, player) <= MELON_R) hit = true;
+    return false;
+  });
+  if (!hit || f.invulnSec > 0) return { hit: false };
+  f.invulnSec = HIT_INVULN_SEC; f.hits += 1;
+  return { hit: true };
+}
+
+/** A spot beside a road, `minM`–`maxM` from `center` (on the pavement, either side), or null if no road is there. */
+export function roadsideSpot(map: MapData, rng: Rng, center: Vec2, minM: number, maxM: number): Vec2 | null {
+  const cands: { p: Vec2; dir: number; w: number }[] = [];
+  // Points every ~10 m along every street (long straight segments would otherwise only offer their middle).
+  for (const r of map.roads) for (let i = 0; i + 1 < r.pts.length; i++) {
+    const a = r.pts[i], b = r.pts[i + 1], n = Math.max(1, Math.round(dist(a, b) / 10)), dir = toward(a, b);
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) / n, p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, d = dist(p, center);
+      if (d >= minM && d <= maxM) cands.push({ p, dir, w: r.widthM });
+    }
+  }
+  if (!cands.length) return null;
+  const c = cands[Math.floor(rng() * cands.length)], side = rng() < 0.5 ? 1 : -1, off = c.w / 2 + 2.5;
+  return { x: c.p.x - Math.sin(c.dir) * off * side, y: c.p.y + Math.cos(c.dir) * off * side };
+}
+
+/** The solo quests that come with shooters (fights have monsters; races stay fair). */
+export const ENEMY_QUESTS: QuestKind[] = ['classic', 'batch', 'combo', 'taxi', 'pup'];
+/** What a hit costs in those quests. */
+export const SHOT_PENALTY_SEC = 5, SHOT_MOOD = -15, SHOT_WOBBLE_SEC = 0.6;
+const SAFE_START_M = 40, NEAR_M = 150;
+
+/** Shooters for a run at `level`: placed beside roads near the start and the stops, never right on top of the start. */
+export function fieldForRun(map: MapData, seed: number, level: number, start: Vec2, near: Vec2[]): EnemyField {
+  const f = newField(seed, START_GRACE_SEC), rng = createRng(seed ^ 0x2545f491);
+  const kinds = kindsForLevel(level), centers = [start, ...near];
+  for (let tries = 0; f.enemies.length < countForLevel(level) && tries < 200; tries++) {
+    const spot = roadsideSpot(map, rng, centers[Math.floor(rng() * centers.length)], 15, NEAR_M);
+    if (spot && dist(spot, start) >= SAFE_START_M) addEnemy(f, kinds[f.enemies.length % kinds.length], spot);
+  }
+  return f;
+}

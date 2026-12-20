@@ -37,6 +37,7 @@ export class QuestScene extends Phaser.Scene {
       { choice: 'taxi', title: STRINGS.questTaxi, blurb: STRINGS.questTaxiBlurb },
       { choice: 'pup', title: STRINGS.questPup, blurb: STRINGS.questPupBlurb },
       { choice: 'race', title: STRINGS.questRace, blurb: STRINGS.questRaceBlurb },
+      { choice: 'survival', title: STRINGS.questSurvival, blurb: STRINGS.questSurvivalBlurb },
       { choice: 'surprise', title: STRINGS.questSurprise, blurb: STRINGS.questSurpriseBlurb },
     ];
     const W = this.scale.width, H = this.scale.height, cx = W / 2;

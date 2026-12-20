@@ -142,7 +142,7 @@ describe('quest settings and best chain', () => {
   });
   it('resolveQuest: surprise picks each quest kind across seeds; others pass through', () => {
     const seen = new Set(Array.from({ length: 80 }, (_, i) => resolveQuest('surprise', createRng(i))));
-    expect([...seen].sort()).toEqual(['batch', 'classic', 'combo', 'fight', 'pup', 'race', 'taxi']);
+    expect([...seen].sort()).toEqual(['batch', 'classic', 'combo', 'fight', 'pup', 'race', 'survival', 'taxi']);
     expect(resolveQuest('batch', createRng(1))).toBe('batch');
   });
   it('recordChain: first chain is a new best; lower is not; per city', () => {

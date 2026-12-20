@@ -9,3 +9,14 @@ describe('scooter art', () => {
     expect(atob(svgDataUri(SCOOTER_SVG).split(',')[1])).toBe(SCOOTER_SVG);
   });
 });
+
+import { AMBULANCE_SVG, ICECREAM_SVG, SPORTS_SVG, TRUCK_SVG } from '../../src/render/vehicleArt';
+describe('vehicle art', () => {
+  it('the new vehicles are ASCII 128×128 SVGs that round-trip through a data URI', () => {
+    for (const s of [SPORTS_SVG, AMBULANCE_SVG, ICECREAM_SVG, TRUCK_SVG]) {
+      expect(s).toMatch(/^<svg [^>]*viewBox="0 0 128 128"/);
+      expect(/^[\x20-\x7e]*$/.test(s)).toBe(true);
+      expect(atob(svgDataUri(s).split(',')[1])).toBe(s);
+    }
+  });
+});

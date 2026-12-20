@@ -133,3 +133,37 @@ export function stepToward(g: RoadGraph, m: Walker, targets: number[], final: Ve
 export function stepOnRoads(g: RoadGraph, m: Walker, player: Vec2, speed: number, dt: number): void {
   stepToward(g, m, [nearestNode(g, player)], player, speed, dt, FINAL_APPROACH_M);
 }
+
+const mains = new WeakMap<RoadGraph, Uint8Array>();
+/** Which nodes belong to the biggest connected piece of the street network (1 = yes). */
+export function mainNetwork(g: RoadGraph): Uint8Array {
+  const hit = mains.get(g);
+  if (hit) return hit;
+  const comp = new Int32Array(g.nodes.length).fill(-1), sizes: number[] = [];
+  for (let s = 0; s < g.nodes.length; s++) {
+    if (comp[s] >= 0) continue;
+    const c = sizes.length, stack = [s];
+    comp[s] = c; sizes.push(0);
+    while (stack.length) {
+      const i = stack.pop()!;
+      sizes[c] += 1;
+      for (const e of g.adj[i]) if (comp[e.to] < 0) { comp[e.to] = c; stack.push(e.to); }
+    }
+  }
+  const best = sizes.indexOf(Math.max(...sizes, 0)), out = new Uint8Array(g.nodes.length);
+  for (let i = 0; i < out.length; i++) out[i] = comp[i] === best ? 1 : 0;
+  mains.set(g, out);
+  return out;
+}
+
+/** The node nearest `p` on the biggest connected street network. */
+export function nearestMainNode(g: RoadGraph, p: Vec2): number {
+  const main = mainNetwork(g);
+  let best = 0, bd = Infinity;
+  for (let i = 0; i < g.nodes.length; i++) {
+    if (!main[i]) continue;
+    const q = g.nodes[i], dd = (q.x - p.x) ** 2 + (q.y - p.y) ** 2;
+    if (dd < bd) { bd = dd; best = i; }
+  }
+  return best;
+}

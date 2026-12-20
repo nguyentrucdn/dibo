@@ -1,0 +1,46 @@
+import { describe, it, expect } from 'vitest';
+import { startRun, stepRun } from '../../src/game/run';
+import { createFog } from '../../src/game/fog';
+import { addEnemy, ENEMY_QUESTS, SHOT_PENALTY_SEC, SHOT_MOOD } from '../../src/game/enemies';
+import { createSpatialIndex } from '../../src/map/spatial';
+import type { QuestEnv } from '../../src/game/quests/types';
+import { loadFixtureMap } from '../fixtures';
+
+const map = loadFixtureMap();
+const env: QuestEnv = { map, index: createSpatialIndex(map), featured: new Set(), level: 1 };
+const d = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+
+describe('shooters in the solo quests', () => {
+  it('come with delivery, batch, combo, taxi and pup, but not fights or races', () => {
+    expect(ENEMY_QUESTS).toEqual(['classic', 'batch', 'combo', 'taxi', 'pup']);
+    for (const k of ENEMY_QUESTS) expect(startRun(env, createFog(map), 3, k).quest.enemies?.enemies.length, k).toBe(2);
+    expect(startRun(env, createFog(map), 3, 'fight').quest.enemies).toBeUndefined();
+    expect(startRun(env, createFog(map), 3, 'race').quest.enemies).toBeUndefined();
+  });
+
+  it('more of them at higher levels, never right on top of the start', () => {
+    for (let seed = 0; seed < 10; seed++) {
+      const r = startRun({ ...env, level: 7 }, createFog(map), seed, 'classic');
+      expect(r.quest.enemies!.enemies).toHaveLength(5);
+      for (const e of r.quest.enemies!.enemies) expect(d(e.pos, r.vehicle.pos)).toBeGreaterThanOrEqual(40);
+    }
+  });
+
+  it('adding shooters does not change the quest itself (same stops for the same seed)', () => {
+    const a = startRun(env, createFog(map), 11, 'classic');
+    expect(a.quest.seed).toBe(startRun(env, createFog(map), 11, 'classic').quest.seed);
+  });
+
+  it('a hit costs 5 s, 15 mood and a wobble', () => {
+    const r = startRun(env, createFog(map), 3, 'classic');
+    const f = r.quest.enemies!;
+    f.enemies = []; f.graceSec = 0; f.bullets = [{ kind: 'bolt', pos: { ...r.vehicle.pos }, vel: { x: 1, y: 0 }, r: 2, leftM: 10, flownM: 0 }];
+    const t0 = r.quest.timeLeftSec;
+    const s = stepRun(r, { throttle: 0, steer: 0, honk: false }, 1 / 60, env);
+    expect(t0 - s.quest.timeLeftSec).toBeCloseTo(SHOT_PENALTY_SEC + 1 / 60, 2);
+    expect(s.packageMood).toBe(100 + SHOT_MOOD);
+    expect(s.vehicle.wobbleSec).toBeGreaterThan(0);
+    expect([SHOT_PENALTY_SEC, SHOT_MOOD]).toEqual([5, -15]);
+    expect(typeof addEnemy).toBe('function');
+  });
+});

@@ -20,7 +20,7 @@ export const WEATHER: Record<WeatherKind, WeatherDef> = {
   sunny: { grip: 1, speedMul: 1, coinMul: 1, moodPerSec: 0, gusts: false, seeM: 0 },
   rain: { grip: 0.7, speedMul: 1, coinMul: 1.2, moodPerSec: 0, gusts: false, seeM: 0 },
   storm: { grip: 0.65, speedMul: 1, coinMul: 1.4, moodPerSec: 0, gusts: true, seeM: 0 },
-  fog: { grip: 1, speedMul: 1, coinMul: 1.2, moodPerSec: 0, gusts: false, seeM: 45 },
+  fog: { grip: 1, speedMul: 1, coinMul: 1.2, moodPerSec: 0, gusts: false, seeM: 80 },
   snow: { grip: 0.55, speedMul: 0.8, coinMul: 1.3, moodPerSec: 0, gusts: false, seeM: 0 },
   heat: { grip: 1, speedMul: 1, coinMul: 1.2, moodPerSec: -0.5, gusts: false, seeM: 0 },
 };

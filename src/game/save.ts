@@ -1,6 +1,7 @@
 import type { QuestKind } from './quests/types';
 import type { Rng } from './rng';
 import { cleanTravel, type TravelSave } from './travel';
+import { cleanBtSave, type BtSave } from './breakthroughTrip';
 export type SaveData = {
   version: 1; coins: number; level: number; runs: number; fog: Record<string, string[]>;
   /** Explored % per city, for the menu (added after milestone 1, so optional). */
@@ -12,6 +13,11 @@ export type SaveData = {
   bestChain?: Record<string, number>;
   /** Best street-race run per city/place: time, the path for the ghost, and which course it was on. */
   raceBest?: Record<string, RaceRecord>;
+  /** Longest Survival run per city/place, seconds. */
+  survivalBest?: Record<string, number>;
+  /** Breakthrough: the run in progress, and the best run so far. */
+  breakthrough?: BtSave;
+  breakthroughBest?: { stages: number; zaps: number };
   /** Travel the world: the trip in progress. */
   travel?: TravelSave;
 };
@@ -31,6 +37,7 @@ function isSave(v: unknown): v is SaveData {
     Object.values(s.fog).every(a => Array.isArray(a) && a.every(k => typeof k === 'string')) &&
     (s.explored === undefined || (typeof s.explored === 'object' && s.explored !== null && Object.values(s.explored).every(num))) &&
     (s.lastCity === undefined || typeof s.lastCity === 'string') &&
+    (s.survivalBest === undefined || (typeof s.survivalBest === 'object' && s.survivalBest !== null && Object.values(s.survivalBest).every(num))) &&
     (s.bestChain === undefined || (typeof s.bestChain === 'object' && s.bestChain !== null && Object.values(s.bestChain).every(num))) &&
     (s.places === undefined || (Array.isArray(s.places) && s.places.every(p =>
       typeof p === 'object' && p !== null && typeof p.id === 'string' && typeof p.name === 'string' && num(p.lat) && num(p.lon))));
@@ -55,6 +62,12 @@ const isRaceRecord = (r: unknown): r is RaceRecord => {
 
 /** A broken trip is dropped on its own, like a bad race record. */
 function cleanTrip(s: SaveData): SaveData {
+  if (s.breakthrough !== undefined) {
+    const run = cleanBtSave(s.breakthrough);
+    if (run) s = { ...s, breakthrough: run };
+    else { const { breakthrough: _b, ...rest } = s; s = rest; }
+  }
+  if (s.breakthroughBest !== undefined && !(Number.isInteger(s.breakthroughBest?.stages) && Number.isInteger(s.breakthroughBest?.zaps))) { const { breakthroughBest: _b, ...rest } = s; s = rest; }
   if (s.travel === undefined) return s;
   const travel = cleanTravel(s.travel);
   if (travel) return s;
@@ -125,7 +138,7 @@ export function cleanName(v: unknown): string | undefined {
   return n.length >= 1 && [...n].length <= NAME_MAX ? n : undefined;
 }
 export const SETTINGS_KEY = 'dibo.settings';
-const QUEST_KINDS: QuestKind[] = ['classic', 'batch', 'combo', 'fight', 'taxi', 'pup', 'race'];
+const QUEST_KINDS: QuestKind[] = ['classic', 'batch', 'combo', 'fight', 'taxi', 'pup', 'race', 'survival'];
 const QUEST_CHOICES: readonly string[] = [...QUEST_KINDS, 'surprise'];
 
 /** Each field falls back on its own, so an unknown quest never costs you your view choice. */
@@ -155,4 +168,11 @@ export function recordChain(s: SaveData, cityId: string, chain: number): { save:
   const prev = s.bestChain?.[cityId] ?? 0;
   if (chain <= prev) return { save: s, best: prev, isNewBest: false };
   return { save: { ...s, bestChain: { ...s.bestChain, [cityId]: chain } }, best: chain, isNewBest: true };
+}
+
+/** Keep a Survival time if it's this city's longest. */
+export function recordSurvival(s: SaveData, cityId: string, sec: number): { save: SaveData; best: number; isNewBest: boolean } {
+  const prev = s.survivalBest?.[cityId] ?? 0;
+  if (sec <= prev) return { save: s, best: prev, isNewBest: false };
+  return { save: { ...s, survivalBest: { ...s.survivalBest, [cityId]: sec } }, best: sec, isNewBest: true };
 }

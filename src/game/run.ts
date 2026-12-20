@@ -1,4 +1,4 @@
-import { roadAt } from '../map/spatial';
+import { roadAt, surfaceAt } from '../map/spatial';
 import type { Vec2 } from '../map/types';
 import { CHAOS_DEFS, pickChaos } from './chaos/select';
 import type { ChaosEvent } from './chaos/types';
@@ -7,6 +7,7 @@ import { QUESTS } from './quests';
 import { dist, takeRng } from './quests/common';
 import type { QuestEnv, QuestKind, QuestState, Stop } from './quests/types';
 import { stepVehicle, type DriveInput, type Vehicle } from './vehicle';
+import { ENEMY_QUESTS, SHOT_MOOD, SHOT_PENALTY_SEC, SHOT_WOBBLE_SEC, fieldForRun, stepEnemies } from './enemies';
 import { GUST_MAX_SEC, GUST_MIN_SEC, GUST_TURN, GUST_WOBBLE_SEC, WEATHER, weatherState, type Weather, type WeatherKind } from './weather';
 
 export { poiTarget } from './quests/common';
@@ -46,6 +47,8 @@ export function startRun(env: QuestEnv, fog: Fog, seed: number, kind: QuestKind,
     heading = Math.cos(along - bearing) >= 0 ? along : along + Math.PI;
   }
   const chaos = QUESTS[kind].noChaos ? [] : pickChaos(env.map, takeRng(quest), env.level, quest.totalTimeSec);
+  // Shooters by the road, seeded from the quest without drawing on its random numbers.
+  if (ENEMY_QUESTS.includes(kind) && !quest.enemies) quest.enemies = fieldForRun(env.map, quest.seed ^ 0x51ed27, env.level, start, quest.stops.map(st => st.target));
   return {
     quest,
     vehicle: { pos: { ...start }, heading, speed: 0, wobbleSec: 0 },
@@ -77,13 +80,21 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
   // Only a real crash costs anything; leaning on a wall at walking pace while turning is free.
   let bumped = false;
   const w = WEATHER[s.weather.kind];
-  const mods = { grip: w.grip, speedMul: w.speedMul };
+  const qm = def.mods?.(s.quest);
+  const mods = { grip: w.grip * (qm?.grip ?? 1), speedMul: w.speedMul * (qm?.speedMul ?? 1) };
   for (let i = 0; i < n; i++) {
     const moved = stepVehicle(s.vehicle, input, dt / n, env.index, mods);
     s.vehicle = moved.v;
     bumped ||= moved.impactSpeed >= CRASH_SPEED;
   }
   let penalty = 0, mood = w.moodPerSec * dt;
+  // Road shooters fire; a hit costs time and upsets the food (Survival counts hearts instead, in its own tick).
+  let shot = false;
+  if (s.quest.enemies) {
+    const v = s.vehicle, solid = (p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
+    shot = stepEnemies(s.quest.enemies, dt, v.pos, { x: Math.cos(v.heading) * v.speed, y: Math.sin(v.heading) * v.speed }, solid).hit;
+    if (shot) { penalty += SHOT_PENALTY_SEC; mood += SHOT_MOOD; s.vehicle = { ...s.vehicle, wobbleSec: SHOT_WOBBLE_SEC }; }
+  }
   // Storm gusts shove you sideways every few seconds.
   if (w.gusts) {
     s.weather.gustInSec -= dt;
@@ -111,7 +122,7 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
   revealAround(s.fog, s.vehicle.pos);
 
   // Space doubles as the fire button in quests that shoot; elsewhere it's the beep.
-  def.tick?.(s.quest, dt, env, { pos: s.vehicle.pos, heading: s.vehicle.heading, fire: input.honk, speed: s.vehicle.speed, crashed });
+  def.tick?.(s.quest, dt, env, { pos: s.vehicle.pos, heading: s.vehicle.heading, fire: input.honk, speed: s.vehicle.speed, crashed, shot });
   for (const stop of s.quest.stops.slice()) {
     if (s.quest.over !== false) break;
     if (stop.status !== 'active' || dist(s.vehicle.pos, stop.target) > (def.arriveM ?? ARRIVE_M)) continue;

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { joinCodeFromUrl } from './net/codes';
+import { BreakthroughScene } from './scenes/BreakthroughScene';
 import { TravelScene } from './scenes/TravelScene';
 import { BootScene } from './scenes/BootScene';
 import { FriendsScene } from './scenes/FriendsScene';
@@ -17,7 +18,7 @@ const game = new Phaser.Game({
   backgroundColor: '#e9e1c9',
   antialias: true,
   scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },
-  scene: [MenuScene, QuestScene, PlaceScene, FriendsScene, LobbyScene, BootScene, TravelScene, RunScene, HudScene, ResultScene],
+  scene: [MenuScene, QuestScene, PlaceScene, FriendsScene, LobbyScene, BootScene, TravelScene, BreakthroughScene, RunScene, HudScene, ResultScene],
 });
 
 // An invite link (?join=CODE) opens the join screen with the code filled in. The code is taken out of the address

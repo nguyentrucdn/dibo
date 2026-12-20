@@ -1,8 +1,10 @@
 import type { SpatialIndex } from '../../map/spatial';
 import type { MapData, Poi, Vec2 } from '../../map/types';
 import type { Battle } from '../battle/types';
+import type { EnemyField } from '../enemies';
+import type { BreakState, Carry } from '../breakthrough';
 
-export type QuestKind = 'classic' | 'batch' | 'combo' | 'fight' | 'taxi' | 'pup' | 'race';
+export type QuestKind = 'classic' | 'batch' | 'combo' | 'fight' | 'taxi' | 'pup' | 'race' | 'survival' | 'breakthrough';
 
 export type MonsterKind = 'slime' | 'ghost' | 'zombie' | 'brute' | 'king' | 'bat' | 'frog' | 'spider';
 /**
@@ -73,14 +75,20 @@ export type QuestState = {
   taxi?: TaxiState;
   pup?: PupState;
   race?: RaceState;
+  /** Breakthrough: the stage (vehicle, monsters, items, your shots). */
+  breakthrough?: BreakState;
+  /** Road shooters (solo quests and Survival). */
+  enemies?: EnemyField;
 };
 
-export type QuestEnv = { map: MapData; index: SpatialIndex; featured: ReadonlySet<string>; level: number };
+/** `carry`: Breakthrough's vehicle and upgrades, brought in from the last stage. */
+export type QuestEnv = { map: MapData; index: SpatialIndex; featured: ReadonlySet<string>; level: number; carry?: Carry };
 export type ArriveEffect = { resetMood?: boolean; newChaosWindowSec?: number };
 export type QuestResult = { success: boolean; stars: 0 | 1 | 2 | 3; coins: number; lines: string[]; factPoiId?: string; chain?: number };
 
 /** Per-frame input for quest logic. `crashed`: a crash this frame (the one that costs time). */
-export type TickCtx = { pos: Vec2; heading: number; fire: boolean; speed: number; crashed: boolean };
+/** `shot`: a shooter hit you this frame. */
+export type TickCtx = { pos: Vec2; heading: number; fire: boolean; speed: number; crashed: boolean; shot?: boolean };
 
 export interface QuestDef {
   kind: QuestKind;
@@ -97,6 +105,8 @@ export interface QuestDef {
   stuck?(q: QuestState): boolean;
   /** Crashes and chaos cost no seconds (races time real driving). */
   noTimePenalties?: boolean;
+  /** Driving changes for this quest (multiplied with the weather's). */
+  mods?(q: QuestState): { speedMul: number; grip: number };
   /** Stop radius in metres (default ARRIVE_M). */
   arriveM?: number;
   /** Per-frame logic for quests with moving things (fight). `fire` = Space / FIRE pressed this frame. */

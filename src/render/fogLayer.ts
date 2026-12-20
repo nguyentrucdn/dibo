@@ -5,9 +5,11 @@ import { worldBounds } from './drawMap';
 
 const PX_PER_M = 0.5;
 const BRUSH_KEY = 'fogBrush';
-const BRUSH_R_M = 45;
+const BRUSH_R_M = 55;
+/** Unexplored streets get a light paper haze: still readable, just faded until you drive there. */
+const HAZE = 0xf4eee0, HAZE_ALPHA = 0.55;
 
-/** A dark overlay with holes erased wherever the scooter has been. */
+/** A light haze over the map with soft holes erased wherever the scooter has been. */
 export class FogLayer {
   private rt: Phaser.GameObjects.RenderTexture;
   private ox: number; private oy: number;
@@ -25,7 +27,7 @@ export class FogLayer {
     }
     this.rt = scene.add.renderTexture(wb.x, wb.y, Math.ceil(wb.w * PX_PER_M), Math.ceil(wb.h * PX_PER_M))
       .setOrigin(0).setScale(1 / PX_PER_M).setDepth(5);
-    this.rt.fill(0x26303d, 0.6);
+    this.rt.fill(HAZE, HAZE_ALPHA);
     for (const s of fog.samples) if (s.revealed) this.erase(s.p);
   }
 

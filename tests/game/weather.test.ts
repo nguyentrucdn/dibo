@@ -23,7 +23,7 @@ describe('weather', () => {
     expect(WEATHER.sunny).toMatchObject({ grip: 1, speedMul: 1, coinMul: 1, moodPerSec: 0 });
     expect(WEATHER.rain).toMatchObject({ grip: 0.7, speedMul: 1, coinMul: 1.2 });
     expect(WEATHER.storm).toMatchObject({ grip: 0.65, coinMul: 1.4, gusts: true });
-    expect(WEATHER.fog).toMatchObject({ coinMul: 1.2, seeM: 45 });
+    expect(WEATHER.fog).toMatchObject({ coinMul: 1.2, seeM: 80 });
     expect(WEATHER.snow).toMatchObject({ grip: 0.55, speedMul: 0.8, coinMul: 1.3 });
     expect(WEATHER.heat).toMatchObject({ moodPerSec: -0.5, coinMul: 1.2 });
   });
@@ -65,6 +65,7 @@ describe('weather', () => {
 
   it('a heatwave spoils the food: mood drops 0.5 a second', () => {
     const s = run('heat');
+    s.quest.enemies = undefined;   // weather only: no shooters
     for (let t = 0; t < 10; t += 1 / 60) stepRun(s, { throttle: 0, steer: 0, honk: false }, 1 / 60, env);
     expect(s.packageMood).toBeCloseTo(95, 0);
   });

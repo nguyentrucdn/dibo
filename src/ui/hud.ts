@@ -21,6 +21,8 @@ type RadarAt = (p: { x: number; y: number }) => { x: number; y: number; rim: boo
 /** Screen-space overlay scene: timer, task, package mood, goal arrow, OSM credit, controls. */
 /** The fog texture: its size, and where the clear patch ends and the mist turns solid (fractions of the size). */
 const MIST_TEX = 512, MIST_CLEAR = 0.12, MIST_EDGE = 0.3;
+/** Thick enough to hide detail, thin enough that the streets still show through. */
+const MIST_ALPHA = 0.78;
 
 export class HudScene extends Phaser.Scene {
   controls!: Controls;
@@ -96,7 +98,7 @@ export class HudScene extends Phaser.Scene {
   private makeMistTexture() {
     const S = MIST_TEX, c = this.textures.createCanvas('mist', S, S)!, ctx = c.getContext();
     const g = ctx.createRadialGradient(S / 2, S / 2, S * MIST_CLEAR, S / 2, S / 2, S * MIST_EDGE);
-    g.addColorStop(0, 'rgba(222,227,234,0)'); g.addColorStop(1, 'rgba(222,227,234,0.96)');
+    g.addColorStop(0, 'rgba(222,227,234,0)'); g.addColorStop(1, `rgba(222,227,234,${MIST_ALPHA})`);
     ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
     c.refresh();
   }
@@ -118,7 +120,7 @@ export class HudScene extends Phaser.Scene {
       const half = (MIST_TEX * scale) / 2;
       this.mist.setPosition(at.x, at.y).setScale(scale);
       // Past the texture's edge the mist is solid.
-      g.fillStyle(0xdee3ea, 0.96);
+      g.fillStyle(0xdee3ea, MIST_ALPHA);
       g.fillRect(0, 0, W, Math.max(0, at.y - half)).fillRect(0, at.y + half, W, Math.max(0, H - at.y - half));
       g.fillRect(0, at.y - half, Math.max(0, at.x - half), half * 2).fillRect(at.x + half, at.y - half, Math.max(0, W - at.x - half), half * 2);
     }
@@ -169,7 +171,7 @@ export class HudScene extends Phaser.Scene {
     // Package mood bar (top-left)
     this.mood.clear();
     // Fights have hearts (in the badge) instead of a package, and Space fires instead of beeping.
-    const fighting = s.quest.kind === 'fight';
+    const fighting = s.quest.kind === 'fight' || s.quest.kind === 'breakthrough';
     const f = s.quest.fight;
     this.drawRadar(s, camRot, W < 520);
     // Big centre text: a new fight wave, or the race's 3-2-1-Go!
@@ -283,8 +285,11 @@ export class HudScene extends Phaser.Scene {
     const g = this.radar;
     g.clear();
     const f = s.quest.fight, pup = s.quest.pup;
-    if (!f && !pup) return;
+    // Survival: shooters show as red blips so you can steer clear.
+    const shooters = s.quest.kind === 'survival' || s.quest.kind === 'breakthrough' ? s.quest.enemies?.enemies ?? [] : [];
+    if (!f && !pup && !shooters.length) return;
     this.radarBase(s.vehicle.pos, s.vehicle.heading, camRot, narrow, (at, R) => {
+      for (const e of shooters) { const b = at(e.pos); g.fillStyle(0xff5252, b.rim ? 0.5 : 1).fillCircle(b.x, b.y, 3); }
       if (pup) {
         if (pup.woof) {
           const w = at(pup.woof.pos), r = 4 + (1 - pup.woof.ttl / 2.5) * 6;
