@@ -138,15 +138,30 @@ describe('Runaway pup quest', () => {
     run(q, 2, { x: p.pos.x + 152, y: p.pos.y }); expect(p.hint).toBe('same');
     run(q, 2, { x: p.pos.x + 190, y: p.pos.y }); expect(p.hint).toBe('colder');
   });
-  it('a woof pops every 5 s within 25 m of the pup', () => {
+  it('the first woof comes right away, then one every 5 s, within 25 m of the pup', () => {
     const q = P.start(henv, 3).quest; const p = q.pup!;
-    let woofs = 0, had = false;
-    for (let t = 0; t < 20.5; t += 1 / 60) {
+    const at: number[] = [];
+    let had = false;
+    for (let t = 0; t < 20.9; t += 1 / 60) {
       step(q, FAR);
-      if (p.woof && !had) { woofs++; expect(d(p.woof.pos, p.pos)).toBeLessThanOrEqual(25 + 4); }
+      if (p.woof && !had) { at.push(t); expect(d(p.woof.pos, p.pos)).toBeLessThanOrEqual(25 + 4); }
       had = !!p.woof;
     }
-    expect(woofs).toBe(4);
+    expect(at[0]).toBeLessThan(1);
+    expect(at).toHaveLength(5);
+    expect(at[1] - at[0]).toBeCloseTo(5, 1);
+  });
+  it('remembers where the last woof was heard, after the bubble fades; a new pup starts unheard', () => {
+    const q = P.start(henv, 3).quest; const p = q.pup!;
+    expect(p.heard).toBeNull();
+    run(q, 1, FAR);
+    const spot = { ...p.woof!.pos };
+    run(q, 3, FAR);                                  // the bubble is gone (2.5 s)…
+    expect(p.woof).toBeNull();
+    expect(p.heard).toEqual(spot);                   // …but you still know where it came from
+    step(q, p.pos);                                  // caught: the next pup hasn't woofed yet
+    expect(p.caught).toBe(1);
+    expect(p.heard).toBeNull();
   });
   it('result: coins 15 per pup (+2 per second left when all 3 are caught); stars by time left', () => {
     const q = P.start(henv, 1).quest;

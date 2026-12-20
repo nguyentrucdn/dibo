@@ -10,6 +10,8 @@ export const PUP_TIME_SEC = 240, PUPS = 3;
 export const WANDER_SPEED = 4, FLEE_SPEED = 9, TIRED_SPEED = 5;
 export const FLEE_M = 35, CATCH_M = 4, SEE_M = 60;
 export const WOOF_EVERY_SEC = 5, WOOF_JITTER_M = 25;
+/** A new pup woofs almost at once, so there's always somewhere to head for. */
+const FIRST_WOOF_SEC = 0.5;
 export const FLEE_MAX_SEC = 6, TIRED_SEC = 3;
 const SPAWN_MIN_M = 150, SPAWN_MAX_M = 300, GOAL_MIN_M = 60, GOAL_MAX_M = 200;
 const SNIFF_MIN_SEC = 1, SNIFF_MAX_SEC = 2, REST_SEC = 1.5, WOOF_TTL_SEC = 2.5;
@@ -46,7 +48,7 @@ function freshPup(g: RoadGraph, rng: Rng, player: Vec2, caught: number): PupStat
   const at = spawnNode(g, rng, player);
   return {
     pos: { ...g.nodes[at] }, from: at, to: at, goal: at, mode: 'sniff', modeSec: SNIFF_MIN_SEC, fleeSec: 0, caught,
-    woof: null, woofInSec: WOOF_EVERY_SEC, poof: null, hint: 'same', hintClock: 0, lastDist: dist(player, g.nodes[at]),
+    woof: null, woofInSec: FIRST_WOOF_SEC, heard: null, poof: null, hint: 'same', hintClock: 0, lastDist: dist(player, g.nodes[at]),
   };
 }
 
@@ -138,6 +140,7 @@ export const pup: QuestDef = {
     if (p.woofInSec <= EPS) {
       const rng = takeRng(q), a = rng() * Math.PI * 2, r = rng() * WOOF_JITTER_M;
       p.woof = { pos: { x: p.pos.x + Math.cos(a) * r, y: p.pos.y + Math.sin(a) * r }, ttl: WOOF_TTL_SEC };
+      p.heard = { ...p.woof.pos };
       p.woofInSec += WOOF_EVERY_SEC;
     }
     p.hintClock += dt;

@@ -42,7 +42,8 @@ export class CitiesScene extends Phaser.Scene {
       const card = this.add.rectangle(x + colW / 2, top + 39, colW, 78, 0xfff8e1, 0.95).setStrokeStyle(2, 0xf9a825).setInteractive({ useHandCursor: true });
       this.add.text(x + 12, top + 9, `🌍 ${STRINGS.anywhereCard}`, { fontFamily: FONT, fontSize: '17px', color: '#222', fontStyle: 'bold', wordWrap: { width: colW - 24 } });
       this.add.text(x + 12, top + 33, STRINGS.anywhereSub, { fontFamily: FONT, fontSize: '12px', color: '#6d6d6d', wordWrap: { width: colW - 24 }, maxLines: 2 });
-      tap(card, () => this.scene.start('place'));
+      // `{}`: started with no data, Phaser hands the screen last visit's place (and it would download it again).
+      tap(card, () => this.scene.start('place', {}));
     }
     y += rows * CITY_ROW;
     const back = this.add.text(cx, y + 8, STRINGS.back, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5, 0).setInteractive({ useHandCursor: true });

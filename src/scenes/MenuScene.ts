@@ -87,7 +87,7 @@ export class MenuScene extends Phaser.Scene {
       battle: () => this.scene.start('quest', { group: 'battle' }),
       challenges: () => this.scene.start('quest', { group: 'challenges' }),
       travel: () => this.scene.start('travel'),
-      friends: () => this.scene.start('friends'),
+      friends: () => this.scene.start('friends', {}),   // fresh: not last visit's code or error
       records: () => this.scene.start('records'),
     };
     tiles.forEach((t, i) => {

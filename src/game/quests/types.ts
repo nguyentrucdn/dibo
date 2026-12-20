@@ -34,6 +34,8 @@ export type PupMode = 'wander' | 'sniff' | 'flee' | 'tired';
 export type PupState = {
   pos: Vec2; from: number; to: number; goal: number; mode: PupMode; modeSec: number; fleeSec: number; caught: number;
   woof: { pos: Vec2; ttl: number } | null; woofInSec: number;
+  /** Where the last woof came from (stays after the bubble fades, for the arrow); null until this pup woofs. */
+  heard: Vec2 | null;
   /** A heart where the last pup was caught, fading out. */
   poof: { pos: Vec2; ttl: number } | null;
   hint: 'warmer' | 'colder' | 'same'; hintClock: number; lastDist: number;
