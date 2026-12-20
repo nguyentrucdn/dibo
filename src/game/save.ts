@@ -127,8 +127,8 @@ export function addRecentPlace(s: SaveData, place: SavedPlace): SaveData {
 
 /** Preferences live apart from progress, so New game doesn't reset them. */
 export type QuestChoice = QuestKind | 'surprise';
-/** `name` is the player name for games with friends (1–12 characters, trimmed); unset until first asked. */
-export type Settings = { view: 'map' | 'follow'; quest: QuestChoice; name?: string };
+/** `name` is the player name for games with friends (1–12 characters, trimmed); unset until first asked. `sound`: false = muted (unset = on). */
+export type Settings = { view: 'map' | 'follow'; quest: QuestChoice; name?: string; sound?: boolean };
 export const NAME_MAX = 12;
 
 /** A usable player name (trimmed, 1–12 characters), or undefined. */
@@ -153,6 +153,7 @@ export function loadSettings(storage: Storage): Settings {
     view: v.view === 'follow' ? 'follow' : 'map',
     quest: typeof v.quest === 'string' && QUEST_CHOICES.includes(v.quest) ? (v.quest as QuestChoice) : 'classic',
     ...(name ? { name } : {}),
+    ...(v.sound === false ? { sound: false } : {}),
   };
 }
 

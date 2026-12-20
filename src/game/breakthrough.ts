@@ -1,3 +1,4 @@
+import { pushFx, type Fx } from './fx';
 import type { MapData, Vec2 } from '../map/types';
 import { MONSTERS, SHOTS_AT, cooldownFor } from './battle/battle';
 import { HIT_INVULN_SEC, addEnemy, kindsForLevel, newField, roadsideSpot, START_GRACE_SEC, type EnemyField, type EnemyKind } from './enemies';
@@ -24,6 +25,8 @@ export const newCarry = (vehicle: VehicleId): Carry => ({ vehicle, stage: 1, hea
 export type BreakState = Carry & {
   maxHearts: number; monsters: BMonster[]; shots: BShot[]; items: BItem[]; poofs: Poof[];
   fireCd: number; healIn: number; nextId: number; seed: number;
+  /** What happened, for effects and sound only. */
+  fx: Fx[];
 };
 
 export const WAKE_M = 45, CHASE_MUL = 1.3, SAFE_START_M = 60;
@@ -66,7 +69,7 @@ export function startBreakthrough(env: QuestEnv, seed: number, carry: Carry): { 
   };
   const state: BreakState = {
     ...carry, maxHearts: VEHICLES[carry.vehicle].hearts, monsters: [], shots: [], items: [], poofs: [],
-    fireCd: 0, healIn: VEHICLES[carry.vehicle].healEverySec, nextId: 1, seed: (seed ^ 0x3c6ef372) >>> 0 || 1,
+    fireCd: 0, fx: [], healIn: VEHICLES[carry.vehicle].healEverySec, nextId: 1, seed: (seed ^ 0x3c6ef372) >>> 0 || 1,
   };
   const kinds = monsterKindsFor(s);
   for (let tries = 0; state.monsters.length < monsterCount(s) && tries < 400; tries++) {
@@ -117,8 +120,12 @@ const poof = (b: BreakState, pos: Vec2) => b.poofs.push({ pos: { ...pos }, ttl: 
 function maybeDrop(b: BreakState, pos: Vec2) {
   if (rnd(b) < DROP_CHANCE) b.items.push({ id: b.nextId++, kind: ITEMS[Math.floor(rnd(b) * ITEMS.length)], pos: { ...pos } });
 }
-/** A hit: the shield takes it first, then a heart. */
-function hurt(b: BreakState) { if (b.shield > 0) b.shield -= 1; else b.hearts = Math.max(0, b.hearts - 1); }
+/** A hit: the shield takes it first, then a heart. `shot`: a road shooter's hit (the field has already said 'hurt'). */
+function hurt(b: BreakState, pos: Vec2, shot: boolean) {
+  if (b.shield > 0) { b.shield -= 1; pushFx(b.fx, { k: 'block', pos: { ...pos } }); return; }
+  b.hearts = Math.max(0, b.hearts - 1);
+  if (!shot) pushFx(b.fx, { k: 'hurt', pos: { ...pos } });
+}
 
 export type BreakCtx = { pos: Vec2; heading: number; speed: number; fire: boolean; shot: boolean };
 
@@ -126,7 +133,7 @@ export type BreakCtx = { pos: Vec2; heading: number; speed: number; fire: boolea
 export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: QuestEnv, ctx: BreakCtx): { dead: boolean } {
   const v = VEHICLES[b.vehicle], g = roadGraph(env.map);
   const solid = (p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
-  if (ctx.shot) hurt(b);
+  if (ctx.shot) hurt(b, ctx.pos, true);
   b.poofs = b.poofs.map(p => ({ ...p, ttl: p.ttl - dt })).filter(p => p.ttl > 0);
   // The ambulance patches itself up.
   if (v.healEverySec > 0) {
@@ -143,6 +150,7 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
       b.shots.push({ pos: { x: ctx.pos.x + dir.x * MUZZLE_M, y: ctx.pos.y + dir.y * MUZZLE_M }, dir, leftM: SHOT_RANGE_M, power: v.power, big: b.weapon >= 4, flownM: 0 });
     }
     b.fireCd = cooldownFor(b.weapon) * v.fireMul;
+    pushFx(b.fx, { k: 'shoot', pos: { x: ctx.pos.x + Math.cos(ctx.heading) * MUZZLE_M, y: ctx.pos.y + Math.sin(ctx.heading) * MUZZLE_M }, dir: ctx.heading });
   }
   // Goo flies in ≤ 1 m steps: it splats on buildings, monsters and shooters.
   b.shots = b.shots.filter(s => {
@@ -156,14 +164,15 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
       if (m) {
         m.hp -= s.power; m.awake = true;
         if (v.freeze) m.frozenSec = FREEZE_MONSTER_SEC;
-        if (m.hp <= 0) { b.monsters = b.monsters.filter(x => x !== m); b.zaps += 1; poof(b, m.pos); if (MONSTERS[m.kind].tier >= 2) maybeDrop(b, m.pos); }
+        if (m.hp <= 0) { b.monsters = b.monsters.filter(x => x !== m); b.zaps += 1; poof(b, m.pos); pushFx(b.fx, { k: 'pop', pos: { ...m.pos } }); if (MONSTERS[m.kind].tier >= 2) maybeDrop(b, m.pos); }
         return false;
       }
       const e = f.enemies.find(x => dist(x.pos, s.pos) <= SHOOTER_HIT_R);
       if (e) {
         e.hp = (e.hp ?? 1) - s.power;
         if (v.freeze) e.frozenSec = FREEZE_SHOOTER_SEC;
-        if (e.hp <= 0) { f.enemies = f.enemies.filter(x => x !== e); b.zaps += 1; poof(b, e.pos); maybeDrop(b, e.pos); }
+        if (e.hp <= 0) { f.enemies = f.enemies.filter(x => x !== e); b.zaps += 1; poof(b, e.pos); maybeDrop(b, e.pos); pushFx(b.fx, { k: 'boom', pos: { ...e.pos } }); }
+        else pushFx(b.fx, { k: 'ding', pos: { ...e.pos } });
         return false;
       }
     }
@@ -180,10 +189,10 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
       if (dd > 1e-9) m.pos = { x: m.pos.x + ((ctx.pos.x - m.pos.x) / dd) * st, y: m.pos.y + ((ctx.pos.y - m.pos.y) / dd) * st };
     } else stepOnRoads(g, m, ctx.pos, speed, dt);
     if (dist(m.pos, ctx.pos) > TOUCH_R * MONSTERS[m.kind].size) continue;
-    if (crushes(b.vehicle, MONSTERS[m.kind].tier, ctx.speed)) { b.monsters = b.monsters.filter(x => x !== m); b.zaps += 1; poof(b, m.pos); continue; }
+    if (crushes(b.vehicle, MONSTERS[m.kind].tier, ctx.speed)) { b.monsters = b.monsters.filter(x => x !== m); b.zaps += 1; poof(b, m.pos); pushFx(b.fx, { k: 'pop', pos: { ...m.pos } }); continue; }
     if (f.invulnSec > 0) continue;
     b.monsters = b.monsters.filter(x => x !== m); poof(b, m.pos);
-    f.invulnSec = HIT_INVULN_SEC; hurt(b);
+    f.invulnSec = HIT_INVULN_SEC; hurt(b, ctx.pos, false);
   }
   // Items.
   b.items = b.items.filter(it => {
@@ -192,7 +201,7 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
     if (it.kind === 'blaster') b.weapon = Math.min(ITEM_CAPS.weapon, b.weapon + 1);
     if (it.kind === 'engine') b.engine = Math.min(ITEM_CAPS.engine, b.engine + 1);
     if (it.kind === 'shield') b.shield = Math.min(ITEM_CAPS.shield, b.shield + SHIELD_PER_ITEM);
-    poof(b, it.pos);
+    poof(b, it.pos); pushFx(b.fx, { k: 'pickup', pos: { ...it.pos } });
     return false;
   });
   return { dead: b.hearts <= 0 };

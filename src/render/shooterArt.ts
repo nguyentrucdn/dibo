@@ -1,0 +1,120 @@
+import type { EnemyKind } from '../game/enemies';
+
+/**
+ * War & sci-fi art for the road shooters: top-down SVG, a 128×128 base and (except the zapper) a 128×32 gun that
+ * turns to aim. The gun faces +x and pivots at (16, 16), which sits on the base's centre.
+ */
+const base = (defs: string, body: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128"><defs>${defs}</defs>${body}</svg>`;
+const gun = (defs: string, body: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 32" width="128" height="32"><defs>${defs}</defs>${body}</svg>`;
+const radial = (id: string, a: string, b: string) =>
+  `<radialGradient id="${id}" cx="0.4" cy="0.35" r="0.7"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></radialGradient>`;
+const linear = (id: string, a: string, b: string, c: string) =>
+  `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="0.5" stop-color="${b}"/><stop offset="1" stop-color="${c}"/></linearGradient>`;
+const glow = (id: string, c: string) =>
+  `<radialGradient id="${id}"><stop offset="0" stop-color="#ffffff"/><stop offset="0.35" stop-color="${c}"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`;
+const shadow = '<ellipse cx="68" cy="70" rx="56" ry="54" fill="#000" opacity="0.25"/>';
+
+/** Points of a regular polygon around (64, 64). */
+const poly = (n: number, r: number, turn = 0) =>
+  Array.from({ length: n }, (_, i) => {
+    const a = turn + (i * Math.PI * 2) / n;
+    return `${(64 + Math.cos(a) * r).toFixed(1)},${(64 + Math.sin(a) * r).toFixed(1)}`;
+  }).join(' ');
+const rivets = (n: number, r: number) =>
+  Array.from({ length: n }, (_, i) => {
+    const a = (i * Math.PI * 2) / n + Math.PI / n;
+    return `<circle cx="${(64 + Math.cos(a) * r).toFixed(1)}" cy="${(64 + Math.sin(a) * r).toFixed(1)}" r="2.6" fill="#c9cfb6" stroke="#262a1f" stroke-width="1"/>`;
+  }).join('');
+/** Sandbags in a ring. */
+const sandbags = (n: number, r: number) =>
+  Array.from({ length: n }, (_, i) => {
+    const a = (i * 360) / n, x = 64 + Math.cos((a * Math.PI) / 180) * r, y = 64 + Math.sin((a * Math.PI) / 180) * r;
+    return `<ellipse cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" rx="13" ry="8" transform="rotate(${(a + 90).toFixed(0)} ${x.toFixed(1)} ${y.toFixed(1)})" fill="url(#bag)" stroke="#5b4a2c" stroke-width="2"/>`;
+  }).join('');
+
+/** Armoured gun emplacement: riveted octagon, hazard-striped rim, red sensor eye. */
+const TURRET_BASE = base(
+  linear('plate', '#7c8668', '#5a6349', '#3b4230') + glow('eye', '#ff1744') +
+  '<pattern id="haz" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="16" height="16" fill="#ffc400"/><rect width="8" height="16" fill="#1b1b1b"/></pattern>',
+  shadow +
+  `<polygon points="${poly(8, 60, Math.PI / 8)}" fill="url(#haz)" stroke="#111" stroke-width="3"/>` +
+  `<polygon points="${poly(8, 50, Math.PI / 8)}" fill="url(#plate)" stroke="#20241a" stroke-width="3"/>` +
+  `<polygon points="${poly(8, 34, Math.PI / 8)}" fill="none" stroke="#2e3426" stroke-width="2"/>` + rivets(8, 43) +
+  '<circle cx="64" cy="64" r="20" fill="#3a4130" stroke="#1d2117" stroke-width="2"/>' +
+  '<circle cx="96" cy="64" r="11" fill="url(#eye)"/><circle cx="96" cy="64" r="4" fill="#fff"/>');
+/** Twin-barrel autocannon on a round mount. */
+const TURRET_GUN = gun(
+  linear('steel', '#b0bec5', '#607d8b', '#37474f'),
+  '<rect x="18" y="7" width="98" height="6" rx="2" fill="url(#steel)" stroke="#1c262b" stroke-width="1.5"/>' +
+  '<rect x="18" y="19" width="98" height="6" rx="2" fill="url(#steel)" stroke="#1c262b" stroke-width="1.5"/>' +
+  '<rect x="108" y="5" width="10" height="10" rx="2" fill="#263238"/><rect x="108" y="17" width="10" height="10" rx="2" fill="#263238"/>' +
+  '<rect x="30" y="4" width="36" height="24" rx="5" fill="#546e7a" stroke="#1c262b" stroke-width="2"/>' +
+  '<circle cx="16" cy="16" r="14" fill="#455a64" stroke="#1c262b" stroke-width="2.5"/><circle cx="16" cy="16" r="5" fill="#ff5252"/>');
+
+/** Mortar pit: a ring of sandbags round a dark pit with an ammo crate. */
+const MORTAR_BASE = base(
+  linear('bag', '#e3cf9c', '#c9b07a', '#9c8452') + radial('pit', '#4e4636', '#1f1a12'),
+  shadow + '<circle cx="64" cy="64" r="44" fill="url(#pit)"/>' + sandbags(11, 46) +
+  '<rect x="24" y="80" width="22" height="14" rx="2" fill="#4e5b31" stroke="#1d2410" stroke-width="2"/><line x1="24" y1="87" x2="46" y2="87" stroke="#1d2410" stroke-width="1.5"/>' +
+  '<circle cx="64" cy="64" r="15" fill="#3e4434" stroke="#16190f" stroke-width="2"/>');
+/** Fat mortar tube with a muzzle ring. */
+const MORTAR_GUN = gun(
+  linear('tube', '#8d9a6a', '#5f6b42', '#373f24'),
+  '<rect x="12" y="6" width="74" height="20" rx="6" fill="url(#tube)" stroke="#1d2410" stroke-width="2.5"/>' +
+  '<rect x="80" y="3" width="12" height="26" rx="4" fill="#4b5535" stroke="#1d2410" stroke-width="2.5"/>' +
+  '<ellipse cx="91" cy="16" rx="3" ry="8" fill="#111"/>' +
+  '<rect x="40" y="6" width="5" height="20" fill="#2f3720"/><circle cx="16" cy="16" r="11" fill="#5f6b42" stroke="#1d2410" stroke-width="2.5"/>');
+
+/** Hovering sentry drone: armoured hexagon, glowing cyan core, rotor rings. */
+const DRONE_BASE = base(
+  linear('hull', '#cfd8dc', '#78909c', '#37474f') + glow('core', '#18ffff') + glow('rot', '#80deea'),
+  '<ellipse cx="70" cy="76" rx="44" ry="40" fill="#000" opacity="0.2"/>' +
+  [[26, 26], [102, 26], [26, 102], [102, 102]].map(([x, y]) =>
+    `<circle cx="${x}" cy="${y}" r="19" fill="url(#rot)" opacity="0.55"/><circle cx="${x}" cy="${y}" r="19" fill="none" stroke="#263238" stroke-width="3"/><line x1="${x}" y1="${y}" x2="64" y2="64" stroke="#37474f" stroke-width="6"/>`).join('') +
+  `<polygon points="${poly(6, 36)}" fill="url(#hull)" stroke="#1c262b" stroke-width="3"/>` +
+  `<polygon points="${poly(6, 24)}" fill="#263238" stroke="#0f1518" stroke-width="2"/>` +
+  '<circle cx="64" cy="64" r="16" fill="url(#core)"/>');
+/** Twin plasma emitters on a turning bar. */
+const DRONE_GUN = gun(
+  glow('tip', '#18ffff'),
+  '<rect x="4" y="12" width="120" height="8" rx="4" fill="#455a64" stroke="#1c262b" stroke-width="2"/>' +
+  '<circle cx="8" cy="16" r="7" fill="url(#tip)"/><circle cx="120" cy="16" r="7" fill="url(#tip)"/>' +
+  '<circle cx="16" cy="16" r="6" fill="#263238"/>');
+
+/** Sniper nest under camouflage netting, with sandbags. */
+const SNIPER_BASE = base(
+  linear('bag', '#c8b98a', '#a8996a', '#7f7149') + radial('net', '#6b7f3a', '#3a4a1c'),
+  shadow + sandbags(9, 44) +
+  '<path d="M20 60 Q24 30 52 24 Q78 14 98 30 Q116 44 108 70 Q104 98 76 106 Q46 112 30 94 Q14 80 20 60 Z" fill="url(#net)" stroke="#20290e" stroke-width="3"/>' +
+  '<path d="M34 46 Q48 40 56 50 M70 36 Q84 34 90 46 M38 80 Q52 74 62 86 M76 78 Q90 72 98 84" stroke="#2c3a12" stroke-width="5" fill="none" stroke-linecap="round"/>' +
+  '<circle cx="50" cy="64" r="6" fill="#8a7a3a"/><circle cx="82" cy="58" r="5" fill="#556b2f"/><circle cx="72" cy="88" r="6" fill="#8a7a3a"/>');
+/** Long railgun: twin rails, blue coils, a scope. */
+const SNIPER_GUN = gun(
+  linear('rail', '#eceff1', '#90a4ae', '#455a64') + glow('coil', '#40c4ff'),
+  '<rect x="14" y="9" width="112" height="4" fill="url(#rail)" stroke="#1c262b" stroke-width="1"/>' +
+  '<rect x="14" y="19" width="112" height="4" fill="url(#rail)" stroke="#1c262b" stroke-width="1"/>' +
+  [44, 62, 80, 98].map(x => `<rect x="${x}" y="8" width="6" height="16" rx="2" fill="#0277bd"/><circle cx="${x + 3}" cy="16" r="4" fill="url(#coil)"/>`).join('') +
+  '<rect x="26" y="1" width="24" height="7" rx="3" fill="#263238"/><circle cx="50" cy="4.5" r="2.5" fill="#ff1744"/>' +
+  '<circle cx="16" cy="16" r="10" fill="#37474f" stroke="#1c262b" stroke-width="2"/>');
+
+/** Ion pylon: hazard-marked pad, copper coils, a glowing cap. */
+const PYLON_BASE = base(
+  radial('pad', '#90a4ae', '#455a64') + glow('cap', '#b388ff') + linear('cu', '#ffcc80', '#e08a3a', '#8d4a12'),
+  shadow + `<polygon points="${poly(4, 58, Math.PI / 4)}" fill="url(#pad)" stroke="#1c262b" stroke-width="3"/>` +
+  [[20, 20], [108, 20], [20, 108], [108, 108]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="6" fill="#ffc400" stroke="#111" stroke-width="2"/>`).join('') +
+  '<circle cx="64" cy="64" r="38" fill="none" stroke="url(#cu)" stroke-width="8"/>' +
+  '<circle cx="64" cy="64" r="27" fill="none" stroke="url(#cu)" stroke-width="7"/>' +
+  '<circle cx="64" cy="64" r="17" fill="#311b92" stroke="#1a0e52" stroke-width="3"/>' +
+  '<circle cx="64" cy="64" r="22" fill="url(#cap)" opacity="0.85"/>');
+
+export const SHOOTER_ART: Record<EnemyKind, { base: string; gun?: string }> = {
+  turret: { base: TURRET_BASE, gun: TURRET_GUN },
+  catapult: { base: MORTAR_BASE, gun: MORTAR_GUN },
+  spinner: { base: DRONE_BASE, gun: DRONE_GUN },
+  sniper: { base: SNIPER_BASE, gun: SNIPER_GUN },
+  zapper: { base: PYLON_BASE },
+};
+
+export const shooterTexture = (kind: EnemyKind, part: 'base' | 'gun') => `shooter-${kind}-${part}`;

@@ -1,0 +1,169 @@
+/**
+ * Sound effects, made on the fly with WebAudio (no audio files). Silent until `unlock()` (browsers only allow sound
+ * after a tap or key press) and while muted; if there's no WebAudio at all, every call does nothing.
+ */
+export type SfxName =
+  | 'turret' | 'mortar' | 'whistle' | 'blast' | 'pew' | 'railCharge' | 'rail' | 'zapCharge' | 'zap'
+  | 'plasma' | 'pop' | 'boom' | 'clank' | 'shield' | 'ding' | 'pickup' | 'beep' | 'fanfare' | 'sad';
+
+/** At most this many copies of one sound play at once (16 turrets must not become a wall of noise). */
+export const MAX_VOICES = 3;
+const MASTER = 0.5;
+
+/** Louder up close: full volume within 30 m, fading to 15 % at 150 m and beyond. */
+export function distanceGain(d: number): number {
+  if (d <= 30) return 1;
+  if (d >= 150) return 0.15;
+  return 1 - ((d - 30) / 120) * 0.85;
+}
+
+type Ctx = AudioContext;
+const defaultCtx = (): Ctx | null => {
+  const C = typeof window !== 'undefined' ? (window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) : undefined;
+  try { return C ? new C() : null; } catch { return null; }
+};
+
+export class Sfx {
+  muted = false;
+  private ctx: Ctx | null = null;
+  private out: AudioNode | null = null;
+  private noiseBuf: AudioBuffer | null = null;
+  private unlocked = false;
+  private voices = new Map<SfxName, number[]>();
+
+  constructor(private readonly make: () => Ctx | null = defaultCtx) {}
+
+  /** Call on the first tap or key press. */
+  unlock(): void {
+    if (!this.ctx) {
+      this.ctx = this.make();
+      if (!this.ctx) return;
+      const master = this.ctx.createGain();
+      master.gain.value = MASTER;
+      const comp = this.ctx.createDynamicsCompressor();
+      master.connect(comp); comp.connect(this.ctx.destination);
+      this.out = master;
+      const n = Math.floor(this.ctx.sampleRate * 1.5);
+      this.noiseBuf = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
+      const data = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < n; i++) data[i] = Math.random() * 2 - 1;
+    }
+    this.unlocked = true;
+    this.wake();
+  }
+
+  setMuted(m: boolean): void { this.muted = m; }
+
+  /** Phones suspend audio when the page goes to the background: start it again (old browsers' resume() returns nothing). */
+  private wake() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'running') return;
+    try { void Promise.resolve(ctx.resume()).catch(() => undefined); } catch { /* stays quiet */ }
+  }
+
+  play(name: SfxName, gain = 1): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.out || !this.unlocked || this.muted || gain <= 0) return;
+    this.wake();
+    const now = ctx.currentTime;
+    const live = (this.voices.get(name) ?? []).filter(end => end > now);
+    if (live.length >= MAX_VOICES) { this.voices.set(name, live); return; }
+    let dur = 0.3;
+    try { dur = this.synth(ctx, name, now, gain); } catch { /* a sound that can't be made is skipped */ }
+    live.push(now + dur);
+    this.voices.set(name, live);
+  }
+
+  /** A tone sliding from f0 to f1 Hz. */
+  private tone(ctx: Ctx, type: OscillatorType, f0: number, f1: number, t: number, dur: number, vol: number) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.01, dur / 4));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(this.out!);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+
+  /** Filtered noise, its filter sweeping from f0 to f1 Hz. */
+  private noise(ctx: Ctx, filter: BiquadFilterType, f0: number, f1: number, t: number, dur: number, vol: number) {
+    const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    src.buffer = this.noiseBuf;
+    f.type = filter;
+    f.frequency.setValueAtTime(f0, t);
+    f.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(f); f.connect(g); g.connect(this.out!);
+    src.start(t, Math.random() * 0.5); src.stop(t + dur + 0.02);
+  }
+
+  /** Makes the sound; returns how long it lasts. */
+  private synth(ctx: Ctx, name: SfxName, t: number, v: number): number {
+    switch (name) {
+      case 'turret':      // autocannon: three hard cracks
+        for (let i = 0; i < 3; i++) { this.noise(ctx, 'bandpass', 1400, 500, t + i * 0.07, 0.06, 0.5 * v); this.tone(ctx, 'square', 140, 60, t + i * 0.07, 0.05, 0.15 * v); }
+        return 0.25;
+      case 'mortar':      // a deep thump
+        this.tone(ctx, 'sine', 140, 45, t, 0.3, 0.7 * v); this.noise(ctx, 'lowpass', 900, 120, t, 0.25, 0.4 * v);
+        return 0.3;
+      case 'whistle':     // the falling shell
+        this.tone(ctx, 'sine', 1500, 450, t, 1.3, 0.08 * v);
+        return 1.3;
+      case 'blast':       // a shell landing
+        this.noise(ctx, 'lowpass', 1600, 90, t, 0.8, 0.8 * v); this.tone(ctx, 'sine', 90, 30, t, 0.6, 0.6 * v);
+        return 0.8;
+      case 'pew':         // drone plasma
+        this.tone(ctx, 'square', 1300, 260, t, 0.14, 0.12 * v);
+        return 0.14;
+      case 'railCharge':  // rising whine
+        this.tone(ctx, 'sawtooth', 220, 1800, t, 1, 0.05 * v);
+        return 1;
+      case 'rail':        // hypersonic crack
+        this.noise(ctx, 'highpass', 5000, 1500, t, 0.12, 0.6 * v); this.tone(ctx, 'sine', 2400, 180, t, 0.25, 0.25 * v);
+        return 0.25;
+      case 'zapCharge':   // electric hum
+        this.tone(ctx, 'sawtooth', 60, 90, t, 1.2, 0.06 * v); this.tone(ctx, 'square', 120, 180, t, 1.2, 0.03 * v);
+        return 1.2;
+      case 'zap':         // the arc
+        this.noise(ctx, 'bandpass', 3500, 1200, t, 0.5, 0.45 * v); this.tone(ctx, 'sawtooth', 110, 55, t, 0.5, 0.2 * v);
+        return 0.5;
+      case 'plasma':      // your shot
+        this.tone(ctx, 'sine', 1000, 220, t, 0.12, 0.18 * v); this.tone(ctx, 'triangle', 500, 140, t, 0.12, 0.12 * v);
+        return 0.12;
+      case 'pop':         // a monster zapped
+        this.tone(ctx, 'sine', 260, 1100, t, 0.12, 0.3 * v); this.noise(ctx, 'highpass', 3000, 6000, t, 0.08, 0.15 * v);
+        return 0.12;
+      case 'boom':        // a shooter destroyed
+        this.noise(ctx, 'lowpass', 2400, 60, t, 1.2, 1 * v); this.tone(ctx, 'sine', 110, 25, t, 1, 0.8 * v);
+        this.noise(ctx, 'bandpass', 800, 200, t + 0.12, 0.6, 0.4 * v);
+        return 1.2;
+      case 'clank':       // you're hit
+        this.tone(ctx, 'square', 230, 180, t, 0.16, 0.25 * v); this.tone(ctx, 'square', 347, 300, t, 0.12, 0.15 * v); this.noise(ctx, 'bandpass', 2500, 1500, t, 0.1, 0.35 * v);
+        return 0.16;
+      case 'shield':      // the shield takes it
+        this.tone(ctx, 'triangle', 600, 1300, t, 0.25, 0.25 * v); this.tone(ctx, 'sine', 1200, 2400, t, 0.2, 0.1 * v);
+        return 0.25;
+      case 'ding':        // a shot pings a shooter
+        this.tone(ctx, 'triangle', 1700, 1500, t, 0.12, 0.15 * v);
+        return 0.12;
+      case 'pickup':      // two bright notes
+        this.tone(ctx, 'triangle', 880, 880, t, 0.1, 0.3 * v); this.tone(ctx, 'triangle', 1320, 1320, t + 0.08, 0.14, 0.3 * v);
+        return 0.22;
+      case 'beep':        // the horn
+        this.tone(ctx, 'square', 420, 420, t, 0.22, 0.12 * v); this.tone(ctx, 'square', 525, 525, t, 0.22, 0.1 * v);
+        return 0.22;
+      case 'fanfare':     // made it
+        [523, 659, 784, 1047].forEach((f, i) => this.tone(ctx, 'triangle', f, f, t + i * 0.11, i === 3 ? 0.4 : 0.12, 0.3 * v));
+        return 0.75;
+      case 'sad':         // didn't make it
+        [392, 370, 349, 294].forEach((f, i) => this.tone(ctx, 'triangle', f, f * (i === 3 ? 0.9 : 1), t + i * 0.22, i === 3 ? 0.6 : 0.2, 0.25 * v));
+        return 1.3;
+    }
+  }
+}
+
+/** The game's one sound player. */
+export const sfx = new Sfx();

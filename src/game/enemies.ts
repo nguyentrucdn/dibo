@@ -1,3 +1,4 @@
+import { pushFx, type Fx } from './fx';
 import type { MapData, Vec2 } from '../map/types';
 import type { QuestKind } from './quests/types';
 import { createRng, type Rng } from './rng';
@@ -39,10 +40,11 @@ export type Bullet = { kind: BulletKind; pos: Vec2; vel: Vec2; r: number; leftM:
 /** A catapult melon in the air: it lands on `to` when `leftSec` runs out. */
 export type Melon = { from: Vec2; to: Vec2; leftSec: number };
 /** `graceSec`: nobody fires until it runs out (a run's first seconds, so you can get going). */
-export type EnemyField = { enemies: Enemy[]; bullets: Bullet[]; melons: Melon[]; invulnSec: number; hits: number; nextId: number; seed: number; graceSec: number };
+/** `fx`: what happened, for effects and sound only. */
+export type EnemyField = { enemies: Enemy[]; bullets: Bullet[]; melons: Melon[]; invulnSec: number; hits: number; nextId: number; seed: number; graceSec: number; fx: Fx[] };
 export const START_GRACE_SEC = 3;
 
-export const newField = (seed: number, graceSec = 0): EnemyField => ({ enemies: [], bullets: [], melons: [], invulnSec: 0, hits: 0, nextId: 1, seed: seed >>> 0 || 1, graceSec });
+export const newField = (seed: number, graceSec = 0): EnemyField => ({ enemies: [], bullets: [], melons: [], invulnSec: 0, hits: 0, nextId: 1, seed: seed >>> 0 || 1, graceSec, fx: [] });
 /** The field's own random numbers. */
 const rnd = (f: EnemyField) => { f.seed = (Math.imul(f.seed, 1103515245) + 12345) >>> 0; return f.seed / 2 ** 32; };
 
@@ -79,9 +81,11 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
     const spec = ENEMY[e.kind], inRange = dist(e.pos, player) <= spec.rangeM;
     e.cd = Math.max(0, e.cd - dt);
     const ready = e.cd === 0 && inRange;
-    if (e.kind === 'turret' && ready) { shoot(f, 'bolt', e.pos, toward(e.pos, player), BOLT, spec.rangeM + 15); e.cd = spec.everySec; }
+    const fired = (dir: number) => pushFx(f.fx, { k: 'fire', kind: e.kind, pos: { ...e.pos }, dir });
+    if (e.kind === 'turret' && ready) { const d = toward(e.pos, player); shoot(f, 'bolt', e.pos, d, BOLT, spec.rangeM + 15); fired(d); e.cd = spec.everySec; }
     if (e.kind === 'catapult' && ready) {
       f.melons.push({ from: { ...e.pos }, to: { x: player.x + vel.x * MELON_LEAD_SEC, y: player.y + vel.y * MELON_LEAD_SEC }, leftSec: MELON_SEC });
+      fired(toward(e.pos, player));
       e.cd = spec.everySec;
     }
     if (e.kind === 'spinner') {
@@ -90,6 +94,7 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
         e.waveCd -= dt;
         if (e.waveCd <= 0) {
           for (let k = 0; k < SPIRAL_PELLETS; k++) shoot(f, 'pellet', e.pos, e.phase + (k * Math.PI * 2) / SPIRAL_PELLETS, PELLET, spec.rangeM + 10);
+          fired(e.phase);
           e.phase += SPIRAL_TURN; e.burst -= 1; e.waveCd = SPIRAL_GAP_SEC;
         }
       }
@@ -98,13 +103,13 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
       if (e.aim) {
         e.aim.leftSec -= dt;
         if (e.aim.leftSec > AIM_LOCK_SEC) e.aim.dir = toward(e.pos, player);
-        if (e.aim.leftSec <= 0) { shoot(f, 'snipe', e.pos, e.aim.dir, SNIPE, spec.rangeM + 20); e.aim = undefined; e.cd = spec.everySec; }
+        if (e.aim.leftSec <= 0) { shoot(f, 'snipe', e.pos, e.aim.dir, SNIPE, spec.rangeM + 20); fired(e.aim.dir); e.aim = undefined; e.cd = spec.everySec; }
       } else if (ready) e.aim = { dir: toward(e.pos, player), leftSec: AIM_SEC };
     }
     if (e.kind === 'zapper') {
       if (e.zap) {
         const z = e.zap;
-        if (z.warnSec > 0) z.warnSec -= dt;
+        if (z.warnSec > 0) { z.warnSec -= dt; if (z.warnSec <= 0) pushFx(f.fx, { k: 'zap', a: { ...z.a }, b: { ...z.b } }); }
         else {
           if (distToSeg(player, z.a, z.b) <= ZAP_HALF_W) hit = true;
           z.beamSec -= dt;
@@ -133,11 +138,13 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
   f.melons = f.melons.filter(m => {
     m.leftSec -= dt;
     if (m.leftSec > 0) return true;
+    pushFx(f.fx, { k: 'land', pos: { ...m.to } });
     if (dist(m.to, player) <= MELON_R) hit = true;
     return false;
   });
   if (!hit || f.invulnSec > 0) return { hit: false };
   f.invulnSec = HIT_INVULN_SEC; f.hits += 1;
+  pushFx(f.fx, { k: 'hurt', pos: { ...player } });
   return { hit: true };
 }
 

@@ -1,0 +1,27 @@
+import type { Vec2 } from '../map/types';
+import type { EnemyKind } from './enemies';
+
+/**
+ * What just happened, for the screen and the speakers only (never read by the game rules): a shooter fired, a shell
+ * landed, a beam went live, you were hurt, you fired, a monster popped, a shooter blew up, a shot dinged a shooter,
+ * the shield took a hit, an item was collected.
+ */
+export type Fx =
+  | { k: 'fire'; kind: EnemyKind; pos: Vec2; dir: number }
+  | { k: 'land'; pos: Vec2 }
+  | { k: 'zap'; a: Vec2; b: Vec2 }
+  | { k: 'hurt'; pos: Vec2 }
+  | { k: 'shoot'; pos: Vec2; dir: number }
+  | { k: 'pop'; pos: Vec2 }
+  | { k: 'boom'; pos: Vec2 }
+  | { k: 'ding'; pos: Vec2 }
+  | { k: 'block'; pos: Vec2 }
+  | { k: 'pickup'; pos: Vec2 };
+
+/** At most this many are kept (if nobody drains the list, it doesn't grow). */
+export const FX_CAP = 64;
+
+export function pushFx(list: Fx[], e: Fx): void {
+  list.push(e);
+  if (list.length > FX_CAP) list.splice(0, list.length - FX_CAP);
+}

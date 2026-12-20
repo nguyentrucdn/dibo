@@ -13,7 +13,11 @@ import { SEE_M } from '../game/quests/pup';
 import type { RiderKind } from '../game/quests/types';
 import { BARREL_SVG, HULL_SVG, PX_PER_UNIT, TURRET_SVG, recoilAt, svgDataUri } from '../render/tankArt';
 import { MONSTERS, WALL_M } from '../game/quests/fight';
-import { AIM_LOCK_SEC, MELON_R, MELON_SEC, ZAP_HALF_W, type EnemyField } from '../game/enemies';
+import { AIM_LOCK_SEC, MELON_R, MELON_SEC, ZAP_HALF_W, type EnemyField, type EnemyKind } from '../game/enemies';
+import { SHOOTER_ART, shooterTexture } from '../render/shooterArt';
+import { Effects } from '../render/effects';
+import { distanceGain, sfx } from '../audio/sfx';
+import { svgDataUri as svgUri } from '../render/tankArt';
 import { SURVIVAL_BEST_COINS } from '../game/quests/survival';
 import { applyRun, bestRaceFor, recordSurvival, loadSettings, recordChain, recordRace, resolveQuest, writeSave, writeSettings } from '../game/save';
 import { NEW_BEST_COINS, SAMPLE_SEC, fmtTime } from '../game/quests/race';
@@ -50,8 +54,8 @@ function scooterImage(scene: Phaser.Scene): Phaser.GameObjects.Image {
   return scene.add.image(0, 0, 'scooter').setDisplaySize(128 / PX_PER_UNIT, 128 / PX_PER_UNIT);
 }
 const SCOOTER_SCALE = 2.2;          // drawn ~10 m long: chunky and easy to see, collision is still a point
-/** Road shooters are drawn this much bigger than life so they stand out. */
-const SHOOTER_SCALE = 1.6;
+/** Shooter machines are drawn this wide (metres): big enough to tell apart at a glance; hits don't change. */
+const SHOOTER_SIZE_M = 13;
 const LOOK_AHEAD_S = 1.6;           // camera leads the scooter by this many seconds of travel
 
 export class RunScene extends Phaser.Scene {
@@ -60,6 +64,14 @@ export class RunScene extends Phaser.Scene {
   private scooter!: Phaser.GameObjects.Container;
   private dyn!: Phaser.GameObjects.Graphics;
   private shooterG!: Phaser.GameObjects.Graphics;
+  /** Glowing things (shots, lasers, arcs), drawn additively over the machines. */
+  private glowG!: Phaser.GameObjects.Graphics;
+  private fx!: Effects;
+  private shooterSprites = new Map<number, { base: Phaser.GameObjects.Image; gun: Phaser.GameObjects.Image | null; kick: number; flash: number; lastHp: number; maxHp: number; smoke: number }>();
+  /** Per shooter: 0 idle, 1 railgun aiming, 2 pylon charging (to start their sounds once). */
+  private charging = new Map<number, number>();
+  private pickedAt: { x: number; y: number }[] = [];
+  private honked = false;
   private hud!: HudScene;
   private done = false;
   private look = { x: 0, y: 0 };
@@ -95,6 +107,11 @@ export class RunScene extends Phaser.Scene {
 
   preload() {
     loadVehicleArt(this);
+    // The road shooters: a base and a gun each, rasterised at 2× for crisp zoom.
+    for (const [kind, art] of Object.entries(SHOOTER_ART) as [EnemyKind, { base: string; gun?: string }][]) {
+      if (!this.textures.exists(shooterTexture(kind, 'base'))) this.load.svg(shooterTexture(kind, 'base'), svgUri(art.base), { width: 256, height: 256 });
+      if (art.gun && !this.textures.exists(shooterTexture(kind, 'gun'))) this.load.svg(shooterTexture(kind, 'gun'), svgUri(art.gun), { width: 256, height: 64 });
+    }
     // The monster art is SVG, rasterised once into crisp 256 px textures.
     for (const k of Object.keys(MONSTERS) as MonsterKind[]) {
       if (!this.textures.exists(monsterTexture(k))) this.load.svg(monsterTexture(k), monsterDataUri(k), { width: 256, height: 256 });
@@ -114,7 +131,12 @@ export class RunScene extends Phaser.Scene {
     this.labels = addStreetLabels(this, ctx.map);
     this.labelRot = 0;
     this.dyn = this.add.graphics().setDepth(4);
-    this.shooterG = this.add.graphics().setDepth(5.3);
+    // Warnings and shots sit above the machines (5.3) and the smoke and fire (5.45–5.5), below your vehicle (6):
+    // dodging depends on seeing them.
+    this.shooterG = this.add.graphics().setDepth(5.6);
+    this.glowG = this.add.graphics().setDepth(5.65).setBlendMode(Phaser.BlendModes.ADD);
+    this.fx = new Effects(this);
+    this.shooterSprites = new Map(); this.charging = new Map(); this.honked = false;
     this.fogLayer = new FogLayer(this, ctx.map, ctx.fog);
 
     // Travel the world: the level's quest, difficulty and weather come from the trip, not the quest picker.
@@ -242,7 +264,8 @@ export class RunScene extends Phaser.Scene {
     const cam = this.cameras.main;
     const shooting = s.quest.kind === 'fight' || s.quest.kind === 'breakthrough';
     this.hud.controls.setActionLabel(shooting ? STRINGS.fire : 'BEEP');
-    this.state = stepRun(s, this.hud.controls.read(s.vehicle.heading, this.view, this.camRot, shooting, deltaMs / 1000), deltaMs / 1000, this.env);
+    const input = this.hud.controls.read(s.vehicle.heading, this.view, this.camRot, shooting, deltaMs / 1000);
+    this.state = stepRun(s, input, deltaMs / 1000, this.env);
     const v = this.state.vehicle;
     this.fogLayer.revealAt(v.pos);
     this.poseBarrels(deltaMs / 1000);
@@ -250,6 +273,11 @@ export class RunScene extends Phaser.Scene {
     const hitBlink = (this.state.quest.enemies?.invulnSec ?? 0) > 0 && Math.floor(this.time.now / 100) % 2 === 0;
     this.scooter.setPosition(v.pos.x, v.pos.y).setRotation(v.heading + (v.wobbleSec > 0 ? Math.sin(v.wobbleSec * 40) * 0.25 : 0)).setAlpha(hitBlink ? 0.35 : 1);
     this.drawDynamic();
+    this.playFx(deltaMs / 1000);
+    // The beep (outside the modes where Space fires).
+    const honk = input.honk;
+    if (honk && !this.honked && !shooting) sfx.play('beep');
+    this.honked = honk;
     this.moveCamera(deltaMs);
     const screen = worldToScreen(v.pos, cam.midPoint, this.camRot, cam.zoom, this.scale.width, this.scale.height);
     const arrows = goalArrows(this.state).map(a => ({ ...a, angle: a.angle + this.camRot }));
@@ -281,6 +309,7 @@ export class RunScene extends Phaser.Scene {
       if (me && leaping(me)) this.meMonster.setScale(this.meMonster.scaleX * AIR_SCALE, this.meMonster.scaleY * AIR_SCALE);
     }
     this.dyn.clear();
+    this.glowG.clear();
     if (f.view) {
       this.drawPuddles(this.dyn, t, f.view.puddles);
       this.drawFight(this.dyn, t, f.view, me?.weapon ?? 1);
@@ -379,7 +408,11 @@ export class RunScene extends Phaser.Scene {
     const f = this.state.quest.fight, b = this.state.quest.breakthrough;
     if (!f && !b) return;
     const cooldown = f ? f.players[0].cooldownSec : b!.fireCd;
-    if (cooldown > this.lastCooldown + 1e-6) this.sinceFire = 0;   // the cooldown just restarted: a shot
+    if (cooldown > this.lastCooldown + 1e-6) {
+      this.sinceFire = 0;   // the cooldown just restarted: a shot
+      // Monster mayhem's tank (Breakthrough says so itself): muzzle flash and the plasma sound.
+      if (f) { const v = this.state.vehicle; this.fx.muzzle({ x: v.pos.x + Math.cos(v.heading) * 6, y: v.pos.y + Math.sin(v.heading) * 6 }, v.heading, 0x76ff03); sfx.play('plasma'); }
+    }
     this.lastCooldown = cooldown;
     this.sinceFire += dt;
     poseBarrels(this.barrels, b ? b.weapon : this.state.quest.counters.weapon ?? 1, recoilAt(this.sinceFire));
@@ -414,7 +447,8 @@ export class RunScene extends Phaser.Scene {
 
     // Shooters and their warnings sit above the unexplored haze, so you can always see what's coming.
     this.shooterG.clear();
-    if (s.quest.enemies) this.drawEnemies(this.shooterG, t, s.quest.enemies, s.vehicle.pos);
+    this.glowG.clear();
+    if (s.quest.enemies) this.drawEnemies(this.shooterG, t, s.quest.enemies, s.vehicle.pos, this.game.loop.delta / 1000);
     const f = this.state.quest.fight;
     if (f) {
       this.drawFight(g, t, f, this.state.quest.counters.weapon ?? 1);
@@ -592,91 +626,186 @@ export class RunScene extends Phaser.Scene {
     this.drawShotsAndPoofs(g, b.shots, b.poofs);
   }
 
-  private drawEnemies(g: Phaser.GameObjects.Graphics, t: number, f: EnemyField, me: { x: number; y: number }) {
-    const up = { x: -Math.sin(this.camRot), y: -Math.cos(this.camRot) };
-    // Telegraphs first, under everything.
+  /**
+   * Road shooters as war machines (sprites), their warnings (on `g`, under the machines, always visible) and their
+   * shots (glowing, on the additive layer above).
+   */
+  private drawEnemies(g: Phaser.GameObjects.Graphics, t: number, f: EnemyField, me: { x: number; y: number }, dt: number) {
+    const up = { x: -Math.sin(this.camRot), y: -Math.cos(this.camRot) }, glow = this.glowG;
+    // Mortar shells: a red targeting reticle where it lands, its inner ring closing as the shell comes down.
     for (const m of f.melons) {
-      const k = 1 - m.leftSec / MELON_SEC, pulse = 0.5 + 0.5 * Math.sin(t * 14);
-      g.fillStyle(0xe53935, 0.12 + 0.25 * k).fillCircle(m.to.x, m.to.y, MELON_R);
-      g.lineStyle(0.5, 0xe53935, 0.6 + 0.4 * pulse).strokeCircle(m.to.x, m.to.y, MELON_R);
-      g.lineStyle(0.3, 0xe53935, 0.8).lineBetween(m.to.x - 1.5, m.to.y, m.to.x + 1.5, m.to.y).lineBetween(m.to.x, m.to.y - 1.5, m.to.x, m.to.y + 1.5);
+      const k = 1 - m.leftSec / MELON_SEC, pulse = 0.5 + 0.5 * Math.sin(t * 14), { x, y } = m.to;
+      g.fillStyle(0xff1744, 0.1 + 0.25 * k).fillCircle(x, y, MELON_R);
+      g.lineStyle(0.5, 0xff1744, 0.7 + 0.3 * pulse).strokeCircle(x, y, MELON_R);
+      g.lineStyle(0.35, 0xff5252, 0.9).strokeCircle(x, y, Math.max(0.4, MELON_R * (1 - k)));
+      for (let i = 0; i < 4; i++) {
+        const a = t * 1.5 + (i * Math.PI) / 2, c = Math.cos(a), sn = Math.sin(a);
+        g.lineStyle(0.35, 0xff1744, 1).lineBetween(x + c * (MELON_R + 0.4), y + sn * (MELON_R + 0.4), x + c * (MELON_R + 1.6), y + sn * (MELON_R + 1.6));
+      }
     }
     for (const e of f.enemies) {
+      // Railgun: a red laser sight that thickens and locks.
       if (e.aim) {
-        const locked = e.aim.leftSec <= AIM_LOCK_SEC, a = e.aim.dir;
-        g.lineStyle(locked ? 0.5 : 0.25, 0xff1744, locked ? 0.95 : 0.45 + 0.3 * Math.sin(t * 20));
-        g.lineBetween(e.pos.x, e.pos.y, e.pos.x + Math.cos(a) * 80, e.pos.y + Math.sin(a) * 80);
+        const locked = e.aim.leftSec <= AIM_LOCK_SEC, a = e.aim.dir, ex = e.pos.x + Math.cos(a) * 80, ey = e.pos.y + Math.sin(a) * 80;
+        glow.lineStyle(locked ? 1.2 : 0.6, 0xff1744, locked ? 0.45 : 0.2).lineBetween(e.pos.x, e.pos.y, ex, ey);
+        glow.lineStyle(locked ? 0.4 : 0.2, 0xff8a80, locked ? 1 : 0.6 + 0.3 * Math.sin(t * 20)).lineBetween(e.pos.x, e.pos.y, ex, ey);
       }
       if (e.zap) {
         const z = e.zap;
         if (z.warnSec > 0) {
+          // The danger band, with sparks crawling along it as the pylon charges.
           g.lineStyle(ZAP_HALF_W * 2, 0xffeb3b, 0.18 + 0.15 * Math.sin(t * 18)).lineBetween(z.a.x, z.a.y, z.b.x, z.b.y);
           g.lineStyle(0.2, 0xffc107, 0.9).lineBetween(z.a.x, z.a.y, z.b.x, z.b.y);
+          this.lightning(glow, z.a, z.b, 0.5, 0xb388ff, 0.35 + 0.3 * Math.random(), 0.35);
         } else {
-          g.lineStyle(ZAP_HALF_W * 2, 0x4dd0e1, 0.45).lineBetween(z.a.x, z.a.y, z.b.x, z.b.y);
-          g.lineStyle(1.2, 0xffffff, 0.95).lineBetween(z.a.x, z.a.y, z.b.x, z.b.y);
+          glow.lineStyle(ZAP_HALF_W * 2, 0x7c4dff, 0.3).lineBetween(z.a.x, z.a.y, z.b.x, z.b.y);
+          this.lightning(glow, z.a, z.b, 1.4, 0x40c4ff, 0.9, 0.9);
+          this.lightning(glow, z.a, z.b, 1.0, 0xffffff, 1, 0.35);
         }
       }
-    }
-    // The shooters.
-    for (const e of f.enemies) {
-      // Drawn around the origin, then moved into place and scaled up so they're easy to spot.
-      const face = Math.atan2(me.y - e.pos.y, me.x - e.pos.x), x = 0, y = 0;
-      g.save(); g.translateCanvas(e.pos.x, e.pos.y); g.scaleCanvas(SHOOTER_SCALE, SHOOTER_SCALE);
-      g.fillStyle(0x000000, 0.2).fillCircle(x + 0.5, y + 0.6, 2.8);
-      if (e.kind === 'turret') {
-        g.lineStyle(1.4, 0x37474f, 1).lineBetween(x, y, x + Math.cos(face) * 3.6, y + Math.sin(face) * 3.6);
-        g.fillStyle(0x8bc34a, 1).fillCircle(x + Math.cos(face) * 3.6, y + Math.sin(face) * 3.6, 0.7);
-        g.fillStyle(0x607d8b, 1).lineStyle(0.4, 0x263238, 1).fillCircle(x, y, 2.4).strokeCircle(x, y, 2.4);
-        g.fillStyle(0x90a4ae, 1).fillCircle(x - 0.6, y - 0.6, 0.9);
-      } else if (e.kind === 'catapult') {
-        g.fillStyle(0x8d6e63, 1).lineStyle(0.4, 0x4e342e, 1).fillRect(x - 2.2, y - 2.2, 4.4, 4.4).strokeRect(x - 2.2, y - 2.2, 4.4, 4.4);
-        const swing = e.cd < 0.4 ? -1.2 : 0.6, ax = x + Math.cos(face + swing) * 3, ay = y + Math.sin(face + swing) * 3;
-        g.lineStyle(0.8, 0x5d4037, 1).lineBetween(x, y, ax, ay);
-        if (e.cd > 0.6) g.fillStyle(0x43a047, 1).lineStyle(0.3, 0x1b5e20, 1).fillCircle(ax, ay, 1).strokeCircle(ax, ay, 1);
-      } else if (e.kind === 'spinner') {
-        g.fillStyle(0x7e57c2, 1).lineStyle(0.4, 0x311b92, 1).fillCircle(x, y, 2.4).strokeCircle(x, y, 2.4);
-        g.lineStyle(0.5, 0xffd54f, 1);
-        for (let k = 0; k < 4; k++) { const a = t * 3 + e.phase + (k * Math.PI) / 2; g.lineBetween(x, y, x + Math.cos(a) * 2.2, y + Math.sin(a) * 2.2); }
-        g.fillStyle(0xffd54f, 1).fillCircle(x, y, 0.8);
-      } else if (e.kind === 'sniper') {
-        const a = e.aim ? e.aim.dir : face;
-        g.lineStyle(0.9, 0x263238, 1).lineBetween(x, y, x + Math.cos(a) * 3.8, y + Math.sin(a) * 3.8);
-        g.fillStyle(0x558b2f, 1).lineStyle(0.4, 0x1b3d0f, 1).fillCircle(x, y, 2).strokeCircle(x, y, 2);
-        g.fillStyle(0xff1744, 1).fillCircle(x + Math.cos(a) * 1.2, y + Math.sin(a) * 1.2, 0.45);
-      } else {
-        const glow = e.zap && e.zap.warnSec > 0 ? 0.5 + 0.5 * Math.sin(t * 25) : 0.2;
-        g.fillStyle(0xfff59d, glow).fillCircle(x, y, 3);
-        g.fillStyle(0x546e7a, 1).lineStyle(0.4, 0x263238, 1).fillCircle(x, y, 1.7).strokeCircle(x, y, 1.7);
-        g.lineStyle(0.35, 0xffeb3b, 1).strokeCircle(x, y, 1);
-      }
       // Breakthrough: shooters can be destroyed (pips = hits left) and frozen by the ice-cream van.
-      if ((e.frozenSec ?? 0) > 0) g.lineStyle(0.6, 0x81d4fa, 0.9).strokeCircle(x, y, 3.4);
-      g.restore();
+      if ((e.frozenSec ?? 0) > 0) g.lineStyle(0.6, 0x81d4fa, 0.9).strokeCircle(e.pos.x, e.pos.y, SHOOTER_SIZE_M * 0.55);
       if (e.hp !== undefined) {
-        const side = { x: Math.cos(this.camRot), y: -Math.sin(this.camRot) }, lift = 5.5 * SHOOTER_SCALE;
+        const side = { x: Math.cos(this.camRot), y: -Math.sin(this.camRot) }, lift = SHOOTER_SIZE_M * 0.62;
         for (let i = 0; i < e.hp; i++) {
           const o = (i - (e.hp - 1) / 2) * 1.6, px = e.pos.x + up.x * lift + side.x * o, py = e.pos.y + up.y * lift + side.y * o;
           g.fillStyle(0xff5252, 1).lineStyle(0.3, 0x7f0000, 1).fillCircle(px, py, 0.6).strokeCircle(px, py, 0.6);
         }
       }
     }
-    // Shots in flight.
+    this.syncShooters(f, me, t, dt);
+    // Shots in flight: orange tracers, cyan plasma orbs, white-blue rail slugs.
     for (const b of f.bullets) {
+      const { x, y } = b.pos, sp = Math.hypot(b.vel.x, b.vel.y) || 1, dx = b.vel.x / sp, dy = b.vel.y / sp;
       if (b.kind === 'snipe') {
-        g.lineStyle(0.6, 0xffffff, 1).lineBetween(b.pos.x, b.pos.y, b.pos.x - b.vel.x * 0.05, b.pos.y - b.vel.y * 0.05);
-        g.lineStyle(0.25, 0xff1744, 1).lineBetween(b.pos.x, b.pos.y, b.pos.x - b.vel.x * 0.05, b.pos.y - b.vel.y * 0.05);
-      } else if (b.kind === 'bolt') g.fillStyle(0x9ccc65, 1).lineStyle(0.3, 0x33691e, 1).fillCircle(b.pos.x, b.pos.y, 1.1).strokeCircle(b.pos.x, b.pos.y, 1.1);
-      else g.fillStyle(0xff9800, 1).lineStyle(0.25, 0xbf360c, 1).fillCircle(b.pos.x, b.pos.y, 0.7).strokeCircle(b.pos.x, b.pos.y, 0.7);
+        glow.lineStyle(1.1, 0x40c4ff, 0.5).lineBetween(x, y, x - dx * 9, y - dy * 9);
+        glow.lineStyle(0.4, 0xffffff, 1).lineBetween(x, y, x - dx * 7, y - dy * 7);
+      } else if (b.kind === 'bolt') {
+        glow.fillStyle(0xff6d00, 0.35).fillCircle(x, y, 1.6);
+        glow.lineStyle(0.9, 0xff9100, 0.8).lineBetween(x, y, x - dx * 3.5, y - dy * 3.5);
+        glow.lineStyle(0.35, 0xfff3e0, 1).lineBetween(x, y, x - dx * 2.2, y - dy * 2.2);
+      } else {
+        glow.fillStyle(0x00e5ff, 0.3).fillCircle(x, y, 1.3);
+        glow.fillStyle(0xe0ffff, 1).fillCircle(x, y, 0.5);
+      }
     }
-    // Melons in the air: a shadow on the ground, the melon high above it on its arc.
+    // Shells in the air: a shadow on the ground, the shell high above on its arc, trailing smoke.
     for (const m of f.melons) {
       const k = 1 - m.leftSec / MELON_SEC, gx = m.from.x + (m.to.x - m.from.x) * k, gy = m.from.y + (m.to.y - m.from.y) * k, h = 14 * 4 * k * (1 - k);
-      g.fillStyle(0x000000, 0.2).fillCircle(gx, gy, 1.2);
+      g.fillStyle(0x000000, 0.15 + 0.2 * k).fillCircle(gx, gy, 0.8 + 0.8 * k);
       const mx = gx + up.x * h, my = gy + up.y * h;
-      g.fillStyle(0x66bb6a, 1).lineStyle(0.35, 0x1b5e20, 1).fillCircle(mx, my, 1.4).strokeCircle(mx, my, 1.4);
-      g.lineStyle(0.25, 0x1b5e20, 1).lineBetween(mx - 1, my, mx + 1, my);
+      if (Math.random() < dt * 14) this.fx.smokeAt({ x: mx, y: my });
+      g.fillStyle(0x4e5b31, 1).lineStyle(0.3, 0x1d2410, 1).fillCircle(mx, my, 1).strokeCircle(mx, my, 1);
+      glow.fillStyle(0xff9100, 0.5 + 0.3 * Math.sin(t * 30)).fillCircle(mx - up.x * 0.9, my - up.y * 0.9, 0.6);
     }
+  }
+
+  /** A jagged electric arc from a to b, redrawn every frame so it crackles. */
+  private lightning(g: Phaser.GameObjects.Graphics, a: { x: number; y: number }, b: { x: number; y: number }, jitter: number, color: number, alpha: number, width: number) {
+    const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L, n = Math.max(4, Math.round(L / 2.5));
+    const pts = [a];
+    for (let i = 1; i < n; i++) { const k = i / n, o = (Math.random() - 0.5) * 2 * jitter; pts.push({ x: a.x + dx * k + nx * o, y: a.y + dy * k + ny * o }); }
+    pts.push(b);
+    g.lineStyle(width, color, alpha).strokePoints(pts, false);
+  }
+
+  /** One base (and gun) sprite per shooter: guns turn to aim and kick back on firing; hit ones flash and smoke. */
+  private syncShooters(f: EnemyField, me: { x: number; y: number }, t: number, dt: number) {
+    const live = new Set<number>(), D = SHOOTER_SIZE_M;
+    for (const e of f.enemies) {
+      live.add(e.id);
+      let sp = this.shooterSprites.get(e.id);
+      if (!sp) {
+        const base = this.add.image(e.pos.x, e.pos.y, shooterTexture(e.kind, 'base')).setDepth(5.3).setDisplaySize(D, D);
+        const gun = SHOOTER_ART[e.kind].gun ? this.add.image(e.pos.x, e.pos.y, shooterTexture(e.kind, 'gun')).setDepth(5.31).setOrigin(16 / 128, 0.5).setDisplaySize(D, D / 4) : null;
+        sp = { base, gun, kick: 0, flash: 0, lastHp: e.hp ?? 0, maxHp: e.hp ?? 0, smoke: 0 };
+        this.shooterSprites.set(e.id, sp);
+      }
+      if ((e.hp ?? 0) < sp.lastHp) { sp.flash = 0.12; }
+      sp.lastHp = e.hp ?? 0;
+      sp.flash = Math.max(0, sp.flash - dt);
+      sp.kick = Math.max(0, sp.kick - dt * 6);
+      const shake = sp.flash > 0 ? (Math.random() - 0.5) * 0.8 : 0;
+      const face = Math.atan2(me.y - e.pos.y, me.x - e.pos.x);
+      const aim = e.kind === 'sniper' && e.aim ? e.aim.dir : e.kind === 'spinner' ? t * 3 + e.phase : face;
+      const hover = e.kind === 'spinner' ? 1 + 0.04 * Math.sin(t * 5 + e.id) : 1;
+      sp.base.setPosition(e.pos.x + shake, e.pos.y).setDisplaySize(D * hover, D * hover)
+        .setRotation(e.kind === 'spinner' ? t * 0.6 : e.kind === 'turret' || e.kind === 'zapper' ? 0 : face);
+      const frozen = (e.frozenSec ?? 0) > 0;
+      // A charging pylon glows.
+      const charging = e.kind === 'zapper' && e.zap && e.zap.warnSec > 0;
+      if (sp.flash > 0) sp.base.setTintFill(0xffffff); else if (frozen) sp.base.setTint(0x9be7ff); else if (charging && Math.floor(t * 12) % 2 === 0) sp.base.setTint(0xe1bee7); else sp.base.clearTint();
+      if (sp.gun) {
+        const back = sp.kick * 1.2;
+        sp.gun.setPosition(e.pos.x - Math.cos(aim) * back + shake, e.pos.y - Math.sin(aim) * back).setRotation(aim);
+        if (sp.flash > 0) sp.gun.setTintFill(0xffffff); else if (frozen) sp.gun.setTint(0x9be7ff); else sp.gun.clearTint();
+      }
+      // Down to its last hit: smoking and sparking.
+      if (sp.maxHp > 1 && e.hp === 1 && (sp.smoke -= dt) <= 0) { sp.smoke = 0.12; this.fx.smokeAt(e.pos); }
+    }
+    for (const [id, sp] of this.shooterSprites) if (!live.has(id)) { sp.base.destroy(); sp.gun?.destroy(); this.shooterSprites.delete(id); }
+  }
+
+  /** How far a shooter's gun reaches from its centre, as a share of its size (for the muzzle flash). */
+  private static readonly MUZZLE: Record<EnemyKind, number> = { turret: 0.8, catapult: 0.6, spinner: 0.82, sniper: 0.85, zapper: 0 };
+
+  /** Turn what happened this frame into effects and sounds; then forget it. */
+  private playFx(dt: number) {
+    const q = this.state.quest, me = this.state.vehicle.pos;
+    const list = [...(q.enemies?.fx ?? []), ...(q.breakthrough?.fx ?? [])];
+    if (q.enemies) q.enemies.fx.length = 0;
+    if (q.breakthrough) q.breakthrough.fx.length = 0;
+    const near = (p: { x: number; y: number }) => distanceGain(Math.hypot(p.x - me.x, p.y - me.y));
+    const blocked = list.some(e => e.k === 'block');
+    // Poofs that a pickup or a big boom already shows and sounds don't also pop.
+    this.pickedAt = list.flatMap(e => (e.k === 'boom' ? [e.pos] : []));
+    for (const e of list) {
+      switch (e.k) {
+        case 'fire': {
+          const sp = [...this.shooterSprites.entries()].find(([id]) => q.enemies?.enemies.find(x => x.id === id && x.pos.x === e.pos.x && x.pos.y === e.pos.y));
+          if (sp) sp[1].kick = 1;
+          const reach = RunScene.MUZZLE[e.kind] * SHOOTER_SIZE_M, tip = { x: e.pos.x + Math.cos(e.dir) * reach, y: e.pos.y + Math.sin(e.dir) * reach };
+          if (e.kind === 'turret') { this.fx.muzzle(tip, e.dir, 0xffab40); sfx.play('turret', near(e.pos)); }
+          if (e.kind === 'catapult') { this.fx.muzzle(tip, e.dir, 0xffe082); this.fx.smokeAt(tip); this.fx.smokeAt(tip); sfx.play('mortar', near(e.pos)); sfx.play('whistle', near(e.pos)); }
+          if (e.kind === 'spinner') { this.fx.shockwave(e.pos, 6, 0x18ffff, 0.8); sfx.play('pew', near(e.pos)); }
+          if (e.kind === 'sniper') { this.fx.muzzle(tip, e.dir, 0x80d8ff); sfx.play('rail', near(e.pos)); }
+          break;
+        }
+        case 'land': {
+          this.fx.explosion(e.pos, false); this.fx.scorch(e.pos, 9);
+          sfx.play('blast', near(e.pos));
+          if (Math.hypot(e.pos.x - me.x, e.pos.y - me.y) < 12) this.fx.shake(7, 200);
+          break;
+        }
+        case 'zap': this.fx.sparks(e.b, 0x80d8ff, 10); sfx.play('zap', near(e.a)); break;
+        case 'hurt':
+          if (blocked) break;
+          this.fx.sparks(e.pos, 0xffd180, 14); this.hud.flashHurt(); sfx.play('clank'); this.fx.shake(5, 160);
+          break;
+        case 'block': this.fx.shockwave(e.pos, 9, 0x40c4ff, 1.6); this.fx.sparks(e.pos, 0x80d8ff, 10); sfx.play('shield'); break;
+        case 'shoot': this.fx.muzzle(e.pos, e.dir, 0x76ff03); sfx.play('plasma'); break;
+        case 'boom': this.fx.explosion(e.pos, true); this.fx.scorch(e.pos, 13); sfx.play('boom', near(e.pos)); this.fx.shake(10, 260); break;
+        case 'ding': this.fx.sparks(e.pos, 0xb2ff59, 6); sfx.play('ding', near(e.pos)); break;
+        case 'pickup': this.pickedAt.push(e.pos); sfx.play('pickup'); break;
+        case 'pop': break;   // the poof below shows and sounds it
+      }
+    }
+    // Charging up: the railgun's whine and the pylon's hum start with their warnings.
+    const ids = new Set((q.enemies?.enemies ?? []).map(x => x.id));
+    for (const id of this.charging.keys()) if (!ids.has(id)) this.charging.delete(id);
+    for (const x of q.enemies?.enemies ?? []) {
+      const was = this.charging.get(x.id) ?? 0, now = x.aim ? 1 : x.zap && x.zap.warnSec > 0 ? 2 : 0;
+      if (now && now !== was) sfx.play(now === 1 ? 'railCharge' : 'zapCharge', near(x.pos));
+      this.charging.set(x.id, now);
+    }
+    // Monsters zapped (any mode): a green energy pop; too tough for your blaster: a ding.
+    const poofs = q.breakthrough?.poofs ?? q.fight?.poofs ?? [];
+    for (const p of poofs) {
+      if (p.ttl < 0.5 - 1e-6 || this.pickedAt.some(a => Math.hypot(a.x - p.pos.x, a.y - p.pos.y) < 1)) continue;
+      if (p.bonk) { this.fx.sparks(p.pos, 0xb0bec5, 6); sfx.play('ding', near(p.pos)); }
+      else { this.fx.plasmaPop(p.pos); sfx.play('pop', near(p.pos)); }
+    }
+    this.fx.update(dt);
   }
 
   /** Spider webs in flight: a white ball with a thread trailing behind it. */
@@ -771,14 +900,18 @@ export class RunScene extends Phaser.Scene {
   }
 
   /** Goo blobs in flight, and the sparkly poof a zapped monster leaves. */
-  private drawShotsAndPoofs(g: Phaser.GameObjects.Graphics, shots: readonly { pos: { x: number; y: number }; big?: boolean }[], poofs: FightView['poofs']) {
+  private drawShotsAndPoofs(g: Phaser.GameObjects.Graphics, shots: readonly { pos: { x: number; y: number }; dir?: { x: number; y: number }; big?: boolean }[], poofs: FightView['poofs']) {
+    // Your plasma bolts: a green glow with a white-hot core and a short trail.
+    const glow = this.glowG;
     for (const s of shots) {
-      const r = s.big ? 1.9 : 1.3;
-      g.fillStyle(0xb6ff3b, 1).lineStyle(0.3, 0x4c7a00, 1).fillCircle(s.pos.x, s.pos.y, r).strokeCircle(s.pos.x, s.pos.y, r);
+      const r = s.big ? 1.9 : 1.3, { x, y } = s.pos, d = s.dir ?? { x: 0, y: 0 };
+      glow.fillStyle(0x76ff03, 0.3).fillCircle(x, y, r * 1.5);
+      glow.lineStyle(r * 0.9, 0x64dd17, 0.7).lineBetween(x, y, x - d.x * 4, y - d.y * 4);
+      glow.fillStyle(0xf1ffe0, 1).fillCircle(x, y, r * 0.5);
     }
     for (const p of poofs) {
       const k = 1 - p.ttl / 0.5;
-      g.lineStyle(0.5, p.bonk ? 0xb0bec5 : 0xfff176, 1 - k);
+      g.lineStyle(0.5, p.bonk ? 0xb0bec5 : 0xb2ff59, 1 - k);
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * Math.PI * 2, r = 2 + k * 6;
         g.lineBetween(p.pos.x + Math.cos(a) * r * 0.5, p.pos.y + Math.sin(a) * r * 0.5, p.pos.x + Math.cos(a) * r, p.pos.y + Math.sin(a) * r);
@@ -856,6 +989,7 @@ export class RunScene extends Phaser.Scene {
       delivered: res.success, title: title || (q.kind === 'combo' ? STRINGS.chainOver : q.kind === 'fight' ? STRINGS.questFight : q.kind === 'taxi' ? STRINGS.taxiTitle : q.kind === 'pup' ? STRINGS.pupTitle : q.kind === 'survival' ? STRINGS.survivalTitle : q.kind === 'race' ? (res.success ? STRINGS.raceTitle : STRINGS.raceDnfTitle) : res.success ? STRINGS.delivered : STRINGS.failed), lines, stars: res.stars, coins, totalCoins: ctx.save.coins,
       explored: percentRevealed(ctx.fog), areaName: ctx.city.areaName, fact, travel, breakthrough,
     };
+    sfx.play(res.success ? 'fanfare' : 'sad');
     this.scene.stop('hud');
     this.scene.pause();
     this.scene.launch('result', data);
@@ -877,6 +1011,7 @@ export class RunScene extends Phaser.Scene {
       data = { delivered: false, title: STRINGS.mpHostLeft, lines: [], stars: 0, coins: 0, totalCoins: ctx.save.coins, explored, areaName: ctx.city.areaName, match: true, noCoins: true };
     }
     writeSave(ctx.storage, ctx.save);
+    sfx.play(data.delivered ? 'fanfare' : 'sad');
     this.scene.stop('hud');
     this.scene.pause();
     this.scene.launch('result', data);

@@ -1,3 +1,6 @@
+import { sfx } from './audio/sfx';
+import { loadSettings } from './game/save';
+import { safeStorage } from './scenes/context';
 import Phaser from 'phaser';
 import { joinCodeFromUrl } from './net/codes';
 import { BreakthroughScene } from './scenes/BreakthroughScene';
@@ -33,6 +36,11 @@ if (joinCode) {
   // Through the menu's own scene plugin, like a button press: it swaps the menu out once it is running.
   game.events.once(Phaser.Core.Events.READY, () => game.scene.getScene('menu').scene.start('friends', { join: joinCode }));
 }
+
+// Sound: muted if the player turned it off; browsers only allow it after the first tap or key press.
+sfx.setMuted(loadSettings(safeStorage()).sound === false);
+// Kept for every input (cheap): iOS may suspend audio again after the page was in the background.
+for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) window.addEventListener(ev, () => sfx.unlock(), { passive: true });
 
 // Dev-only handle for manual testing from the browser console.
 if (import.meta.env.DEV) (window as unknown as { __dibo: Phaser.Game }).__dibo = game;

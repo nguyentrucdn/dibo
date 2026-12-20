@@ -8,6 +8,9 @@ import { STRINGS } from '../strings';
 import type { Vec2 } from '../map/types';
 import type { DrawnBattle } from '../net/protocol';
 import { WEATHER, type WeatherKind } from '../game/weather';
+import { sfx } from '../audio/sfx';
+import { loadSettings, writeSettings } from '../game/save';
+import { safeStorage } from '../scenes/context';
 
 const FONT = 'system-ui, -apple-system, sans-serif';
 export type HudArrow = { angle: number; distM: number; role: 'pickup' | 'dropoff'; num: number };
@@ -37,6 +40,10 @@ export class HudScene extends Phaser.Scene {
   private radar!: Phaser.GameObjects.Graphics;
   private credit!: Phaser.GameObjects.Text;
   private hint!: Phaser.GameObjects.Text;
+  private soundBtn!: Phaser.GameObjects.Text;
+  /** Where the weather and stage chips start (set by the layout). */
+  private chipTop = 54;
+  private vignette!: Phaser.GameObjects.Image;
   private street!: Phaser.GameObjects.Text;
   private menuBtn!: Phaser.GameObjects.Text;
   private viewBtn!: Phaser.GameObjects.Text;
@@ -79,12 +86,44 @@ export class HudScene extends Phaser.Scene {
       .setOrigin(1, 0).setInteractive({ useHandCursor: true });
     this.viewBtn.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => { e.stopPropagation(); this.events.emit('view'); });
     this.input.keyboard?.on('keydown-V', () => this.events.emit('view'));
+    // Sound on/off (🔊/🔇, or M); remembered in settings.
+    this.soundBtn = this.add.text(0, 14, '', { fontFamily: FONT, fontSize: '15px', color: '#333', fontStyle: 'bold', backgroundColor: '#ffffffd9', padding: { x: 10, y: 6 } })
+      .setOrigin(1, 0).setInteractive({ useHandCursor: true });
+    this.soundBtn.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => { e.stopPropagation(); this.toggleSound(); });
+    this.input.keyboard?.on('keydown-M', () => this.toggleSound());
+    this.showSound();
+    // Hit: the screen edges flash red.
+    if (!this.textures.exists('fx-vignette')) {
+      const S = 256, c = this.textures.createCanvas('fx-vignette', S, S)!, x = c.getContext();
+      const g = x.createRadialGradient(S / 2, S / 2, S * 0.3, S / 2, S / 2, S * 0.72);
+      g.addColorStop(0, 'rgba(255,23,68,0)'); g.addColorStop(1, 'rgba(255,23,68,0.9)');
+      x.fillStyle = g; x.fillRect(0, 0, S, S); c.refresh();
+    }
+    this.vignette = this.add.image(0, 0, 'fx-vignette').setOrigin(0).setAlpha(0).setDepth(-1);
     this.weatherChip = this.add.text(0, 54, '', { fontFamily: FONT, fontSize: '14px', color: '#333', fontStyle: 'bold', backgroundColor: '#ffffffd9', padding: { x: 8, y: 4 } })
       .setOrigin(1, 0).setVisible(false);
     this.travelChip = this.add.text(0, 54, '', { fontFamily: FONT, fontSize: '14px', color: '#fff', fontStyle: 'bold', backgroundColor: '#1565c0e6', padding: { x: 8, y: 4 } })
       .setOrigin(1, 0).setVisible(false);
     this.setView(this.pendingView);
     this.setTravel(this.pendingTravel);
+  }
+
+  private showSound() { this.soundBtn?.setText(sfx.muted ? '🔇' : '🔊'); }
+
+  private toggleSound() {
+    sfx.unlock();
+    sfx.setMuted(!sfx.muted);
+    const st = safeStorage(), { sound: _old, ...rest } = loadSettings(st);
+    writeSettings(st, sfx.muted ? { ...rest, sound: false } : rest);
+    this.showSound();
+  }
+
+  /** You were hit: a quick red flash round the screen edges. */
+  flashHurt() {
+    if (!this.vignette?.scene) return;
+    this.tweens.killTweensOf(this.vignette);
+    this.vignette.setDisplaySize(this.scale.width, this.scale.height).setAlpha(0.75);
+    this.tweens.add({ targets: this.vignette, alpha: 0, duration: 420, ease: 'Quad.out' });
   }
 
   /** Travel the world: the city and level chip (null hides it). May arrive before create(). */
@@ -111,8 +150,8 @@ export class HudScene extends Phaser.Scene {
     const W = this.scale.width, H = this.scale.height, t = this.time.now / 1000;
     const dt = Math.min(0.1, Math.max(0, t - this.lastT)); this.lastT = t;
     const g = this.sky.clear();
-    this.weatherChip.setVisible(kind !== 'sunny').setText(STRINGS.weatherName[kind]).setPosition(W - 12, 54);
-    this.travelChip.setPosition(W - 12, this.weatherChip.visible ? 54 + this.weatherChip.height + 6 : 54);
+    this.weatherChip.setVisible(kind !== 'sunny').setText(STRINGS.weatherName[kind]).setPosition(W - 12, this.chipTop);
+    this.travelChip.setPosition(W - 12, this.weatherChip.visible ? this.chipTop + this.weatherChip.height + 6 : this.chipTop);
     const fog = WEATHER[kind].seeM;
     this.mist.setVisible(fog > 0);
     if (fog > 0) {
@@ -232,15 +271,6 @@ export class HudScene extends Phaser.Scene {
   private layout(timerText: string, timerRed: boolean, task: string, badge: string | undefined, street: string | null) {
     const W = this.scale.width, H = this.scale.height;
     this.timer.setPosition(W / 2, 14).setText(timerText).setColor(timerRed ? '#d33' : '#222');
-    // Phones: no room beside the timer (Menu/View buttons), so the combo badge goes under it.
-    const narrowHud = W < 520;
-    const taskY = narrowHud && badge ? 84 : 54;
-    this.task.setPosition(W / 2, taskY).setWordWrapWidth(W - 40)
-      .setText(task);
-    this.badge.setVisible(!!badge).setText(badge ?? '');
-    if (narrowHud) this.badge.setOrigin(0.5, 0).setPosition(W / 2, 54);
-    else this.badge.setOrigin(0, 0).setPosition(W / 2 + this.timer.width / 2 + 10, 20);
-    this.credit.setPosition(W - 6, H - 4);
     // Narrow screens (phones): short button labels so they don't cover the timer.
     const narrow = W < 520;
     const menuLabel = narrow ? '☰' : `☰ ${STRINGS.menu}`;
@@ -249,6 +279,19 @@ export class HudScene extends Phaser.Scene {
     if (this.viewBtn.text !== viewLabel) this.viewBtn.setText(viewLabel);
     this.menuBtn.setPosition(W - 12, 14);
     this.viewBtn.setPosition(this.menuBtn.x - this.menuBtn.width - 8, 14);
+    // Phones: no room beside the timer, so the sound button takes the free top-left corner (the radar sits lower there).
+    if (narrow) this.soundBtn.setOrigin(0, 0).setPosition(12, 14);
+    else this.soundBtn.setOrigin(1, 0).setPosition(this.viewBtn.x - this.viewBtn.width - 8, 14);
+    // The badge sits beside the timer when it fits before the buttons; otherwise (phones, long badges) under it.
+    this.badge.setVisible(!!badge).setText(badge ?? '');
+    const besideX = W / 2 + this.timer.width / 2 + 10;
+    const under = narrow || (!!badge && besideX + this.badge.width > this.soundBtn.x - this.soundBtn.width - 8);
+    // The weather and stage chips go under the corner buttons, or (phones) under the task line so they don't cover the badge.
+    if (under) this.badge.setOrigin(0.5, 0).setPosition(W / 2, 54);
+    else this.badge.setOrigin(0, 0).setPosition(besideX, 20);
+    this.task.setPosition(W / 2, under && badge ? 84 : 54).setWordWrapWidth(W - 40).setText(task);
+    this.chipTop = narrow ? this.task.y + this.task.height + 6 : 54;
+    this.credit.setPosition(W - 6, H - 4);
     this.hint.setPosition(6, H - 4).setWordWrapWidth(W - 190);
     // Current street, GPS-style, just above the bottom bar.
     if (street && this.street.text !== street) this.street.setText(street);
