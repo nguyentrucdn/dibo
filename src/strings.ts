@@ -211,6 +211,7 @@ export const STRINGS = {
   btZaps: (n: number) => `${n} ${n === 1 ? 'enemy' : 'enemies'} zapped`,
   btNext: (place: string) => `Next: ${place}`,
   btOver: 'Knocked out!',
+  shotDown: 'The shooters got you — out of hearts',
   btRetry: (stage: number) => `Retry stage ${stage}`,
   btBest: (stages: number, zaps: number) => `Best run: ${stages} ${stages === 1 ? 'stage' : 'stages'} · ${zaps} zapped`,
   btNewRun: 'New run',

@@ -979,6 +979,8 @@ export class RunScene extends Phaser.Scene {
     const wk = this.state.weather.kind, braved = weatherCoins(coins, wk);
     if (braved > coins) lines = [...lines, STRINGS.weatherBonus(STRINGS.weatherName[wk], braved - coins)];
     coins = braved;
+    // Shot too many times on a delivery: say so.
+    if (q.over === 'defeated' && q.counters.lives !== undefined) lines = [STRINGS.shotDown, ...lines];
     const lastCity = ctx.save.lastCity;
     ctx.save = applyRun(ctx.save, ctx.city.id, coins, revealedKeys(ctx.fog), percentRevealed(ctx.fog));
     // Breakthrough: cleared = on to a new city with what you carry; knocked out = the run is over (keep the best).
@@ -1020,7 +1022,7 @@ export class RunScene extends Phaser.Scene {
     writeSave(ctx.storage, ctx.save);
     const fact = res.factPoiId ? ctx.facts[res.factPoiId] : undefined;
     const data: ResultData = {
-      delivered: res.success, title: title || (q.kind === 'combo' ? STRINGS.chainOver : q.kind === 'fight' ? STRINGS.questFight : q.kind === 'taxi' ? STRINGS.taxiTitle : q.kind === 'pup' ? STRINGS.pupTitle : q.kind === 'survival' ? STRINGS.survivalTitle : q.kind === 'race' ? (res.success ? STRINGS.raceTitle : STRINGS.raceDnfTitle) : res.success ? STRINGS.delivered : STRINGS.failed), lines, stars: res.stars, coins, totalCoins: ctx.save.coins,
+      delivered: res.success, title: title || (q.over === 'defeated' && q.counters.lives !== undefined ? STRINGS.btOver : q.kind === 'combo' ? STRINGS.chainOver : q.kind === 'fight' ? STRINGS.questFight : q.kind === 'taxi' ? STRINGS.taxiTitle : q.kind === 'pup' ? STRINGS.pupTitle : q.kind === 'survival' ? STRINGS.survivalTitle : q.kind === 'race' ? (res.success ? STRINGS.raceTitle : STRINGS.raceDnfTitle) : res.success ? STRINGS.delivered : STRINGS.failed), lines, stars: res.stars, coins, totalCoins: ctx.save.coins,
       explored: percentRevealed(ctx.fog), areaName: ctx.city.areaName, fact, travel, breakthrough,
     };
     sfx.play(res.success ? 'fanfare' : 'sad');

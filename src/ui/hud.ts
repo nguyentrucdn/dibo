@@ -9,6 +9,7 @@ import type { Vec2 } from '../map/types';
 import type { DrawnBattle } from '../net/protocol';
 import { WEATHER, type WeatherKind } from '../game/weather';
 import { sfx } from '../audio/sfx';
+import { SHOT_LIVES } from '../game/enemies';
 import { music } from '../audio/music';
 import { loadSettings, writeSettings } from '../game/save';
 import { safeStorage } from '../scenes/context';
@@ -224,7 +225,10 @@ export class HudScene extends Phaser.Scene {
     const left = s.quest.timeLeftSec;
     const hud = QUESTS[s.quest.kind].hud(s.quest);
     // Most quests count down; a race shows its own clock counting up.
-    this.layout(hud.timer ?? `${Math.ceil(left)}s`, !hud.timer && left < 15, hud.task, hud.badge, street);
+    // Delivery quests with shooters: your hearts lead the badge.
+    const lives = s.quest.counters.lives;
+    const badge = lives === undefined ? hud.badge : [`${'♥'.repeat(lives)}${'♡'.repeat(Math.max(0, SHOT_LIVES - lives))}`, hud.badge].filter(Boolean).join(' · ');
+    this.layout(hud.timer ?? `${Math.ceil(left)}s`, !hud.timer && left < 15, hud.task, badge, street);
 
     // Package mood bar (top-left)
     this.mood.clear();

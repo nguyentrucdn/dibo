@@ -8,7 +8,7 @@ import { QUESTS } from './quests';
 import { dist, takeRng } from './quests/common';
 import type { QuestEnv, QuestKind, QuestState, Stop } from './quests/types';
 import { stepVehicle, type DriveInput, type Vehicle } from './vehicle';
-import { ENEMY_QUESTS, SHOT_MOOD, SHOT_PENALTY_SEC, SHOT_WOBBLE_SEC, fieldForRun, keepNear, stepEnemies } from './enemies';
+import { ENEMY_QUESTS, SHOT_LIVES, SHOT_MOOD, SHOT_WOBBLE_SEC, fieldForRun, keepNear, stepEnemies } from './enemies';
 import { GUST_MAX_SEC, GUST_MIN_SEC, GUST_TURN, GUST_WOBBLE_SEC, WEATHER, weatherState, type Weather, type WeatherKind } from './weather';
 
 export { poiTarget } from './quests/common';
@@ -49,7 +49,10 @@ export function startRun(env: QuestEnv, fog: Fog, seed: number, kind: QuestKind,
   }
   const chaos = QUESTS[kind].noChaos ? [] : pickChaos(env.map, takeRng(quest), env.level, quest.totalTimeSec);
   // Shooters by the road, seeded from the quest without drawing on its random numbers.
-  if (ENEMY_QUESTS.includes(kind) && !quest.enemies) quest.enemies = fieldForRun(env.map, quest.seed ^ 0x51ed27, env.level, start, quest.stops.map(st => st.target));
+  if (ENEMY_QUESTS.includes(kind) && !quest.enemies) {
+    quest.enemies = fieldForRun(env.map, quest.seed ^ 0x51ed27, env.level, start, quest.stops.map(st => st.target));
+    quest.counters.lives = SHOT_LIVES;
+  }
   return {
     quest,
     vehicle: { pos: { ...start }, heading, speed: 0, wobbleSec: 0 },
@@ -94,7 +97,12 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
   if (s.quest.enemies) {
     const v = s.vehicle, solid = (p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
     shot = stepEnemies(s.quest.enemies, dt, v.pos, { x: Math.cos(v.heading) * v.speed, y: Math.sin(v.heading) * v.speed }, solid, hullAt(v.pos, v.heading)).hit;
-    if (shot) { penalty += SHOT_PENALTY_SEC; mood += SHOT_MOOD; s.vehicle = { ...s.vehicle, wobbleSec: SHOT_WOBBLE_SEC }; }
+    if (shot) {
+      mood += SHOT_MOOD; s.vehicle = { ...s.vehicle, wobbleSec: SHOT_WOBBLE_SEC };
+      // Delivery quests: a heart per hit, knocked out at none (Survival and Breakthrough count their own hearts).
+      const c = s.quest.counters;
+      if (c.lives !== undefined) { c.lives = Math.max(0, c.lives - 1); if (c.lives === 0 && !s.quest.over) s.quest.over = 'defeated'; }
+    }
     // No long quiet stretches: shooters left far behind come round ahead (Survival and Breakthrough do this themselves).
     if ((ENEMY_QUESTS as readonly string[]).includes(s.quest.kind)) keepNear(s.quest.enemies, env.map, v.pos, v.heading, dt);
   }

@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { startRun, stepRun } from '../../src/game/run';
 import { createFog } from '../../src/game/fog';
-import { addEnemy, ENEMY_QUESTS, SHOT_PENALTY_SEC, SHOT_MOOD } from '../../src/game/enemies';
+import { addEnemy, ENEMY_QUESTS, SHOT_LIVES, SHOT_MOOD, BOLT, PELLET, SNIPE } from '../../src/game/enemies';
+import { QUESTS } from '../../src/game/quests';
 import { createSpatialIndex } from '../../src/map/spatial';
 import type { QuestEnv } from '../../src/game/quests/types';
 import { loadFixtureMap } from '../fixtures';
@@ -31,17 +32,33 @@ describe('shooters in the solo quests', () => {
     expect(a.quest.seed).toBe(startRun(env, createFog(map), 11, 'classic').quest.seed);
   });
 
-  it('a hit costs 5 s, 15 mood and a wobble', () => {
+  it('a hit costs a heart, 15 mood and a wobble — no time', () => {
     const r = startRun(env, createFog(map), 3, 'classic');
+    expect(r.quest.counters.lives).toBe(SHOT_LIVES);
     const f = r.quest.enemies!;
     f.enemies = []; f.graceSec = 0; f.bullets = [{ kind: 'bolt', pos: { ...r.vehicle.pos }, vel: { x: 1, y: 0 }, r: 2, leftM: 10, flownM: 0 }];
     const t0 = r.quest.timeLeftSec;
     const s = stepRun(r, { throttle: 0, steer: 0, honk: false }, 1 / 60, env);
-    expect(t0 - s.quest.timeLeftSec).toBeCloseTo(SHOT_PENALTY_SEC + 1 / 60, 2);
+    expect(t0 - s.quest.timeLeftSec).toBeCloseTo(1 / 60, 3);
+    expect(s.quest.counters.lives).toBe(SHOT_LIVES - 1);
     expect(s.packageMood).toBe(100 + SHOT_MOOD);
     expect(s.vehicle.wobbleSec).toBeGreaterThan(0);
-    expect([SHOT_PENALTY_SEC, SHOT_MOOD]).toEqual([5, -15]);
+    expect([SHOT_LIVES, SHOT_MOOD]).toEqual([5, -15]);
     expect(typeof addEnemy).toBe('function');
+  });
+
+  it('shot too many times: knocked out, like in the fights', () => {
+    for (const kind of ENEMY_QUESTS) {
+      let s = startRun(env, createFog(map), 3, kind);
+      for (let i = 0; i < SHOT_LIVES && !s.quest.over; i++) {
+        const f = s.quest.enemies!;
+        f.enemies = []; f.graceSec = 0; f.invulnSec = 0;
+        f.bullets = [{ kind: 'bolt', pos: { ...s.vehicle.pos }, vel: { x: 1, y: 0 }, r: 2, leftM: 10, flownM: 0 }];
+        s = stepRun(s, { throttle: 0, steer: 0, honk: false }, 1 / 60, env);
+      }
+      expect(s.quest.over, kind).toBe('defeated');
+      expect(QUESTS[kind].result(s.quest, s.packageMood).success, kind).toBe(false);
+    }
   });
 });
 
@@ -64,5 +81,11 @@ describe('no long quiet stretches in the quests', () => {
       expect(near.length, kind).toBeGreaterThanOrEqual(MIN_SHOOTERS_NEAR);
       for (const e of near) expect(d(e.pos, s.vehicle.pos), kind).toBeGreaterThanOrEqual(MIN_FROM_YOU_M);
     }
+  });
+});
+
+describe('enemy fire', () => {
+  it('flies faster than your vehicle can drive', () => {
+    expect([BOLT.speed, PELLET.speed, SNIPE.speed]).toEqual([34, 18, 60]);
   });
 });

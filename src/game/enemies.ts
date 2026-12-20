@@ -17,7 +17,7 @@ export const ENEMY: Record<EnemyKind, { rangeM: number; everySec: number }> = {
   zapper: { rangeM: 45, everySec: 5 },
 };
 export const HIT_INVULN_SEC = 1.5;
-export const BOLT = { speed: 22, r: 2.2 }, PELLET = { speed: 12, r: 1.3 }, SNIPE = { speed: 60, r: 1.2 };
+export const BOLT = { speed: 34, r: 2.2 }, PELLET = { speed: 18, r: 1.3 }, SNIPE = { speed: 60, r: 1.2 };
 /** How big each shot looks (metres): against a vehicle's body, a shot hits when it touches it. */
 export const SHOT_SIZE: Record<BulletKind, number> = { bolt: 0.6, pellet: 0.3, snipe: 0.3 };
 export const MELON_SEC = 1.5, MELON_R = 4, MELON_LEAD_SEC = 1.2;
@@ -195,7 +195,8 @@ function roadSamples(map: MapData) {
 /** The solo quests that come with shooters (fights have monsters; races stay fair). */
 export const ENEMY_QUESTS: QuestKind[] = ['classic', 'batch', 'combo', 'taxi', 'pup'];
 /** What a hit costs in those quests. */
-export const SHOT_PENALTY_SEC = 5, SHOT_MOOD = -15, SHOT_WOBBLE_SEC = 0.6;
+/** In those quests you can take SHOT_LIVES hits (one heart each), then you're knocked out, as in the fights. */
+export const SHOT_LIVES = 5, SHOT_MOOD = -15, SHOT_WOBBLE_SEC = 0.6;
 const SAFE_START_M = 40, NEAR_M = 150;
 
 /** Shooters for a run at `level`: placed beside roads near the start and the stops, never right on top of the start. */
