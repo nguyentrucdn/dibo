@@ -74,6 +74,42 @@ export function clipRing(ring: Vec2[], r: Rect): Vec2[] {
   return out.length >= 3 ? out : [];
 }
 
+/** One segment cut to the rect (Liang–Barsky), or null if it lies outside. */
+function clipSegment(a: Vec2, b: Vec2, r: Rect): [Vec2, Vec2] | null {
+  let t0 = 0, t1 = 1;
+  const dx = b.x - a.x, dy = b.y - a.y;
+  for (const [p, q] of [[-dx, a.x - r.x0], [dx, r.x1 - a.x], [-dy, a.y - r.y0], [dy, r.y1 - a.y]]) {
+    if (p === 0) { if (q < 0) return null; continue; }
+    const t = q / p;
+    if (p < 0) { if (t > t1) return null; if (t > t0) t0 = t; } else { if (t < t0) return null; if (t < t1) t1 = t; }
+  }
+  const at = (t: number) => (t === 0 ? a : t === 1 ? b : { x: a.x + dx * t, y: a.y + dy * t });
+  return [at(t0), at(t1)];
+}
+
+/**
+ * Roads cut at the edge of the map (a long road would otherwise lead far off the downloaded area, where
+ * nothing else is drawn). A road that leaves and comes back becomes several pieces: `w1`, `w1.1`, …
+ */
+export function clipRoads(roads: Road[], r: Rect): Road[] {
+  const out: Road[] = [];
+  for (const road of roads) {
+    const pieces: Vec2[][] = [];
+    let cur: Vec2[] | null = null;
+    for (let i = 1; i < road.pts.length; i++) {
+      const seg = clipSegment(road.pts[i - 1], road.pts[i], r);
+      if (!seg) { cur = null; continue; }
+      if (!cur || seg[0] !== road.pts[i - 1]) { cur = [seg[0]]; pieces.push(cur); }
+      cur.push(seg[1]);
+      if (seg[1] !== road.pts[i]) cur = null;
+    }
+    // A piece that only grazes a corner has no length to drive on.
+    pieces.filter(pts => pts.some(p => p.x !== pts[0].x || p.y !== pts[0].y))
+      .forEach((pts, k) => out.push({ ...road, id: k ? `${road.id}.${k}` : road.id, pts }));
+  }
+  return out;
+}
+
 export function parseOverpass(json: unknown, bbox: BBox): MapData {
   const center = { lat: (bbox.south + bbox.north) / 2, lon: (bbox.west + bbox.east) / 2 };
   const proj = makeProjection(center);
@@ -161,5 +197,6 @@ export function parseOverpass(json: unknown, bbox: BBox): MapData {
     }
   }
 
+  out.roads = clipRoads(out.roads, clipRect);
   return out;
 }

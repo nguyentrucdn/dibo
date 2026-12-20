@@ -5,6 +5,7 @@ import { sfx } from '../audio/sfx';
 import { WORLD_PLACES } from '../game/travel';
 import { menuTiles, type TileId } from './menuModel';
 import { CITIES } from '../map/cities';
+import { tapGuard } from './tapGuard';
 import { STRINGS } from '../strings';
 import { safeStorage } from './context';
 
@@ -27,7 +28,8 @@ export class MenuScene extends Phaser.Scene {
     const W = this.scale.width, H = this.scale.height, cx = W / 2;
     // The menu can be taller than the screen: drag or scroll it. A press that turned into a drag isn't a tap.
     let dragged = false;
-    const tap = (obj: Phaser.GameObjects.GameObject, fn: () => void) => obj.on('pointerup', () => { if (!dragged) fn(); });
+    const guard = tapGuard(this.input);
+    const tap = (obj: Phaser.GameObjects.GameObject, fn: () => void) => guard.tap(obj, () => { if (!dragged) fn(); });
     const panelW = Math.min(460, W - 24);
     const text = (x: number, y: number, t: string, size: number, color = '#222', bold = true) =>
       this.add.text(x, y, t, { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: bold ? 'bold' : 'normal', align: 'center', wordWrap: { width: panelW - 24 } });

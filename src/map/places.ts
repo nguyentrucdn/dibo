@@ -66,24 +66,50 @@ type FetchOpts = {
   /** Rounds over all mirrors before giving up. */
   maxAttempts?: number;
   log?: (msg: string) => void;
+  /** Bytes of the map received so far, and the full size when the server says it; `null` when a server is (re)tried. */
+  onProgress?: (p: DownloadProgress | null) => void;
   headers?: Record<string, string>;
   fetchFn?: (url: string, init: RequestInit) => Promise<Response>;
   sleep?: (ms: number) => Promise<void>;
 };
 
+export type DownloadProgress = { bytes: number; total?: number };
+
+/** Read a response as it arrives, reporting progress; then parse it. */
+async function readJson(res: Response, onProgress?: (p: DownloadProgress) => void): Promise<unknown> {
+  const reader = onProgress && res.body?.getReader();
+  if (!reader) return res.json();
+  const size = Number(res.headers.get('Content-Length'));
+  const total = Number.isFinite(size) && size > 0 ? size : undefined;
+  const parts: Uint8Array[] = [];
+  let bytes = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    bytes += value.length;
+    onProgress(total ? { bytes, total } : { bytes });
+  }
+  const all = new Uint8Array(bytes);
+  let at = 0;
+  for (const part of parts) { all.set(part, at); at += part.length; }
+  return JSON.parse(new TextDecoder().decode(all));
+}
+
 /** Ask each mirror in turn; only when all are busy, wait (5 s, 10 s, …) and go round again. */
 export async function fetchOverpass(b: BBox, opts: FetchOpts = {}): Promise<unknown> {
   const {
-    maxAttempts = 3, log = () => {}, headers = {},
+    maxAttempts = 3, log = () => {}, headers = {}, onProgress,
     fetchFn = (u, i) => fetch(u, i), sleep = ms => new Promise(r => setTimeout(r, ms)),
   } = opts;
   const body = 'data=' + encodeURIComponent(overpassQuery(b));
   let last = '';
   for (let round = 1, wait = 5; ; round++, wait *= 2) {
     for (const url of OVERPASS_MIRRORS) {
+      onProgress?.(null);
       try {
         const res = await fetchFn(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers }, body });
-        if (res.ok) return await res.json();
+        if (res.ok) return await readJson(res, onProgress);
         last = `HTTP ${res.status}`;
         if (res.status === 400) throw new Error('Overpass rejected the query');   // same query fails everywhere
       } catch (e) {

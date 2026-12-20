@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { loadFixtureMap, FIXTURE_BBOX } from '../fixtures';
-import { parseOverpass } from '../../src/map/parseOverpass';
+import { clipRoads, parseOverpass } from '../../src/map/parseOverpass';
 
 describe('parseOverpass', () => {
   const map = loadFixtureMap();
@@ -83,5 +83,36 @@ describe('clipping huge areas', () => {
     const ring = m.areas[0].ring;
     const lim = (v: number) => v / 2 + AREA_CLIP_MARGIN_M + 1e-6;
     for (const p of ring) { expect(Math.abs(p.x)).toBeLessThanOrEqual(lim(m.bounds.w)); expect(Math.abs(p.y)).toBeLessThanOrEqual(lim(m.bounds.h)); }
+  });
+});
+
+describe('clipRoads: roads stop at the edge of the downloaded map', () => {
+  const rect = { x0: -100, y0: -100, x1: 100, y1: 100 };
+  const road = (pts: { x: number; y: number }[]) => ({ id: 'w1', cls: 'major' as const, pts, widthM: 10, roundabout: false, name: 'Võ Nguyên Giáp' });
+
+  it('cuts a long road where it leaves the map, keeping the inside points exactly', () => {
+    const [r, ...rest] = clipRoads([road([{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 2000, y: 0 }])], rect);
+    expect(rest).toHaveLength(0);
+    expect(r.pts).toEqual([{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 100, y: 0 }]);
+    expect(r).toMatchObject({ id: 'w1', name: 'Võ Nguyên Giáp', cls: 'major' });
+  });
+
+  it('splits a road that leaves and comes back into separate pieces with their own ids', () => {
+    const out = clipRoads([road([{ x: -50, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 50 }, { x: 50, y: 50 }])], rect);
+    expect(out.map(r => r.pts)).toEqual([[{ x: -50, y: 0 }, { x: 100, y: 0 }], [{ x: 100, y: 50 }, { x: 50, y: 50 }]]);
+    expect(new Set(out.map(r => r.id)).size).toBe(2);
+  });
+
+  it('keeps a road that only passes through, and drops one entirely outside', () => {
+    const out = clipRoads([road([{ x: -300, y: 10 }, { x: 300, y: 10 }]), { ...road([{ x: 300, y: 300 }, { x: 400, y: 300 }]), id: 'w2' }], rect);
+    expect(out.map(r => r.pts)).toEqual([[{ x: -100, y: 10 }, { x: 100, y: 10 }]]);
+  });
+
+  it('parsed maps have no road beyond the area margin', () => {
+    const m = loadFixtureMap(), M = AREA_CLIP_MARGIN_M + 0.01;
+    for (const r of m.roads) for (const p of r.pts) {
+      expect(Math.abs(p.x)).toBeLessThanOrEqual(m.bounds.w / 2 + M + 1);
+      expect(Math.abs(p.y)).toBeLessThanOrEqual(m.bounds.h / 2 + M + 1);
+    }
   });
 });

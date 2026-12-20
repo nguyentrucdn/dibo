@@ -6,6 +6,7 @@ import { getCtx, safeStorage } from './context';
 import { GROUPS, groupOf, type GroupId } from './menuModel';
 import { cityNameOf } from './MenuScene';
 import { pickerLayout } from './pickerLayout';
+import { tapGuard } from './tapGuard';
 
 const FONT = 'system-ui, -apple-system, sans-serif';
 const GROUP_TITLE: Record<GroupId, string> = { deliveries: `🛵 ${STRINGS.deliveries}`, battle: `⚔️ ${STRINGS.battle}`, challenges: `🏁 ${STRINGS.challenges}` };
@@ -48,6 +49,7 @@ export class QuestScene extends Phaser.Scene {
     // From a finished run, Breakthrough (its own trip) isn't offered as "play here again".
     const cards = GROUPS[group].filter(c => !(current && c === 'breakthrough')).map(choice => ({ choice, ...info[choice] }));
     const W = this.scale.width, H = this.scale.height, cx = W / 2;
+    const { tap } = tapGuard(this.input);
     const panelW = Math.min(440, W - 32);
     // Short phones get smaller cards so every game and the Back link fit.
     const { cardH, gap, top, headerH, compact, blurbLines } = pickerLayout(H, cards.length);
@@ -64,12 +66,12 @@ export class QuestScene extends Phaser.Scene {
       this.add.text(left, y + (compact ? 5 : 12), c.title, { fontFamily: FONT, fontSize: compact ? '16px' : '19px', color: '#222', fontStyle: 'bold' });
       // Compact cards cut long blurbs to what fits, so text never spills onto the next card.
       this.add.text(left, y + (compact ? 23 : 40), c.blurb, { fontFamily: FONT, fontSize: compact ? '11.5px' : '13px', color: '#6d6d6d', wordWrap: { width: panelW - 32 }, maxLines: blurbLines });
-      card.on('pointerdown', () => go(c.choice));
+      tap(card, () => go(c.choice));
       y += cardH + gap;
     }
     const back = this.add.text(cx, y + (slim ? 4 : 10), STRINGS.back, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5, 0).setInteractive({ useHandCursor: true });
     const toMenu = () => { this.scene.stop('run'); this.scene.start('menu'); };
-    back.on('pointerdown', toMenu);
+    tap(back, toMenu);
     const pick = GROUPS[group].includes(settings.quest) ? settings.quest : cards[0].choice;
     this.input.keyboard?.once('keydown-ENTER', () => go(pick));
     this.input.keyboard?.once('keydown-ESC', toMenu);

@@ -10,7 +10,7 @@ export const css = {
   ghost: 'font-size:15px;padding:10px 14px;border:2px solid #d7c4a3;border-radius:8px;background:#fff;color:#333;cursor:pointer;width:100%;text-align:left',
   item: 'display:block;width:100%;text-align:left;padding:10px 12px;margin:6px 0;border:2px solid #d7c4a3;border-radius:8px;background:#fff;cursor:pointer;font-size:15px',
   small: 'display:block;color:#6d6d6d;font-size:12px;margin-top:2px',
-  status: 'min-height:20px;margin:10px 0;color:#5d4037;font-size:14px',
+  status: 'min-height:20px;margin:10px 0;color:#5d4037;font-size:14px;white-space:pre-line',
   h2: 'font-size:14px;color:#5d4037;margin:18px 0 4px',
   back: 'margin-top:18px;background:none;border:none;color:#5d4037;font-size:15px;cursor:pointer;padding:0',
 };

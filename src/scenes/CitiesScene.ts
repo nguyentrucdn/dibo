@@ -3,6 +3,7 @@ import { loadSave, loadSettings } from '../game/save';
 import { groupOf } from './menuModel';
 import { CITIES } from '../map/cities';
 import { STRINGS } from '../strings';
+import { tapGuard } from './tapGuard';
 import { safeStorage } from './context';
 
 const FONT = 'system-ui, -apple-system, sans-serif';
@@ -18,8 +19,7 @@ export class CitiesScene extends Phaser.Scene {
     const W = this.scale.width, H = this.scale.height, cx = W / 2, panelW = Math.min(460, W - 24);
     // The cities, then an Anywhere card.
     const rows = Math.ceil((CITIES.length + 1) / 2), contentH = 90 + rows * CITY_ROW + 40;
-    let dragged = false;
-    const tap = (obj: Phaser.GameObjects.GameObject, fn: () => void) => obj.on('pointerup', () => { if (!dragged) fn(); });
+    const { tap, setDragged } = tapGuard(this.input);
     let y = Math.max(16, (H - contentH) / 2);
     this.add.text(cx, y, STRINGS.questTitle[quest], { fontFamily: FONT, fontSize: '28px', color: '#ff7a1a', fontStyle: 'bold', align: 'center', wordWrap: { width: panelW } }).setOrigin(0.5, 0).setStroke('#7a3200', 5);
     this.add.text(cx, y + 42, STRINGS.chooseCity, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5, 0);
@@ -49,7 +49,7 @@ export class CitiesScene extends Phaser.Scene {
     const toGames = () => this.scene.start('quest', { group: groupOf(quest) });
     tap(back, toGames);
     this.input.keyboard?.once('keydown-ESC', toGames);
-    scrollable(this, contentH, v => { dragged = v; });
+    scrollable(this, contentH, setDragged);
     const relayout = () => this.scene.restart();
     this.scale.once('resize', relayout);
     this.events.once('shutdown', () => this.scale.off('resize', relayout));

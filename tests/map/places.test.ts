@@ -80,3 +80,33 @@ describe('fetchOverpass', () => {
     expect(json).toEqual({ elements: [1] });
   });
 });
+
+describe('fetchOverpass progress', () => {
+  const bbox = { south: 0, west: 0, north: 0.01, east: 0.01 };
+  const streamed = (chunks: string[], total?: number) => () => {
+    const enc = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({ start(c) { for (const ch of chunks) c.enqueue(enc.encode(ch)); c.close(); } });
+    return Promise.resolve(new Response(body, { status: 200, headers: total ? { 'Content-Length': String(total) } : {} }));
+  };
+
+  it('reports the bytes as they arrive, and still returns the parsed map', async () => {
+    const seen: ({ bytes: number; total?: number } | null)[] = [];
+    const json = await fetchOverpass(bbox, { fetchFn: streamed(['{"elements"', ':[1,2]}']), onProgress: p => seen.push(p) });
+    expect(json).toEqual({ elements: [1, 2] });
+    expect(seen).toEqual([null, { bytes: 11 }, { bytes: 18 }]);
+  });
+
+  it('starts the count again when a server sends something unusable and the next one is tried', async () => {
+    const seen: ({ bytes: number } | null)[] = [];
+    let n = 0;
+    const fetchFn = () => { n++; return n === 1 ? streamed(['<html>busy'])() : streamed(['{"elements":[]}'])(); };
+    await fetchOverpass(bbox, { fetchFn, onProgress: p => seen.push(p) });
+    expect(seen).toEqual([null, { bytes: 10 }, null, { bytes: 15 }]);
+  });
+
+  it('passes the size on when the server sends it', async () => {
+    const seen: ({ bytes: number; total?: number } | null)[] = [];
+    await fetchOverpass(bbox, { fetchFn: streamed(['{"elements":[]}'], 15), onProgress: p => seen.push(p) });
+    expect(seen.at(-1)).toEqual({ bytes: 15, total: 15 });
+  });
+});
