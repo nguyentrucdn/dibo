@@ -2,7 +2,7 @@ import { hullAt, monsterTouches } from './hull';
 import { pushFx, type Fx } from './fx';
 import type { MapData, Vec2 } from '../map/types';
 import { MONSTERS, SHOTS_AT, cooldownFor } from './battle/battle';
-import { HIT_INVULN_SEC, addEnemy, kindsForLevel, newField, roadsideSpot, START_GRACE_SEC, type EnemyField, type EnemyKind } from './enemies';
+import { HIT_INVULN_SEC, KEEP_NEAR_M, LEFT_BEHIND_M, addEnemy, keepNear, kindsForLevel, newField, roadsideSpot, spotAhead, START_GRACE_SEC, type EnemyField, type EnemyKind } from './enemies';
 import { createRng, type Rng } from './rng';
 import { mainNetwork, nearestMainNode, roadGraph, stepOnRoads, type RoadGraph } from './quests/roadGraph';
 import type { Monster, MonsterKind, Poof, QuestEnv } from './quests/types';
@@ -28,6 +28,8 @@ export type BreakState = Carry & {
   fireCd: number; healIn: number; nextId: number; seed: number;
   /** What happened, for effects and sound only. */
   fx: Fx[];
+  /** Countdown to the next 'is it too quiet?' check. */
+  keepSec?: number;
 };
 
 export const WAKE_M = 45, CHASE_MUL = 1.3, SAFE_START_M = 60;
@@ -115,6 +117,29 @@ export function stageFits(map: MapData): boolean {
   return dist(g.nodes[a], g.nodes[b]) >= MIN_STAGE_M;
 }
 
+/** At least this many monsters within KEEP_NEAR_M of you (if the stage has that many left). */
+export const MIN_MONSTERS_NEAR = 3;
+
+/** Monsters left far behind are moved to a road ahead of you (asleep, so they wake as you come). */
+function keepMonstersNear(b: BreakState, g: RoadGraph, me: Vec2, heading: number, dt: number) {
+  b.keepSec = (b.keepSec ?? 0) - dt;
+  if (b.keepSec > 0) return;
+  b.keepSec = 0.5;
+  let missing = Math.min(MIN_MONSTERS_NEAR, b.monsters.length) - b.monsters.filter(m => dist(m.pos, me) <= KEEP_NEAR_M).length;
+  if (missing <= 0) return;
+  const far = b.monsters.filter(m => dist(m.pos, me) > LEFT_BEHIND_M && !m.hop).sort((x, y) => dist(y.pos, me) - dist(x.pos, me));
+  const rng = () => rnd(b);
+  for (const m of far) {
+    if (missing <= 0) break;
+    const p = spotAhead(me, heading, rng, (c, lo, hi) => {
+      const a = rng() * Math.PI * 2, r = lo + rng() * (hi - lo);
+      return { ...g.nodes[nearestMainNode(g, { x: c.x + Math.cos(a) * r, y: c.y + Math.sin(a) * r })] };
+    });
+    if (!p) break;
+    m.pos = p; m.awake = false; m.next = -1; missing -= 1;
+  }
+}
+
 /** The stage's own random numbers. */
 const rnd = (b: BreakState) => { b.seed = (Math.imul(b.seed, 1103515245) + 12345) >>> 0; return b.seed / 2 ** 32; };
 const poof = (b: BreakState, pos: Vec2) => b.poofs.push({ pos: { ...pos }, ttl: POOF_SEC });
@@ -181,6 +206,9 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
     }
     return s.leftM > 0;
   });
+  // No long quiet stretches: shooters and monsters left far behind come round ahead of you again.
+  keepNear(f, env.map, ctx.pos, ctx.heading, dt);
+  keepMonstersNear(b, g, ctx.pos, ctx.heading, dt);
   // Monsters wake when you come close, then chase you (bats fly straight); touching one hurts, unless you drive over it.
   for (const m of [...b.monsters]) {
     m.frozenSec = Math.max(0, m.frozenSec - dt);

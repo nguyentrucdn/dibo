@@ -44,3 +44,25 @@ describe('shooters in the solo quests', () => {
     expect(typeof addEnemy).toBe('function');
   });
 });
+
+import { readFileSync } from 'node:fs';
+import { KEEP_NEAR_M, MIN_FROM_YOU_M, MIN_SHOOTERS_NEAR } from '../../src/game/enemies';
+import type { MapData } from '../../src/map/types';
+const hanoi: MapData = JSON.parse(readFileSync('public/cities/hanoi-old-quarter.json', 'utf8'));
+const henv: QuestEnv = { map: hanoi, index: createSpatialIndex(hanoi), featured: new Set(), level: 3 };
+
+describe('no long quiet stretches in the quests', () => {
+  it('shooters left far behind come round ahead of you again', () => {
+    for (const kind of ['classic', 'taxi', 'pup'] as const) {
+      let s = startRun(henv, createFog(hanoi), 21, kind);
+      const f = s.quest.enemies!, me = s.vehicle.pos;
+      // All of them far away in a corner, as if you'd driven off and left them.
+      const corner = { x: me.x > 0 ? -500 : 500, y: me.y > 0 ? -650 : 650 };
+      f.enemies.forEach((e, i) => { e.pos = { x: corner.x + i * 5, y: corner.y }; });
+      for (let t = 0; t < 1.5; t += 1 / 30) s = stepRun(s, { throttle: 0, steer: 0, honk: false }, 1 / 30, henv);
+      const near = s.quest.enemies!.enemies.filter(e => d(e.pos, s.vehicle.pos) <= KEEP_NEAR_M);
+      expect(near.length, kind).toBeGreaterThanOrEqual(MIN_SHOOTERS_NEAR);
+      for (const e of near) expect(d(e.pos, s.vehicle.pos), kind).toBeGreaterThanOrEqual(MIN_FROM_YOU_M);
+    }
+  });
+});

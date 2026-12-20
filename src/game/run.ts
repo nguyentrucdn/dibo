@@ -8,7 +8,7 @@ import { QUESTS } from './quests';
 import { dist, takeRng } from './quests/common';
 import type { QuestEnv, QuestKind, QuestState, Stop } from './quests/types';
 import { stepVehicle, type DriveInput, type Vehicle } from './vehicle';
-import { ENEMY_QUESTS, SHOT_MOOD, SHOT_PENALTY_SEC, SHOT_WOBBLE_SEC, fieldForRun, stepEnemies } from './enemies';
+import { ENEMY_QUESTS, SHOT_MOOD, SHOT_PENALTY_SEC, SHOT_WOBBLE_SEC, fieldForRun, keepNear, stepEnemies } from './enemies';
 import { GUST_MAX_SEC, GUST_MIN_SEC, GUST_TURN, GUST_WOBBLE_SEC, WEATHER, weatherState, type Weather, type WeatherKind } from './weather';
 
 export { poiTarget } from './quests/common';
@@ -95,6 +95,8 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
     const v = s.vehicle, solid = (p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
     shot = stepEnemies(s.quest.enemies, dt, v.pos, { x: Math.cos(v.heading) * v.speed, y: Math.sin(v.heading) * v.speed }, solid, hullAt(v.pos, v.heading)).hit;
     if (shot) { penalty += SHOT_PENALTY_SEC; mood += SHOT_MOOD; s.vehicle = { ...s.vehicle, wobbleSec: SHOT_WOBBLE_SEC }; }
+    // No long quiet stretches: shooters left far behind come round ahead (Survival and Breakthrough do this themselves).
+    if ((ENEMY_QUESTS as readonly string[]).includes(s.quest.kind)) keepNear(s.quest.enemies, env.map, v.pos, v.heading, dt);
   }
   // Storm gusts shove you sideways every few seconds.
   if (w.gusts) {

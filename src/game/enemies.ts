@@ -44,7 +44,7 @@ export type Bullet = { kind: BulletKind; pos: Vec2; vel: Vec2; r: number; leftM:
 export type Melon = { from: Vec2; to: Vec2; leftSec: number };
 /** `graceSec`: nobody fires until it runs out (a run's first seconds, so you can get going). */
 /** `fx`: what happened, for effects and sound only. */
-export type EnemyField = { enemies: Enemy[]; bullets: Bullet[]; melons: Melon[]; invulnSec: number; hits: number; nextId: number; seed: number; graceSec: number; fx: Fx[] };
+export type EnemyField = { enemies: Enemy[]; bullets: Bullet[]; melons: Melon[]; invulnSec: number; hits: number; nextId: number; seed: number; graceSec: number; fx: Fx[]; keepSec?: number };
 export const START_GRACE_SEC = 3;
 
 export const newField = (seed: number, graceSec = 0): EnemyField => ({ enemies: [], bullets: [], melons: [], invulnSec: 0, hits: 0, nextId: 1, seed: seed >>> 0 || 1, graceSec, fx: [] });
@@ -155,18 +155,43 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
 
 /** A spot beside a road, `minM`–`maxM` from `center` (on the pavement, either side), or null if no road is there. */
 export function roadsideSpot(map: MapData, rng: Rng, center: Vec2, minM: number, maxM: number): Vec2 | null {
-  const cands: { p: Vec2; dir: number; w: number }[] = [];
-  // Points every ~10 m along every street (long straight segments would otherwise only offer their middle).
-  for (const r of map.roads) for (let i = 0; i + 1 < r.pts.length; i++) {
-    const a = r.pts[i], b = r.pts[i + 1], n = Math.max(1, Math.round(dist(a, b) / 10)), dir = toward(a, b);
-    for (let k = 0; k < n; k++) {
-      const t = (k + 0.5) / n, p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, d = dist(p, center);
-      if (d >= minM && d <= maxM) cands.push({ p, dir, w: r.widthM });
-    }
+  const { pts, cells } = roadSamples(map);
+  // Only the grid cells the ring can touch; the samples stay in map order, so picks don't depend on the grid.
+  const x0 = Math.floor((center.x - maxM) / CELL_M), x1 = Math.floor((center.x + maxM) / CELL_M);
+  const y0 = Math.floor((center.y - maxM) / CELL_M), y1 = Math.floor((center.y + maxM) / CELL_M);
+  const idx: number[] = [];
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > cells.size) {
+    for (let i = 0; i < pts.length; i++) idx.push(i);
+  } else {
+    for (let cx = x0; cx <= x1; cx++) for (let cy = y0; cy <= y1; cy++) idx.push(...(cells.get(`${cx},${cy}`) ?? []));
+    idx.sort((a, b) => a - b);
   }
+  const cands = idx.filter(i => { const d = dist(pts[i].p, center); return d >= minM && d <= maxM; }).map(i => pts[i]);
   if (!cands.length) return null;
   const c = cands[Math.floor(rng() * cands.length)], side = rng() < 0.5 ? 1 : -1, off = c.w / 2 + 2.5;
   return { x: c.p.x - Math.sin(c.dir) * off * side, y: c.p.y + Math.cos(c.dir) * off * side };
+}
+
+/** Points every ~10 m along every street (long straight segments would otherwise only offer their middle), once per map. */
+const CELL_M = 50;
+type RoadSample = { p: Vec2; dir: number; w: number };
+const samples = new WeakMap<MapData, { pts: RoadSample[]; cells: Map<string, number[]> }>();
+function roadSamples(map: MapData) {
+  const hit = samples.get(map);
+  if (hit) return hit;
+  const pts: RoadSample[] = [], cells = new Map<string, number[]>();
+  for (const r of map.roads) for (let i = 0; i + 1 < r.pts.length; i++) {
+    const a = r.pts[i], b = r.pts[i + 1], n = Math.max(1, Math.round(dist(a, b) / 10)), dir = toward(a, b);
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) / n, p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+      const key = `${Math.floor(p.x / CELL_M)},${Math.floor(p.y / CELL_M)}`;
+      (cells.get(key) ?? cells.set(key, []).get(key)!).push(pts.length);
+      pts.push({ p, dir, w: r.widthM });
+    }
+  }
+  const out = { pts, cells };
+  samples.set(map, out);
+  return out;
 }
 
 /** The solo quests that come with shooters (fights have monsters; races stay fair). */
@@ -176,6 +201,41 @@ export const SHOT_PENALTY_SEC = 5, SHOT_MOOD = -15, SHOT_WOBBLE_SEC = 0.6;
 const SAFE_START_M = 40, NEAR_M = 150;
 
 /** Shooters for a run at `level`: placed beside roads near the start and the stops, never right on top of the start. */
+/**
+ * No long quiet stretches: if fewer than `minNear` shooters are within KEEP_NEAR_M of you, ones left far behind
+ * (over LEFT_BEHIND_M) are moved to the roadside 80–140 m ahead of you (never within MIN_FROM_YOU_M). Checked every
+ * half second; a shooter in the middle of aiming or zapping stays put.
+ */
+export const KEEP_NEAR_M = 150, LEFT_BEHIND_M = 250, MIN_FROM_YOU_M = 60, MIN_SHOOTERS_NEAR = 2;
+const KEEP_EVERY_SEC = 0.5, AHEAD_M = 110;
+
+export function keepNear(f: EnemyField, map: MapData, me: Vec2, heading: number, dt: number, minNear = MIN_SHOOTERS_NEAR): void {
+  f.keepSec = (f.keepSec ?? 0) - dt;
+  if (f.keepSec > 0) return;
+  f.keepSec = KEEP_EVERY_SEC;
+  let missing = Math.min(minNear, f.enemies.length) - f.enemies.filter(e => dist(e.pos, me) <= KEEP_NEAR_M).length;
+  if (missing <= 0) return;
+  const far = f.enemies.filter(e => dist(e.pos, me) > LEFT_BEHIND_M && !e.aim && !e.zap).sort((a, b) => dist(b.pos, me) - dist(a.pos, me));
+  const rng = () => rnd(f);
+  for (const e of far) {
+    if (missing <= 0) break;
+    const p = spotAhead(me, heading, rng, (c, lo, hi) => roadsideSpot(map, rng, c, lo, hi));
+    if (!p) break;
+    e.pos = p; e.cd = Math.max(e.cd, 1); e.burst = 0; missing -= 1;
+  }
+}
+
+/** A spot about AHEAD_M ahead of you along your heading (or, if nothing's there, anywhere 80–140 m round you), ≥ MIN_FROM_YOU_M away. */
+export function spotAhead(me: Vec2, heading: number, rng: Rng, find: (center: Vec2, minM: number, maxM: number) => Vec2 | null): Vec2 | null {
+  for (let i = 0; i < 4; i++) {
+    const a = heading + (rng() - 0.5) * 1.2, c = { x: me.x + Math.cos(a) * AHEAD_M, y: me.y + Math.sin(a) * AHEAD_M };
+    const p = find(c, 0, 35);
+    if (p && dist(p, me) >= MIN_FROM_YOU_M && dist(p, me) <= KEEP_NEAR_M) return p;
+  }
+  const p = find(me, 80, 140);
+  return p && dist(p, me) >= MIN_FROM_YOU_M ? p : null;
+}
+
 export function fieldForRun(map: MapData, seed: number, level: number, start: Vec2, near: Vec2[]): EnemyField {
   const f = newField(seed, START_GRACE_SEC), rng = createRng(seed ^ 0x2545f491);
   const kinds = kindsForLevel(level), centers = [start, ...near];
