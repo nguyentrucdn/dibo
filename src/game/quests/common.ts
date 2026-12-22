@@ -1,3 +1,4 @@
+import { mapCache } from '../../map/mapCaches';
 import { nearestDrivablePoint, type SpatialIndex } from '../../map/spatial';
 import type { Poi, Vec2 } from '../../map/types';
 import { createRng, pick, type Rng } from '../rng';
@@ -11,7 +12,7 @@ const MAX_FEATURED_ROAD_DIST_M = 150;
 const MIN_START_DIST_M = 150;
 export const PICKUP_KINDS: ReadonlySet<string> = new Set(['shop', 'food', 'market']);
 
-const targetCache = new WeakMap<SpatialIndex, Map<string, Vec2 | null>>();
+const targetCache = mapCache<SpatialIndex, Map<string, Vec2 | null>>();
 
 /** Drivable road point where a POI is picked up/delivered, or null if it's too far from any road. */
 export function poiTarget(index: SpatialIndex, poi: Poi, featured = false): Vec2 | null {

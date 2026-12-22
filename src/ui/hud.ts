@@ -4,6 +4,7 @@ import { QUESTS } from '../game/quests';
 import { MONSTERS, WAVES } from '../game/quests/fight';
 import { radarBlip } from '../render/radar';
 import { Controls } from '../input/controls';
+import { keyHint } from './keyHint';
 import { STRINGS } from '../strings';
 import type { Vec2 } from '../map/types';
 import type { DrawnBattle } from '../net/protocol';
@@ -15,7 +16,7 @@ import { loadSettings, writeSettings } from '../game/save';
 import { safeStorage } from '../scenes/context';
 
 const FONT = 'system-ui, -apple-system, sans-serif';
-export type HudArrow = { angle: number; distM: number; role: 'pickup' | 'dropoff' | 'woof' | 'pup'; num: number };
+export type HudArrow = { angle: number; distM: number; role: 'pickup' | 'dropoff' | 'woof' | 'pup' | 'upgrade'; num: number };
 /** What the HUD needs in a match: the clock, the task and badge (matchHud), a big centre banner, and the radar's world. */
 export type MatchHud = {
   clock: { text: string; urgent: boolean }; task: string; badge: string; banner: { text: string; alpha: number } | null;
@@ -52,6 +53,11 @@ export class HudScene extends Phaser.Scene {
   private viewBtn!: Phaser.GameObjects.Text;
   private weatherChip!: Phaser.GameObjects.Text;
   private travelChip!: Phaser.GameObjects.Text;
+  private noticeChip!: Phaser.GameObjects.Text;
+  /** Survival: the active boosts' countdowns, and the upgrade / drop-back banner. */
+  private boostChip!: Phaser.GameObjects.Text;
+  private arsBanner!: Phaser.GameObjects.Text;
+  private pendingNotice: string | null = null;
   private pendingTravel: string | null = null;
   private sky!: Phaser.GameObjects.Graphics;
   private mist!: Phaser.GameObjects.Image;
@@ -112,8 +118,15 @@ export class HudScene extends Phaser.Scene {
       .setOrigin(1, 0).setVisible(false);
     this.travelChip = this.add.text(0, 54, '', { fontFamily: FONT, fontSize: '14px', color: '#fff', fontStyle: 'bold', backgroundColor: '#1565c0e6', padding: { x: 8, y: 4 } })
       .setOrigin(1, 0).setVisible(false);
+    this.noticeChip = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '14px', color: '#fff', fontStyle: 'bold', backgroundColor: '#37474fe6', padding: { x: 10, y: 5 } })
+      .setOrigin(0.5, 0).setVisible(false);
+    this.boostChip = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '14px', color: '#333', fontStyle: 'bold', backgroundColor: '#fff3e0e6', padding: { x: 8, y: 4 } })
+      .setOrigin(1, 0).setVisible(false);
+    this.arsBanner = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '34px', color: '#ff7a1a', fontStyle: 'bold', align: 'center' })
+      .setOrigin(0.5).setStroke('#7a3200', 7).setVisible(false);
     this.setView(this.pendingView);
     this.setTravel(this.pendingTravel);
+    this.setNotice(this.pendingNotice);
   }
 
   private showSound() {
@@ -153,6 +166,31 @@ export class HudScene extends Phaser.Scene {
     this.travelChip.setVisible(!!text).setText(text ?? '');
   }
 
+  /** Survival: one chip with each active boost's seconds left (e.g. 🛡 7s ⚡ 3s); an empty list hides it. */
+  setBoosts(list: { icon: string; sec: number }[]) {
+    if (!this.boostChip?.scene) return;
+    const text = list.map(b => STRINGS.boostChip(b.icon, b.sec)).join('  ');
+    this.boostChip.setVisible(list.length > 0);
+    if (this.boostChip.text !== text) this.boostChip.setText(text);
+  }
+
+  /** A big centred message that fades after 1.5 s (Survival's "IFV!" / "Lost the IFV — back to a Car"). */
+  showBanner(text: string) {
+    if (!this.arsBanner?.scene) return;
+    const W = this.scale.width;
+    this.tweens.killTweensOf(this.arsBanner);
+    this.arsBanner.setText(text).setScale(1).setAlpha(1).setVisible(true).setPosition(W / 2, this.scale.height * 0.3);
+    this.arsBanner.setScale(Math.min(1, (W - 24) / this.arsBanner.width));   // long lines fit a phone
+    this.tweens.add({ targets: this.arsBanner, alpha: 0, delay: 1100, duration: 400, onComplete: () => this.arsBanner.setVisible(false) });
+  }
+
+  /** A short note in the middle under the top bar, such as "Loading map…" (null hides it). */
+  setNotice(text: string | null) {
+    this.pendingNotice = text;
+    if (!this.noticeChip?.scene) return;
+    this.noticeChip.setVisible(!!text).setText(text ?? '');
+  }
+
   /** A soft round hole in a mist: clear in the middle, thick past MIST_EDGE of the radius. */
   private makeMistTexture() {
     const S = MIST_TEX, c = this.textures.createCanvas('mist', S, S)!, ctx = c.getContext();
@@ -172,6 +210,9 @@ export class HudScene extends Phaser.Scene {
     const g = this.sky.clear();
     this.weatherChip.setVisible(kind !== 'sunny').setText(STRINGS.weatherName[kind]).setPosition(W - 12, this.chipTop);
     this.travelChip.setPosition(W - 12, this.weatherChip.visible ? this.chipTop + this.weatherChip.height + 6 : this.chipTop);
+    const below = [this.weatherChip, this.travelChip].filter(c => c.visible).reduce((y, c) => y + c.height + 6, this.chipTop);
+    this.boostChip.setPosition(W - 12, below);
+    this.noticeChip.setPosition(W / 2, this.chipTop + 44);
     const fog = WEATHER[kind].seeM;
     this.mist.setVisible(fog > 0);
     if (fog > 0) {
@@ -232,8 +273,6 @@ export class HudScene extends Phaser.Scene {
 
     // Package mood bar (top-left)
     this.mood.clear();
-    // Fights have hearts (in the badge) instead of a package, and Space fires instead of beeping.
-    const fighting = s.quest.kind === 'fight' || s.quest.kind === 'breakthrough';
     const f = s.quest.fight;
     this.drawRadar(s, camRot, W < 520);
     // Big centre text: a new fight wave, or the race's 3-2-1-Go!
@@ -247,8 +286,8 @@ export class HudScene extends Phaser.Scene {
     // Only food deliveries carry a package; other quests hide its mood bar.
     const carrying = s.quest.kind === 'classic' || s.quest.kind === 'batch' || s.quest.kind === 'combo';
     this.moodLabel.setVisible(carrying);
-    const hint = fighting ? (this.pendingView === 'follow' ? STRINGS.fightFollowHint : STRINGS.fightHint)
-      : this.pendingView === 'follow' ? STRINGS.followHint : STRINGS.honkHint;
+    // Fights and Survival fire with Space instead of beeping.
+    const hint = keyHint(s.quest.kind, this.pendingView);
     if (this.hint.text !== hint) this.hint.setText(hint);
     if (carrying) this.mood.fillStyle(0xffffff, 0.85).fillRoundedRect(12, 14, 124, 30, 8);
     const m = s.packageMood / 100;
@@ -335,9 +374,9 @@ export class HudScene extends Phaser.Scene {
       const ax = scooterScreen.x + Math.cos(a.angle) * r, ay = scooterScreen.y + Math.sin(a.angle) * r;
       const tip = (o: number, d: number) => ({ x: ax + Math.cos(a.angle + o) * d, y: ay + Math.sin(a.angle + o) * d });
       const p1 = tip(0, 14), p2 = tip(2.5, 11), p3 = tip(-2.5, 11);
-      const color = a.role === 'pickup' ? 0x2e7d32 : a.role === 'woof' || a.role === 'pup' ? 0xf57f17 : 0xd81b60;
+      const color = a.role === 'pickup' ? 0x2e7d32 : a.role === 'woof' || a.role === 'pup' ? 0xf57f17 : a.role === 'upgrade' ? 0x1565c0 : 0xd81b60;
       this.arrow.fillStyle(color, 0.95).lineStyle(2, 0xffffff, 1).fillTriangle(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y).strokeTriangle(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
-      const label = this.dists[i].setVisible(true).setText(a.role === 'woof' ? `🐶 ~${Math.round(a.distM)} m` : a.role === 'pup' ? `🐶 ${Math.round(a.distM)} m` : a.num ? `${a.num} · ${Math.round(a.distM)} m` : `${Math.round(a.distM)} m`);
+      const label = this.dists[i].setVisible(true).setText(a.role === 'upgrade' ? `🔧 ${Math.round(a.distM)} m` : a.role === 'woof' ? `🐶 ~${Math.round(a.distM)} m` : a.role === 'pup' ? `🐶 ${Math.round(a.distM)} m` : a.num ? `${a.num} · ${Math.round(a.distM)} m` : `${Math.round(a.distM)} m`);
       // Push the label outward until it no longer overlaps an earlier one (arrows can point the same way).
       for (let push = 0; push < 6; push++) {
         const lr = r + 24 + push * 18;

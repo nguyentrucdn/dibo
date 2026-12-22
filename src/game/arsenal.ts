@@ -1,0 +1,223 @@
+import type { Vec2 } from '../map/types';
+import { surfaceAt } from '../map/spatial';
+import { SHOTS_AT, cooldownFor } from './battle/battle';
+import type { BShot } from './breakthrough';
+import type { Enemy, EnemyField } from './enemies';
+import { pushFx, type Fx } from './fx';
+import type { Poof, QuestEnv } from './quests/types';
+
+/**
+ * Survival's arsenal: the vehicle ladder (scooter → car → IFV → MBT), the gun, missiles and bombs, and the
+ * 10-second boosts. Plain data, stepped by pure functions (Survival's quest calls them each tick).
+ */
+export type TierId = 'scooter' | 'car' | 'ifv' | 'mbt';
+export const TIERS: TierId[] = ['scooter', 'car', 'ifv', 'mbt'];
+export type TierDef = { name: string; /** 'a' or 'an', for the drop-back banner (an IFV, an MBT). */ article: string; hearts: number; speed: number; power: number; fireMul: number; crushTier: number };
+export const SURVIVAL_TIERS: Record<TierId, TierDef> = {
+  scooter: { name: 'Scooter', article: 'a', hearts: 3, speed: 1.25, power: 1, fireMul: 0.8, crushTier: 0 },
+  car: { name: 'Car', article: 'a', hearts: 4, speed: 1.15, power: 1, fireMul: 1, crushTier: 0 },
+  ifv: { name: 'IFV', article: 'an', hearts: 6, speed: 0.9, power: 2, fireMul: 0.7, crushTier: 0 },
+  mbt: { name: 'MBT', article: 'an', hearts: 9, speed: 0.7, power: 3, fireMul: 1.4, crushTier: 1 },
+};
+
+export type ArsItemKind = 'repair' | 'weapon' | 'missiles' | 'bombs' | 'armour' | 'speed' | 'rapid' | 'upgrade';
+export type ArsItem = { id: number; kind: ArsItemKind; pos: Vec2 };
+/** Seconds left on each boost (0 = off). */
+export type Boosts = { armour: number; speed: number; rapid: number };
+export type Missile = { pos: Vec2; dir: Vec2; leftM: number };
+export type Bomb = { pos: Vec2; fuse: number };
+
+export type Arsenal = {
+  /** Index into TIERS. */
+  tier: number; hearts: number; gun: number;
+  missiles: number; bombs: number; special: 'missiles' | 'bombs';
+  boosts: Boosts;
+  /** Seconds spent at the current tier (the upgrade crate comes at UPGRADE_AFTER_SEC). */
+  tierSec: number;
+  /** Seconds to the next street item. */
+  streetIn: number;
+  items: ArsItem[]; shots: BShot[]; missileList: Missile[]; bombList: Bomb[]; poofs: Poof[];
+  fireCd: number; kills: number; nextId: number; seed: number;
+  /** What happened, for effects and sound only. */
+  fx: Fx[];
+  /** An upgrade or drop-back message; a new object each time, cleared after BANNER_SEC. */
+  banner: { text: string; sec: number } | null;
+};
+
+export const BOOST_SEC = 10, UPGRADE_AFTER_SEC = 75, AMMO_CAP = 9, AMMO_PER_ITEM = 3, GUN_MAX = 4;
+export const SPEED_BOOST = 1.4, BANNER_SEC = 1.5, STREET_ITEM_SEC = 20;
+
+export const DROP_WEIGHTS: [ArsItemKind, number][] = [
+  ['repair', 25], ['weapon', 20], ['missiles', 15], ['bombs', 15], ['armour', 10], ['speed', 8], ['rapid', 7],
+];
+const WEIGHT_SUM = DROP_WEIGHTS.reduce((s, [, w]) => s + w, 0);
+
+/** The item for a random number in [0, 1). */
+export function rollItem(r: number): ArsItemKind {
+  let x = r * WEIGHT_SUM;
+  for (const [k, w] of DROP_WEIGHTS) { if (x < w) return k; x -= w; }
+  return DROP_WEIGHTS[DROP_WEIGHTS.length - 1][0];
+}
+
+export const tierDef = (a: Arsenal): TierDef => SURVIVAL_TIERS[TIERS[a.tier]];
+
+export const newArsenal = (seed: number): Arsenal => ({
+  tier: 0, hearts: SURVIVAL_TIERS.scooter.hearts, gun: 1, missiles: 0, bombs: 0, special: 'missiles',
+  boosts: { armour: 0, speed: 0, rapid: 0 }, tierSec: 0, streetIn: STREET_ITEM_SEC,
+  items: [], shots: [], missileList: [], bombList: [], poofs: [],
+  fireCd: 0, kills: 0, nextId: 1, seed: seed >>> 0 || 1, fx: [], banner: null,
+});
+
+/** Move to `tier` with full hearts and a fresh 75 s clock; the banner says whether it was up or down. */
+export function setTier(a: Arsenal, tier: number): void {
+  const from = tierDef(a), up = tier > a.tier;
+  a.tier = Math.max(0, Math.min(TIERS.length - 1, tier));
+  const to = tierDef(a);
+  a.hearts = to.hearts; a.tierSec = 0;
+  a.banner = { text: up ? `${to.name}!` : `Lost the ${from.name} — back to ${to.article} ${to.name}`, sec: BANNER_SEC };
+}
+
+/** A hit: armour blocks it; otherwise a heart, and at none you drop back a tier (or, on the scooter, it's over). */
+export function hurtArsenal(a: Arsenal, pos: Vec2): 'ok' | 'dropped' | 'dead' {
+  if (a.boosts.armour > 0) { pushFx(a.fx, { k: 'block', pos: { ...pos } }); return 'ok'; }
+  a.hearts = Math.max(0, a.hearts - 1);
+  if (a.hearts > 0) return 'ok';
+  if (a.tier === 0) return 'dead';
+  setTier(a, a.tier - 1);
+  return 'dropped';
+}
+
+export function pickUp(a: Arsenal, kind: ArsItemKind): void {
+  switch (kind) {
+    case 'repair': a.hearts = Math.min(tierDef(a).hearts, a.hearts + 1); break;
+    case 'weapon': a.gun = Math.min(GUN_MAX, a.gun + 1); break;
+    case 'missiles': a.missiles = Math.min(AMMO_CAP, a.missiles + AMMO_PER_ITEM); break;
+    case 'bombs': a.bombs = Math.min(AMMO_CAP, a.bombs + AMMO_PER_ITEM); break;
+    case 'upgrade': if (a.tier < TIERS.length - 1) setTier(a, a.tier + 1); break;
+    // Boosts restart at 10 s; they never add up.
+    default: a.boosts[kind] = BOOST_SEC;
+  }
+}
+
+/** Runs the clocks: boosts, the time at this tier, and the banner. */
+export function tickBoosts(a: Arsenal, dt: number): void {
+  for (const k of ['armour', 'speed', 'rapid'] as const) a.boosts[k] = Math.max(0, a.boosts[k] - dt);
+  a.tierSec += dt;
+  if (a.banner) { a.banner.sec -= dt; if (a.banner.sec <= 0) a.banner = null; }
+}
+
+/** Driving: the tier's speed, ×1.4 while the speed boost lasts. */
+export const arsenalMods = (a: Arsenal) => ({ speedMul: tierDef(a).speed * (a.boosts.speed > 0 ? SPEED_BOOST : 1), grip: 1 });
+
+// ── Combat ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const MISSILE_DMG = 6, MISSILE_R = 6, MISSILE_SEEK_M = 80, BOMB_DMG = 8, BOMB_R = 12, BOMB_FUSE_SEC = 1.5, BOMB_TOUCH_M = 3;
+export const DROP_CHANCE = 0.4;
+const SHOT_SPEED = 40, SHOT_RANGE_M = 60, MUZZLE_M = 3, SPREAD = 0.14, HIT_R = 3, CLEAR_M = 3, POOF_SEC = 0.5;
+const MISSILE_SPEED = 50, MISSILE_TURN = 4, MISSILE_RANGE_M = 80;
+
+/** `special`: SPECIAL tapped this frame. `swap`: SPECIAL held long enough to switch the loaded special. */
+export type ArsCtx = { pos: Vec2; heading: number; fire: boolean; special: boolean; swap: boolean };
+
+const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
+/** The arsenal's own random numbers. */
+export const arsRnd = (a: Arsenal) => { a.seed = (Math.imul(a.seed, 1103515245) + 12345) >>> 0; return a.seed / 2 ** 32; };
+
+/** A shooter destroyed: counted, a boom, and sometimes an item where it stood. */
+export function killShooter(a: Arsenal, f: EnemyField, e: Enemy): void {
+  f.enemies = f.enemies.filter(x => x !== e);
+  a.kills += 1;
+  a.poofs.push({ pos: { ...e.pos }, ttl: POOF_SEC });
+  pushFx(a.fx, { k: 'boom', pos: { ...e.pos } });
+  if (arsRnd(a) < DROP_CHANCE) a.items.push({ id: a.nextId++, kind: rollItem(arsRnd(a)), pos: { ...e.pos } });
+}
+
+function damage(a: Arsenal, f: EnemyField, e: Enemy, n: number) {
+  e.hp = (e.hp ?? 1) - n;
+  if (e.hp <= 0) killShooter(a, f, e);
+  else pushFx(a.fx, { k: 'ding', pos: { ...e.pos } });
+}
+
+/** Everything within `r` of `pos` takes `dmg` (each kill rolls its own drop). */
+function blast(a: Arsenal, f: EnemyField, pos: Vec2, r: number, dmg: number) {
+  pushFx(a.fx, { k: 'blast', pos: { ...pos }, r });
+  for (const e of f.enemies.filter(x => dist(x.pos, pos) <= r)) damage(a, f, e, dmg);
+}
+
+function nearestShooter(f: EnemyField, p: Vec2, maxM: number): Enemy | null {
+  let best: Enemy | null = null, bd = maxM;
+  for (const e of f.enemies) { const d = dist(e.pos, p); if (d <= bd) { bd = d; best = e; } }
+  return best;
+}
+
+/** Fires the loaded special (or the other kind if it's empty). */
+function fireSpecial(a: Arsenal, ctx: ArsCtx) {
+  const kind = a[a.special] > 0 ? a.special : a.special === 'missiles' ? 'bombs' : 'missiles';
+  if (a[kind] <= 0) return;
+  a[kind] -= 1;
+  const dir = { x: Math.cos(ctx.heading), y: Math.sin(ctx.heading) };
+  if (kind === 'missiles') {
+    const pos = { x: ctx.pos.x + dir.x * MUZZLE_M, y: ctx.pos.y + dir.y * MUZZLE_M };
+    a.missileList.push({ pos, dir, leftM: MISSILE_RANGE_M });
+    pushFx(a.fx, { k: 'launch', pos: { ...pos }, dir: ctx.heading });
+  } else a.bombList.push({ pos: { ...ctx.pos }, fuse: BOMB_FUSE_SEC });
+}
+
+/** One step of Survival's fighting: the gun, missiles and bombs, hits, kills and drops. */
+export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv, ctx: ArsCtx): void {
+  const solid = (p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
+  const t = tierDef(a);
+  a.poofs = a.poofs.map(p => ({ ...p, ttl: p.ttl - dt })).filter(p => p.ttl > 0);
+  if (ctx.swap && a.missiles > 0 && a.bombs > 0) a.special = a.special === 'missiles' ? 'bombs' : 'missiles';
+  if (ctx.special) fireSpecial(a, ctx);
+  // The gun: Breakthrough's spread and cooldowns, times the tier's fire rate (twice as fast while rapid lasts).
+  a.fireCd = Math.max(0, a.fireCd - dt);
+  if (ctx.fire && a.fireCd === 0) {
+    const n = SHOTS_AT[a.gun] ?? 1;
+    for (let i = 0; i < n; i++) {
+      const ang = ctx.heading + (i - (n - 1) / 2) * SPREAD, dir = { x: Math.cos(ang), y: Math.sin(ang) };
+      a.shots.push({ pos: { x: ctx.pos.x + dir.x * MUZZLE_M, y: ctx.pos.y + dir.y * MUZZLE_M }, dir, leftM: SHOT_RANGE_M, power: t.power, big: a.gun >= 4, flownM: 0 });
+    }
+    a.fireCd = cooldownFor(a.gun) * t.fireMul * (a.boosts.rapid > 0 ? 0.5 : 1);
+    pushFx(a.fx, { k: 'shoot', pos: { x: ctx.pos.x + Math.cos(ctx.heading) * MUZZLE_M, y: ctx.pos.y + Math.sin(ctx.heading) * MUZZLE_M }, dir: ctx.heading });
+  }
+  // Goo flies in ≤ 1 m steps: it splats on buildings and shooters.
+  a.shots = a.shots.filter(s => {
+    let travel = Math.min(SHOT_SPEED * dt, s.leftM);
+    s.leftM -= travel;
+    while (travel > 0) {
+      const st = Math.min(1, travel); travel -= st;
+      s.pos = { x: s.pos.x + s.dir.x * st, y: s.pos.y + s.dir.y * st }; s.flownM += st;
+      if (s.flownM > CLEAR_M && solid(s.pos)) return false;
+      const e = f.enemies.find(x => dist(x.pos, s.pos) <= HIT_R);
+      if (e) { damage(a, f, e, s.power); return false; }
+    }
+    return s.leftM > 0;
+  });
+  // Missiles turn toward the nearest shooter in reach, and go off on contact, on a wall, or at the end of their range.
+  a.missileList = a.missileList.filter(m => {
+    const target = nearestShooter(f, m.pos, MISSILE_SEEK_M);
+    if (target) {
+      const want = Math.atan2(target.pos.y - m.pos.y, target.pos.x - m.pos.x), have = Math.atan2(m.dir.y, m.dir.x);
+      const diff = Math.atan2(Math.sin(want - have), Math.cos(want - have));
+      const ang = have + Math.max(-MISSILE_TURN * dt, Math.min(MISSILE_TURN * dt, diff));
+      m.dir = { x: Math.cos(ang), y: Math.sin(ang) };
+    }
+    let travel = Math.min(MISSILE_SPEED * dt, m.leftM);
+    m.leftM -= travel;
+    while (travel > 0) {
+      const st = Math.min(1, travel); travel -= st;
+      m.pos = { x: m.pos.x + m.dir.x * st, y: m.pos.y + m.dir.y * st };
+      if (solid(m.pos) || f.enemies.some(x => dist(x.pos, m.pos) <= HIT_R)) { blast(a, f, m.pos, MISSILE_R, MISSILE_DMG); return false; }
+    }
+    if (m.leftM <= 0) { blast(a, f, m.pos, MISSILE_R, MISSILE_DMG); return false; }
+    return true;
+  });
+  // Bombs: off when the fuse runs out or a shooter comes within reach.
+  a.bombList = a.bombList.filter(b => {
+    b.fuse -= dt;
+    if (b.fuse > 0 && !f.enemies.some(x => dist(x.pos, b.pos) <= BOMB_TOUCH_M)) return true;
+    blast(a, f, b.pos, BOMB_R, BOMB_DMG);
+    return false;
+  });
+}

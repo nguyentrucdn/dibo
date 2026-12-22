@@ -1,3 +1,4 @@
+import { mapCache } from '../../map/mapCaches';
 import type { MapData, Poi, Vec2 } from '../../map/types';
 import { createRng } from '../rng';
 import { STRINGS } from '../../strings';
@@ -16,7 +17,7 @@ export const NEW_BEST_COINS = 15;
 const EPS = 1e-6;
 
 export type Course = { start: Vec2; gates: Vec2[]; lengthM: number };
-const courses = new WeakMap<MapData, Course | null>();
+const courses = mapCache<MapData, Course | null>();
 
 /**
  * The map's course, the same every time (no randomness): start at the street corner nearest the map's middle,

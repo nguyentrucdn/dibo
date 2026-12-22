@@ -14,7 +14,8 @@ import { GUST_MAX_SEC, GUST_MIN_SEC, GUST_TURN, GUST_WOBBLE_SEC, WEATHER, weathe
 
 export { poiTarget } from './quests/common';
 
-export type RunInput = DriveInput & { honk: boolean };
+/** `special`/`swap`: Survival's SPECIAL button (tap fires, a long press switches missiles and bombs). */
+export type RunInput = DriveInput & { honk: boolean; special?: boolean; swap?: boolean };
 /** Everything that isn't quest-specific: the quest plug-in owns stops, clock and scoring. */
 export type RunState = {
   quest: QuestState;
@@ -134,7 +135,7 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
   revealAround(s.fog, s.vehicle.pos);
 
   // Space doubles as the fire button in quests that shoot; elsewhere it's the beep.
-  def.tick?.(s.quest, dt, env, { pos: s.vehicle.pos, heading: s.vehicle.heading, fire: input.honk, speed: s.vehicle.speed, crashed, shot });
+  def.tick?.(s.quest, dt, env, { pos: s.vehicle.pos, heading: s.vehicle.heading, fire: input.honk, speed: s.vehicle.speed, crashed, shot, special: input.special, swap: input.swap });
   for (const stop of s.quest.stops.slice()) {
     if (s.quest.over !== false) break;
     if (stop.status !== 'active' || dist(s.vehicle.pos, stop.target) > (def.arriveM ?? ARRIVE_M)) continue;
@@ -162,8 +163,11 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
  * Runaway pup: one arrow to where the last woof came from; once the pup is close, to the pup itself (a phone screen
  * is narrower than SEE_M, so a nearby pup can still be off screen).
  */
-export function goalArrows(s: RunState): { angle: number; distM: number; role: Stop['role'] | 'woof' | 'pup'; num: number }[] {
+export function goalArrows(s: RunState): { angle: number; distM: number; role: Stop['role'] | 'woof' | 'pup' | 'upgrade'; num: number }[] {
   const p = s.vehicle.pos, pup = s.quest.pup;
+  // Survival: the upgrade crate, while one is out.
+  const crate = s.quest.arsenal?.items.find(it => it.kind === 'upgrade');
+  if (crate && s.quest.over === false) return [{ angle: Math.atan2(crate.pos.y - p.y, crate.pos.x - p.x), distM: dist(p, crate.pos), role: 'upgrade', num: 0 }];
   if (pup) {
     if (s.quest.over !== false) return [];
     const near = dist(p, pup.pos) <= SEE_M, at = near ? pup.pos : pup.heard;

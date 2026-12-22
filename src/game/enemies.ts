@@ -1,3 +1,4 @@
+import { mapCache } from '../map/mapCaches';
 import { distToHull, type Hull } from './hull';
 import { pushFx, type Fx } from './fx';
 import type { MapData, Vec2 } from '../map/types';
@@ -173,7 +174,7 @@ export function roadsideSpot(map: MapData, rng: Rng, center: Vec2, minM: number,
 /** Points every ~10 m along every street (long straight segments would otherwise only offer their middle), once per map. */
 const CELL_M = 50;
 type RoadSample = { p: Vec2; dir: number; w: number };
-const samples = new WeakMap<MapData, { pts: RoadSample[]; cells: Map<string, number[]> }>();
+const samples = mapCache<MapData, { pts: RoadSample[]; cells: Map<string, number[]> }>();
 function roadSamples(map: MapData) {
   const hit = samples.get(map);
   if (hit) return hit;

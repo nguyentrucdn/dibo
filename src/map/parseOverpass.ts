@@ -1,6 +1,6 @@
 import { makeProjection } from './project';
 import { MAP_MARGIN_M } from './spatial';
-import type { AreaKind, BBox, MapData, PoiKind, Road, RoadClass, Vec2 } from './types';
+import type { AreaKind, BBox, LatLon, MapData, PoiKind, Road, RoadClass, Vec2 } from './types';
 
 type Tags = Record<string, string>;
 type OsmNode = { type: 'node'; id: number; lat: number; lon: number; tags?: Tags };
@@ -51,7 +51,7 @@ function joinRing(parts: number[][]): number[] | null {
 
 /** Areas are cut to the map plus this margin, so a 40 km river doesn't cost 12k vertices per lookup. */
 export const AREA_CLIP_MARGIN_M = 100;
-type Rect = { x0: number; y0: number; x1: number; y1: number };
+export type Rect = { x0: number; y0: number; x1: number; y1: number };
 
 /** Sutherland–Hodgman clip of a ring to an axis-aligned rectangle. Returns [] if nothing is left. */
 export function clipRing(ring: Vec2[], r: Rect): Vec2[] {
@@ -111,14 +111,23 @@ export function clipRoads(roads: Road[], r: Rect): Road[] {
   return out;
 }
 
-export function parseOverpass(json: unknown, bbox: BBox): MapData {
-  const center = { lat: (bbox.south + bbox.north) / 2, lon: (bbox.west + bbox.east) / 2 };
+export type ParseOpts = {
+  /** Project around this point instead of the bbox centre (a square of a bigger map shares its frame). */
+  center?: LatLon;
+  /** Cut roads and areas exactly to this rect, and drop POIs outside it (instead of the usual margins). */
+  clip?: Rect;
+  /** Appended to every road id: the same street turns up in several squares, and road ids are keys. */
+  idSuffix?: string;
+};
+
+export function parseOverpass(json: unknown, bbox: BBox, opts: ParseOpts = {}): MapData {
+  const center = opts.center ?? { lat: (bbox.south + bbox.north) / 2, lon: (bbox.west + bbox.east) / 2 };
   const proj = makeProjection(center);
   const sw = proj.toLocal(bbox.south, bbox.west);
   const ne = proj.toLocal(bbox.north, bbox.east);
   const out: MapData = { center, bounds: { w: ne.x - sw.x, h: sw.y - ne.y }, roads: [], areas: [], pois: [] };
   const M = AREA_CLIP_MARGIN_M;
-  const clipRect = { x0: sw.x - M, y0: ne.y - M, x1: ne.x + M, y1: sw.y + M };
+  const clipRect = opts.clip ?? { x0: sw.x - M, y0: ne.y - M, x1: ne.x + M, y1: sw.y + M };
   const pushArea = (id: string, kind: AreaKind, ring: Vec2[]) => {
     const clipped = clipRing(ring, clipRect);
     if (clipped.length) out.areas.push({ id, kind, ring: clipped });
@@ -200,6 +209,11 @@ export function parseOverpass(json: unknown, bbox: BBox): MapData {
 
   // Roads end where the map stops being drawn (areas may reach a little further; nobody can drive there).
   const R = MAP_MARGIN_M;
-  out.roads = clipRoads(out.roads, { x0: sw.x - R, y0: ne.y - R, x1: ne.x + R, y1: sw.y + R });
+  out.roads = clipRoads(out.roads, opts.clip ?? { x0: sw.x - R, y0: ne.y - R, x1: ne.x + R, y1: sw.y + R });
+  if (opts.clip) {
+    const c = opts.clip;
+    out.pois = out.pois.filter(p => p.pos.x >= c.x0 && p.pos.x < c.x1 && p.pos.y >= c.y0 && p.pos.y < c.y1);
+  }
+  if (opts.idSuffix) for (const r of out.roads) r.id += opts.idSuffix;
   return out;
 }

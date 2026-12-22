@@ -54,3 +54,18 @@ export const TRUCK_SVG = open + grad('body', '#b9f6ca', '#43a047', '#1b5e20') + 
   '<rect x="44" y="40" width="6" height="48" rx="3" fill="#cfd8dc" stroke="#37474f" stroke-width="1.5"/>' +
   '<path d="M18 50 L36 50 M18 64 L36 64 M18 78 L36 78" stroke="#ffeb3b" stroke-width="4" stroke-linecap="round"/>' +
   lights(114, 46, 82, 10) + '</svg>';
+
+/** Survival's IFV: a long six-wheeled armoured body, sloped nose, hatches, and a small turret with an autocannon. */
+export const IFV_SVG = open + grad('body', '#c5cf9a', '#7d8a4e', '#4b5530') + grad('tur', '#a9b37c', '#68743f', '#3e4726') + '</defs>' +
+  '<rect x="8" y="34" width="112" height="64" rx="10" fill="#000" opacity="0.22"/>' +
+  [18, 50, 82].map(x => `<rect x="${x}" y="24" width="22" height="12" rx="5" fill="#2b2b2b"/><rect x="${x}" y="92" width="22" height="12" rx="5" fill="#2b2b2b"/>`).join('') +
+  '<path d="M8 36 L98 36 L120 50 L120 78 L98 92 L8 92 Z" fill="url(#body)" stroke="#2c3319" stroke-width="4" stroke-linejoin="round"/>' +
+  '<path d="M98 40 L114 51 L114 77 L98 88 Z" fill="#5f6b38" stroke="#2c3319" stroke-width="2" stroke-linejoin="round"/>' +
+  '<rect x="104" y="57" width="8" height="14" rx="2" fill="#2f6fa8" stroke="#1b2a3a" stroke-width="1.5"/>' +
+  '<rect x="14" y="42" width="18" height="14" rx="3" fill="#6b7741" stroke="#2c3319" stroke-width="2"/><rect x="14" y="72" width="18" height="14" rx="3" fill="#6b7741" stroke="#2c3319" stroke-width="2"/>' +
+  '<path d="M12 64 L30 64" stroke="#2c3319" stroke-width="2" stroke-dasharray="3 3"/>' +
+  '<rect x="66" y="61" width="46" height="6" rx="2" fill="#333" stroke="#111" stroke-width="1.5"/>' +
+  '<rect x="44" y="48" width="30" height="32" rx="8" fill="url(#tur)" stroke="#2c3319" stroke-width="3"/>' +
+  '<circle cx="54" cy="58" r="4" fill="#4b5530" stroke="#2c3319" stroke-width="1.5"/>' +
+  '<circle cx="114" cy="44" r="3" fill="#fffde7" stroke="#8a6d00" stroke-width="1.2"/><circle cx="114" cy="84" r="3" fill="#fffde7" stroke="#8a6d00" stroke-width="1.2"/>' +
+  '</svg>';

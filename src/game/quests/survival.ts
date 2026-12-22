@@ -1,5 +1,13 @@
 import type { Vec2 } from '../../map/types';
 import { START_GRACE_SEC, addEnemy, newField, roadsideSpot, type EnemyField, type EnemyKind } from '../enemies';
+import {
+  STREET_ITEM_SEC, TIERS, UPGRADE_AFTER_SEC, arsRnd, arsenalMods, hurtArsenal, killShooter, newArsenal, pickUp, rollItem,
+  stepCombat, tickBoosts, tierDef, type Arsenal, type ArsItemKind,
+} from '../arsenal';
+import { PICKUP_R, SHOOTER_HP } from '../breakthrough';
+import { distToHull, hullAt } from '../hull';
+import { CRUSH_SPEED } from '../vehicles';
+import { pushFx } from '../fx';
 import { createRng } from '../rng';
 import { STRINGS } from '../../strings';
 import { dist, takeRng } from './common';
@@ -8,7 +16,9 @@ import { fmtTime } from './race';
 import type { QuestDef } from './types';
 
 /**
- * Survival: ride around the city and dodge the road shooters for as long as you can. Three hearts, one per hit.
+ * Survival: ride around the city and fight the road shooters for as long as you can. You start on a scooter; items
+ * from destroyed shooters and the streets upgrade your gun, give missiles, bombs and boosts, and 🔧 crates move you up
+ * to a car, an IFV and an MBT. Losing your last heart drops you back a vehicle; on the scooter, the run is over.
  * Shooters keep arriving near you (and ones left far behind move up ahead), and nastier kinds join as time goes on.
  */
 /** Bonus for a new best time in a city. */
@@ -17,6 +27,12 @@ export const SURVIVAL_HEARTS = 3, START_SHOOTERS = 5, SPAWN_EVERY_SEC = 10, MAX_
 const START_MIN_M = 70, START_MAX_M = 130, SPAWN_MIN_M = 80, SPAWN_MAX_M = 140, LEFT_BEHIND_M = 250, AHEAD_M = 110;
 const ENDLESS_SEC = 1e6;
 const SUCCESS_SEC = 60, STAR_SEC = [60, 120, 180] as const;
+/** Street items land this far from you; upgrade crates a bit farther. Crushing: how close a shooter is to the hull. */
+const ITEM_MIN_M = 80, ITEM_MAX_M = 200, CRATE_MIN_M = 100, CRATE_MAX_M = 200, CRUSH_REACH_M = 1.6;
+/** Items (and the crate) this far away are forgotten, so a long run doesn't pile them up; a crate is then placed afresh nearby. */
+const ITEM_FORGET_M = 300;
+/** Each tier above the scooter adds this many to the shooter cap, and 1 hp to new shooters. */
+const CAP_PER_TIER = 3;
 
 /** Which shooters can turn up after `sec` seconds. */
 export const survivalKinds = (sec: number): EnemyKind[] =>
@@ -25,10 +41,16 @@ export const survivalKinds = (sec: number): EnemyKind[] =>
 const pick = <T>(xs: readonly T[], r: number) => xs[Math.floor(r * xs.length) % xs.length];
 
 /** A new shooter near `at`, of a kind unlocked by now. */
-function spawn(f: EnemyField, seed: number, at: Vec2, sec: number, map: Parameters<typeof roadsideSpot>[0], minM: number, maxM: number) {
+function spawn(f: EnemyField, seed: number, at: Vec2, sec: number, map: Parameters<typeof roadsideSpot>[0], minM: number, maxM: number, tier: number) {
   const rng = createRng(seed);
   const spot = roadsideSpot(map, rng, at, minM, maxM) ?? roadsideSpot(map, rng, at, 30, 300);
-  if (spot) addEnemy(f, pick(survivalKinds(sec), rng()), spot);
+  if (spot) { const e = addEnemy(f, pick(survivalKinds(sec), rng()), spot); e.hp = SHOOTER_HP[e.kind] + tier; }
+}
+
+/** An item on a street `minM`–`maxM` from you (none if no street is in reach). */
+function placeItem(a: Arsenal, map: Parameters<typeof roadsideSpot>[0], at: Vec2, kind: ArsItemKind, minM: number, maxM: number) {
+  const spot = roadsideSpot(map, createRng(arsRnd(a) * 2 ** 31), at, minM, maxM);
+  if (spot) a.items.push({ id: a.nextId++, kind, pos: spot });
 }
 
 export const survival: QuestDef = {
@@ -45,33 +67,58 @@ export const survival: QuestDef = {
     for (let i = 0; i < START_SHOOTERS * 10 && enemies.enemies.length < START_SHOOTERS; i++) {
       // Sparse maps: widen the ring rather than start with nobody to dodge.
       const spot = roadsideSpot(env.map, rng, start, START_MIN_M, START_MAX_M) ?? roadsideSpot(env.map, rng, start, 30, 300);
-      if (spot) addEnemy(enemies, enemies.enemies.length % 2 ? 'catapult' : 'turret', spot);
+      if (spot) { const e = addEnemy(enemies, enemies.enemies.length % 2 ? 'catapult' : 'turret', spot); e.hp = SHOOTER_HP[e.kind]; }
     }
     return {
       quest: {
         kind: 'survival', stops: [], timeLeftSec: ENDLESS_SEC, totalTimeSec: ENDLESS_SEC, over: false, seed,
         counters: { hearts: SURVIVAL_HEARTS, sec: 0, spawnIn: SPAWN_EVERY_SEC, moveIn: 0 }, enemies,
+        arsenal: newArsenal(seed ^ 0x2545f491),
       },
       start,
     };
   },
   onArrive() { return {}; },
+  mods(q) { return arsenalMods(q.arsenal!); },
   tick(q, dt, env, ctx) {
-    const c = q.counters, f = q.enemies!;
+    const c = q.counters, f = q.enemies!, a = q.arsenal!;
     c.sec += dt;
     if (ctx.shot) {
-      c.hearts -= 1;
-      if (c.hearts <= 0) { q.over = 'defeated'; return; }
+      const hit = hurtArsenal(a, ctx.pos);
+      c.hearts = a.hearts;
+      if (hit === 'dead') { q.over = 'defeated'; return; }
     }
+    stepCombat(a, f, dt, env, { pos: ctx.pos, heading: ctx.heading, fire: ctx.fire, special: !!ctx.special, swap: !!ctx.swap });
+    // The MBT drives over shooters it touches at speed.
+    if (tierDef(a).crushTier >= 1 && Math.abs(ctx.speed) > CRUSH_SPEED) {
+      const hull = hullAt(ctx.pos, ctx.heading);
+      for (const e of f.enemies.filter(x => distToHull(x.pos, hull) <= CRUSH_REACH_M)) killShooter(a, f, e);
+    }
+    a.items = a.items.filter(it => {
+      if (dist(it.pos, ctx.pos) > PICKUP_R) return true;
+      pickUp(a, it.kind);
+      a.poofs.push({ pos: { ...it.pos }, ttl: 0.5 });
+      pushFx(a.fx, { k: 'pickup', pos: { ...it.pos } });
+      return false;
+    });
+    tickBoosts(a, dt);
+    c.hearts = a.hearts;
     c.spawnIn -= dt;
     if (c.spawnIn <= 0) {
       c.spawnIn = SPAWN_EVERY_SEC;
-      if (f.enemies.length < MAX_SHOOTERS) spawn(f, takeRng(q)() * 2 ** 31, ctx.pos, c.sec, env.map, SPAWN_MIN_M, SPAWN_MAX_M);
+      if (f.enemies.length < MAX_SHOOTERS + CAP_PER_TIER * a.tier) spawn(f, takeRng(q)() * 2 ** 31, ctx.pos, c.sec, env.map, SPAWN_MIN_M, SPAWN_MAX_M, a.tier);
     }
+    a.streetIn -= dt;
+    if (a.streetIn <= 0) { a.streetIn = STREET_ITEM_SEC; placeItem(a, env.map, ctx.pos, rollItem(arsRnd(a)), ITEM_MIN_M, ITEM_MAX_M); }
     // Shooters you've left far behind move up ahead of you (checked twice a second: finding a spot scans the streets).
     c.moveIn = (c.moveIn ?? 0) - dt;
     if (c.moveIn > 0) return;
     c.moveIn = 0.5;
+    a.items = a.items.filter(it => dist(it.pos, ctx.pos) <= ITEM_FORGET_M);
+    // A 🔧 crate once you've spent long enough at this tier (one at a time, none on the MBT).
+    if (a.tierSec >= UPGRADE_AFTER_SEC && a.tier < TIERS.length - 1 && !a.items.some(it => it.kind === 'upgrade')) {
+      placeItem(a, env.map, ctx.pos, 'upgrade', CRATE_MIN_M, CRATE_MAX_M);
+    }
     for (const e of f.enemies) {
       if (dist(e.pos, ctx.pos) <= LEFT_BEHIND_M) continue;
       const rng = createRng(takeRng(q)() * 2 ** 31);
@@ -83,9 +130,11 @@ export const survival: QuestDef = {
   result(q) {
     const sec = q.counters.sec;
     const stars = (sec >= STAR_SEC[2] ? 3 : sec >= STAR_SEC[1] ? 2 : sec >= STAR_SEC[0] ? 1 : 0) as 0 | 1 | 2 | 3;
-    return { success: sec >= SUCCESS_SEC, stars, coins: Math.floor(sec / 2), lines: [STRINGS.survivedFor(fmtTime(sec))] };
+    const kills = q.arsenal?.kills ?? 0;
+    return { success: sec >= SUCCESS_SEC, stars, coins: Math.floor(sec / 2) + 2 * kills, lines: [STRINGS.survivedFor(fmtTime(sec)), STRINGS.survivalKills(kills)] };
   },
   hud(q) {
-    return { task: STRINGS.survivalTask, badge: '♥'.repeat(Math.max(0, q.counters.hearts)), timer: fmtTime(q.counters.sec) };
+    const hearts = '♥'.repeat(Math.max(0, q.counters.hearts));
+    return { task: STRINGS.survivalTask, badge: q.arsenal ? `${hearts} · ${tierDef(q.arsenal).name}` : hearts, timer: fmtTime(q.counters.sec) };
   },
 };

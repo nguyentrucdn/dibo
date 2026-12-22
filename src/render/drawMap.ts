@@ -25,34 +25,48 @@ export const worldBounds = (map: MapData) => ({
  * zoomed in) and gives us soft shadows, gradients and dashed lines: pavements along the streets, centre lines on main
  * roads, trees in the parks, a shore on the water, and buildings with warm roofs that look raised off the ground.
  */
+/** How sharp the map is drawn (px per metre): set by the preload's size, so it fits the GPU budget. Extra squares use it too. */
+export const mapPxPerM = (map: MapData) => { const wb = worldBounds(map); return pxPerMFor(wb.w * wb.h); };
+
+/** Texture keys of the endless map's extra squares; dropped at the start of every run. */
+export const CHUNK_TILE_KEY = 'chunktile-';
+
 export function buildMapTiles(scene: Phaser.Scene, map: MapData): void {
   const wb = worldBounds(map);
-  const PX = pxPerMFor(wb.w * wb.h);
+  const PX = mapPxPerM(map);
   // Last city's tiles are still in the texture manager: drop them first.
-  for (const key of scene.textures.getTextureKeys()) if (key.startsWith(TILE_KEY)) scene.textures.remove(key);
+  for (const key of scene.textures.getTextureKeys()) if (key.startsWith(TILE_KEY) || key.startsWith(CHUNK_TILE_KEY)) scene.textures.remove(key);
   scene.add.rectangle(wb.x, wb.y, wb.w, wb.h, Phaser.Display.Color.HexStringToColor(C.ground).color).setOrigin(0);
   const areas = map.areas.map(a => ({ a, bb: bboxOf(a.ring) }));
   const roads = map.roads.map(r => ({ r, bb: bboxOf(r.pts, r.widthM + 4) }));
-  const trees = new Map(map.areas.filter(a => a.kind === 'park').map(a => [a.id, treesIn(a.ring, a.id)]));
   let n = 0;
 
   for (let ty = wb.y; ty < wb.y + wb.h; ty += TILE_M)
     for (let tx = wb.x; tx < wb.x + wb.w; tx += TILE_M) {
       // Edge tiles stop where the world does, so no memory goes on map that isn't there.
       const wM = Math.min(TILE_M, wb.x + wb.w - tx), hM = Math.min(TILE_M, wb.y + wb.h - ty);
+      const rect = { x0: tx, y0: ty, x1: tx + wM, y1: ty + hM };
       const tile = { x0: tx - SEAM_M, y0: ty - SEAM_M, x1: tx + wM + SEAM_M, y1: ty + hM + SEAM_M };
-      const key = `${TILE_KEY}${n++}`;
-      const tex = scene.textures.createCanvas(key, Math.ceil((wM + 2 * SEAM_M) * PX), Math.ceil((hM + 2 * SEAM_M) * PX));
-      if (!tex) continue;
-      const ctx = tex.getContext();
-      // Draw in metres, with this tile's corner at the origin.
-      ctx.setTransform(PX, 0, 0, PX, (SEAM_M - tx) * PX, (SEAM_M - ty) * PX);
-      drawTile(ctx, tile,
-        areas.filter(x => hits(x.bb, tile)).map(x => x.a),
-        roads.filter(x => hits(x.bb, tile)).map(x => x.r), trees, PX);
-      tex.refresh();
-      scene.add.image(tx - SEAM_M, ty - SEAM_M, key).setOrigin(0).setScale(1 / PX);
+      drawTileImage(scene, `${TILE_KEY}${n++}`, rect,
+        areas.filter(x => hits(x.bb, tile)).map(x => x.a), roads.filter(x => hits(x.bb, tile)).map(x => x.r), PX);
     }
+}
+
+/**
+ * One tile of map (rect, plus a 1 m seam all round so no hairline shows between tiles) drawn into its own canvas
+ * texture and placed in the world. Null if the texture couldn't be made.
+ */
+export function drawTileImage(scene: Phaser.Scene, key: string, rect: BBox, areas: Area[], roads: Road[], PX: number): Phaser.GameObjects.Image | null {
+  const tile = { x0: rect.x0 - SEAM_M, y0: rect.y0 - SEAM_M, x1: rect.x1 + SEAM_M, y1: rect.y1 + SEAM_M };
+  const tex = scene.textures.createCanvas(key, Math.ceil((tile.x1 - tile.x0) * PX), Math.ceil((tile.y1 - tile.y0) * PX));
+  if (!tex) return null;
+  const ctx = tex.getContext();
+  // Draw in metres, with this tile's corner at the origin.
+  ctx.setTransform(PX, 0, 0, PX, -tile.x0 * PX, -tile.y0 * PX);
+  const trees = new Map(areas.filter(a => a.kind === 'park').map(a => [a.id, treesIn(a.ring, a.id)]));
+  drawTile(ctx, tile, areas, roads, trees, PX);
+  tex.refresh();
+  return scene.add.image(tile.x0, tile.y0, key).setOrigin(0).setScale(1 / PX);
 }
 
 const ringPath = (ctx: CanvasRenderingContext2D, ring: Vec2[], dx = 0, dy = 0) => {

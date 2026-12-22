@@ -3,6 +3,7 @@ import type { MapData, Poi, Vec2 } from '../../map/types';
 import type { Battle } from '../battle/types';
 import type { EnemyField } from '../enemies';
 import type { BreakState, Carry } from '../breakthrough';
+import type { Arsenal } from '../arsenal';
 
 export type QuestKind = 'classic' | 'batch' | 'combo' | 'fight' | 'taxi' | 'pup' | 'race' | 'survival' | 'breakthrough';
 
@@ -79,6 +80,8 @@ export type QuestState = {
   race?: RaceState;
   /** Breakthrough: the stage (vehicle, monsters, items, your shots). */
   breakthrough?: BreakState;
+  /** Survival: your vehicle tier, gun, specials, boosts and items. */
+  arsenal?: Arsenal;
   /** Road shooters (solo quests and Survival). */
   enemies?: EnemyField;
 };
@@ -90,7 +93,8 @@ export type QuestResult = { success: boolean; stars: 0 | 1 | 2 | 3; coins: numbe
 
 /** Per-frame input for quest logic. `crashed`: a crash this frame (the one that costs time). */
 /** `shot`: a shooter hit you this frame. */
-export type TickCtx = { pos: Vec2; heading: number; fire: boolean; speed: number; crashed: boolean; shot?: boolean };
+/** `special`: SPECIAL tapped this frame; `swap`: SPECIAL held to switch the loaded special (Survival). */
+export type TickCtx = { pos: Vec2; heading: number; fire: boolean; speed: number; crashed: boolean; shot?: boolean; special?: boolean; swap?: boolean };
 
 export interface QuestDef {
   kind: QuestKind;

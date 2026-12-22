@@ -25,7 +25,13 @@ import { applyRun, bestRaceFor, recordSurvival, loadSettings, recordChain, recor
 import { NEW_BEST_COINS, SAMPLE_SEC, fmtTime } from '../game/quests/race';
 import { createRng } from '../game/rng';
 import { STRINGS } from '../strings';
-import { buildMapTiles, worldBounds } from '../render/drawMap';
+import { buildMapTiles, mapPxPerM, worldBounds } from '../render/drawMap';
+import { ChunkTiles } from '../render/chunkTiles';
+import { ChunkLoader } from '../map/chunkLoader';
+import { cellRect } from '../map/chunks';
+import { fetchOverpass } from '../map/places';
+import { createWorld, type World } from '../map/world';
+import type { MapData, Vec2 } from '../map/types';
 import { addStreetLabels, type StreetLabel } from '../render/streetLabels';
 import { followRotation, smoothAngle, uprightAngle, worldToScreen, type ViewMode } from '../render/view';
 import { streetNameAt } from '../map/spatial';
@@ -42,7 +48,8 @@ import { getCtx } from './context';
 import { carryOn, type BreakState } from '../game/breakthrough';
 import { afterStage, nextName, recordBreakthrough, retryRun } from '../game/breakthroughTrip';
 import { CITIES } from '../map/cities';
-import { VEHICLE_TEXTURE, loadVehicleArt } from './vehicleTextures';
+import { IFV_TEXTURE, VEHICLE_TEXTURE, loadVehicleArt } from './vehicleTextures';
+import { TIERS, type Arsenal, type ArsItemKind } from '../game/arsenal';
 import type { ResultData } from './ResultScene';
 import { MatchRun, type MatchEnd } from './runMatch';
 
@@ -59,6 +66,12 @@ const SCOOTER_SCALE = 2.2;          // drawn ~12 m long: chunky and easy to see 
 /** Shooter machines are drawn this wide (metres): big enough to tell apart at a glance; hits don't change. */
 const SHOOTER_SIZE_M = 13;
 const LOOK_AHEAD_S = 1.6;           // camera leads the scooter by this many seconds of travel
+
+/** Survival's items: the emoji on each disc, and the disc's colour. */
+const ITEM_ICON: Record<ArsItemKind, string> = { repair: '❤️', weapon: '⬆️', missiles: '🚀', bombs: '💣', armour: '🛡️', speed: '⚡', rapid: '🔥', upgrade: '🔧' };
+const ITEM_COLOR: Record<ArsItemKind, number> = {
+  repair: 0xe53935, weapon: 0xffb300, missiles: 0xff6d00, bombs: 0x455a64, armour: 0x1e88e5, speed: 0xfdd835, rapid: 0xd84315, upgrade: 0x1565c0,
+};
 
 export class RunScene extends Phaser.Scene {
   private state!: RunState;
@@ -86,6 +99,8 @@ export class RunScene extends Phaser.Scene {
   private labelRot = 0;
   private camRot = 0;
   private env!: QuestEnv;
+  /** Survival's endless map: the run's own growing copy of the city, what fetches it and what draws it. */
+  private endless: { world: World; loader: ChunkLoader; tiles: ChunkTiles; cells: number } | null = null;
   private markerNums: Phaser.GameObjects.Text[] = [];
 
   /** One sprite per live monster, with what it needs for facing and the hit flash. */
@@ -100,6 +115,12 @@ export class RunScene extends Phaser.Scene {
   private pupFlip = false;
   private bubble!: Phaser.GameObjects.Text;
   private lastCooldown = 0;
+  /** The vehicle art layers, and Survival's tier they show (−1 = not set) and the last banner shown. */
+  private rideParts: { body: Phaser.GameObjects.GameObject & { setVisible(v: boolean): unknown }; tank: Phaser.GameObjects.Container; cab: Phaser.GameObjects.Image; other: Phaser.GameObjects.Image } | null = null;
+  private rideTier = -1;
+  private lastBanner: Arsenal['banner'] = null;
+  /** Missile smoke: puffs left behind, fading. */
+  private trail: { x: number; y: number; ttl: number }[] = [];
   private sinceFire = 1;
   private monsterSprites = new Map<number, { img: Phaser.GameObjects.Image; lastX: number; lastY: number; lastHp: number; flash: number; flip: boolean }>();
   /** Playing with friends (null in single player): the round, the other players' sprites, and how it ended. */
@@ -156,6 +177,7 @@ export class RunScene extends Phaser.Scene {
     clearMatch();
     this.match = mctx ? new MatchRun(this.env, ctx.fog, mctx) : null;
     this.matchEnd = null;
+    this.endless = null;
     if (this.match) this.state = this.match.initialRunState();
     else {
       const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
@@ -163,6 +185,7 @@ export class RunScene extends Phaser.Scene {
       const kind = bt ? 'breakthrough' : trip ? travelQuest(trip) : resolveQuest(loadSettings(ctx.storage).quest, createRng(seed ^ 0x9e3779b9));
       // Weather gets wilder as you level up (or travel on); races stay sunny so ghost times are fair.
       const weather = kind === 'race' || kind === 'breakthrough' ? 'sunny' : pickWeather(createRng(seed ^ 0x5bd1e995), trip ? travelSeverity(trip) : ctx.save.level - 1);
+      if (kind === 'survival') this.startEndless(ctx.map);
       this.state = startRun(this.env, ctx.fog, seed, kind, weather);
     }
     // Music to match: a match with friends is a battle; solo, it depends on the quest.
@@ -197,6 +220,9 @@ export class RunScene extends Phaser.Scene {
     const other = this.add.image(0, 0, ride ? VEHICLE_TEXTURE[ride] : 'scooter').setDisplaySize(u(128), u(128));
     const isOther = !!ride && !['scooter', 'taxi', 'tank'].includes(ride);
     body.setVisible(!isTank && !isTaxi && !isOther && !look); tank.setVisible(isTank); cab.setVisible(isTaxi); other.setVisible(isOther);
+    // Survival climbs the ladder mid-run: scooter → car → IFV → MBT.
+    this.rideParts = { body, tank, cab, other }; this.rideTier = -1; this.lastBanner = null; this.trail = []; this.itemIcons = new Map();
+    if (this.state.quest.arsenal) this.setRide(this.state.quest.arsenal.tier);
     // A waiting passenger's face floats over their pickup; what they say pops up over the cab.
     this.riderFace = this.add.image(0, 0, riderTexture('hurry')).setDepth(5.5).setVisible(false);
     this.bubble = this.add.text(0, 0, '', { fontFamily: 'system-ui, sans-serif', fontSize: '40px', color: '#222', backgroundColor: '#ffffff', padding: { x: 14, y: 8 } })
@@ -224,6 +250,7 @@ export class RunScene extends Phaser.Scene {
     // The round can end from the network at any moment: note it, and finish on the next frame.
     this.match?.whenOver(e => { this.matchEnd = e; });
     this.events.once('shutdown', () => this.match?.dispose());
+    this.events.once('shutdown', () => { this.endless?.loader.dispose(); this.endless?.tiles.destroy(); this.endless = null; this.hud.setNotice(null); });
     // Leaving mid-run keeps what you explored but doesn't count as a run (a match: you leave it, or end it if hosting).
     const toMenu = () => {
       if (this.done) return;
@@ -244,6 +271,42 @@ export class RunScene extends Phaser.Scene {
     this.events.once('shutdown', () => { this.hud.events.off('menu', toMenu); this.hud.events.off('view', toggleView); });
   }
 
+  /** Survival: the run plays on its own copy of the city, which grows as squares of map arrive. */
+  private startEndless(base: MapData) {
+    const world = createWorld(base);
+    this.env.map = world.map;
+    this.env.index = world.index;
+    const loader = new ChunkLoader(world, b => fetchOverpass(b, { maxAttempts: 1 }), () => this.time.now / 1000);
+    this.endless = { world, loader, tiles: new ChunkTiles(this, world.map, mapPxPerM(base)), cells: world.loaded.size };
+  }
+
+  /** Fetch the squares you're heading for, draw the near ones, and say so while you wait at the edge. */
+  private growMap(pos: Vec2, heading: number) {
+    const e = this.endless!;
+    e.loader.update(pos);
+    for (const a of e.loader.takeApplied()) e.tiles.add(a.key, a.rect, a.part);
+    const added = e.tiles.step(pos);
+    if (added.length) this.labels = [...this.labels.filter(l => l.text.active), ...added];
+    const status = e.loader.edgeStatus(pos, heading);
+    this.hud.setNotice(status === 'loading' ? STRINGS.mapLoading : status === 'retrying' ? STRINGS.mapRetrying : null);
+    if (e.world.loaded.size !== e.cells) {
+      e.cells = e.world.loaded.size;
+      if (this.view === 'map') { const wb = this.camBounds(); this.cameras.main.setBounds(wb.x, wb.y, wb.w, wb.h); }
+    }
+  }
+
+  /** What the north-up camera may show: the city, or every square loaded so far. */
+  private camBounds() {
+    const e = this.endless;
+    if (!e) return worldBounds(getCtx().map);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const k of e.world.loaded) {
+      const [cx, cy] = k.split(',').map(Number), r = cellRect(e.world.grid, cx, cy);
+      x0 = Math.min(x0, r.x0); y0 = Math.min(y0, r.y0); x1 = Math.max(x1, r.x1); y1 = Math.max(y1, r.y1);
+    }
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+
   /** Map: north-up, clamped to the city, camera leads the scooter. Follow: heading-up, scooter dead centre. */
   private applyView(view: ViewMode) {
     this.view = view;
@@ -256,7 +319,7 @@ export class RunScene extends Phaser.Scene {
       this.camRot = followRotation(this.state.vehicle.heading);
       cam.setRotation(this.camRot);
     } else {
-      const wb = worldBounds(getCtx().map);
+      const wb = this.camBounds();
       this.camRot = 0;
       cam.setRotation(0).setBounds(wb.x, wb.y, wb.w, wb.h);
       cam.startFollow(this.scooter, false, 0.12, 0.12);
@@ -268,15 +331,16 @@ export class RunScene extends Phaser.Scene {
     if (this.done || !this.hud.controls) return;
     if (this.match) { this.updateMatch(this.match, deltaMs); return; }
     const s = this.state;
-    const ctx = getCtx();
     const cam = this.cameras.main;
-    const shooting = s.quest.kind === 'fight' || s.quest.kind === 'breakthrough';
+    const shooting = s.quest.kind === 'fight' || s.quest.kind === 'breakthrough' || s.quest.kind === 'survival';
     this.hud.controls.setActionLabel(shooting ? STRINGS.fire : 'BEEP');
     const input = this.hud.controls.read(s.vehicle.heading, this.view, this.camRot, shooting, deltaMs / 1000);
     this.state = stepRun(s, input, deltaMs / 1000, this.env);
     const v = this.state.vehicle;
     this.fogLayer.revealAt(v.pos);
+    if (this.endless) this.growMap(v.pos, v.heading);
     this.poseBarrels(deltaMs / 1000);
+    if (this.state.quest.arsenal) this.syncArsenal(this.state.quest.arsenal);
     // Just shot: blink while you can't be hit again.
     const hitBlink = (this.state.quest.enemies?.invulnSec ?? 0) > 0 && Math.floor(this.time.now / 100) % 2 === 0;
     this.scooter.setPosition(v.pos.x, v.pos.y).setRotation(v.heading + (v.wobbleSec > 0 ? Math.sin(v.wobbleSec * 40) * 0.25 : 0)).setAlpha(hitBlink ? 0.35 : 1);
@@ -292,7 +356,7 @@ export class RunScene extends Phaser.Scene {
     this.moveCamera(deltaMs);
     const screen = worldToScreen(v.pos, cam.midPoint, this.camRot, cam.zoom, this.scale.width, this.scale.height);
     const arrows = goalArrows(this.state).map(a => ({ ...a, angle: a.angle + this.camRot }));
-    this.hud.render(this.state, screen, arrows, streetNameAt(ctx.index, v.pos), this.camRot, cam.zoom);
+    this.hud.render(this.state, screen, arrows, streetNameAt(this.env.index, v.pos), this.camRot, cam.zoom);
 
     if (isOver(this.state)) this.finish();
   }
@@ -430,11 +494,40 @@ export class RunScene extends Phaser.Scene {
     }
   }
 
+  /** Survival: show the tier's vehicle (fanfare up, sad note down), the banner, the SPECIAL button and the boosts. */
+  private syncArsenal(a: Arsenal) {
+    if (a.tier !== this.rideTier) {
+      if (this.rideTier >= 0) {
+        const up = a.tier > this.rideTier, at = this.state.vehicle.pos;
+        sfx.play(up ? 'fanfare' : 'sad');
+        this.fx.shockwave(at, 12, up ? 0xffd54f : 0xff5252, 2); this.fx.sparks(at, up ? 0xffd54f : 0xff8a80, 16);
+      }
+      this.setRide(a.tier);
+    }
+    if (a.banner && a.banner !== this.lastBanner) this.hud.showBanner(a.banner.text);
+    this.lastBanner = a.banner;
+    // The loaded special, or the other kind if it's empty; dimmed when there's none of either.
+    const kind = a[a.special] > 0 ? a.special : a.special === 'missiles' && a.bombs > 0 ? 'bombs' : a.special === 'bombs' && a.missiles > 0 ? 'missiles' : a.special;
+    this.hud.controls.setSpecial(STRINGS.special(kind === 'missiles' ? '🚀' : '💣', a[kind]), a[kind] > 0);
+    this.hud.setBoosts((['armour', 'speed', 'rapid'] as const).filter(k => a.boosts[k] > 0).map(k => ({ icon: ITEM_ICON[k], sec: a.boosts[k] })));
+  }
+
+  /** Survival: the visible art for a tier (scooter, the sports car, the IFV, the tank). */
+  private setRide(tier: number) {
+    const p = this.rideParts;
+    if (!p) return;
+    const id = TIERS[tier];
+    p.body.setVisible(id === 'scooter'); p.tank.setVisible(id === 'mbt'); p.cab.setVisible(false);
+    p.other.setVisible(id === 'car' || id === 'ifv');
+    if (id === 'car' || id === 'ifv') p.other.setTexture(id === 'car' ? VEHICLE_TEXTURE.sports : IFV_TEXTURE);
+    this.rideTier = tier;
+  }
+
   /** One barrel per goo blob at the current blaster level; they kick back each time the tank fires. */
   private poseBarrels(dt: number) {
-    const f = this.state.quest.fight, b = this.state.quest.breakthrough;
-    if (!f && !b) return;
-    const cooldown = f ? f.players[0].cooldownSec : b!.fireCd;
+    const f = this.state.quest.fight, b = this.state.quest.breakthrough, ar = this.state.quest.arsenal;
+    if (!f && !b && !ar) return;
+    const cooldown = f ? f.players[0].cooldownSec : b ? b.fireCd : ar!.fireCd;
     if (cooldown > this.lastCooldown + 1e-6) {
       this.sinceFire = 0;   // the cooldown just restarted: a shot
       // Monster mayhem's tank (Breakthrough says so itself): muzzle flash and the plasma sound.
@@ -442,7 +535,7 @@ export class RunScene extends Phaser.Scene {
     }
     this.lastCooldown = cooldown;
     this.sinceFire += dt;
-    poseBarrels(this.barrels, b ? b.weapon : this.state.quest.counters.weapon ?? 1, recoilAt(this.sinceFire));
+    poseBarrels(this.barrels, b ? b.weapon : ar ? ar.gun : this.state.quest.counters.weapon ?? 1, recoilAt(this.sinceFire));
   }
 
   private keepLabelsUpright(rot: number) {
@@ -485,6 +578,7 @@ export class RunScene extends Phaser.Scene {
       if (me?.stuckSec > 0) this.drawStuck(g, this.state.vehicle.pos, me.stuckSec);
     }
     if (s.quest.breakthrough) this.drawBreakthrough(g, t, s.quest.breakthrough);
+    if (s.quest.arsenal) this.drawArsenal(g, t, s.quest.arsenal);
     this.drawTaxi(t);
     this.drawPup(t);
     this.drawGhost();
@@ -779,9 +873,10 @@ export class RunScene extends Phaser.Scene {
   /** Turn what happened this frame into effects and sounds; then forget it. */
   private playFx(dt: number) {
     const q = this.state.quest, me = this.state.vehicle.pos;
-    const list = [...(q.enemies?.fx ?? []), ...(q.breakthrough?.fx ?? [])];
+    const list = [...(q.enemies?.fx ?? []), ...(q.breakthrough?.fx ?? []), ...(q.arsenal?.fx ?? [])];
     if (q.enemies) q.enemies.fx.length = 0;
     if (q.breakthrough) q.breakthrough.fx.length = 0;
+    if (q.arsenal) q.arsenal.fx.length = 0;
     const near = (p: { x: number; y: number }) => distanceGain(Math.hypot(p.x - me.x, p.y - me.y));
     const blocked = list.some(e => e.k === 'block');
     // Poofs that a pickup or a big boom already shows and sounds don't also pop.
@@ -815,6 +910,11 @@ export class RunScene extends Phaser.Scene {
         case 'ding': this.fx.sparks(e.pos, 0xb2ff59, 6); sfx.play('ding', near(e.pos)); break;
         case 'pickup': this.pickedAt.push(e.pos); sfx.play('pickup'); break;
         case 'pop': break;   // the poof below shows and sounds it
+        case 'blast':
+          this.fx.explosion(e.pos, true); this.fx.shockwave(e.pos, e.r * 1.6, 0xff7043, 2.4); this.fx.scorch(e.pos, e.r * 1.5);
+          sfx.play('boom', near(e.pos)); this.fx.shake(e.r >= 10 ? 12 : 8, 280);
+          break;
+        case 'launch': this.fx.muzzle(e.pos, e.dir, 0xffab40); this.fx.smokeAt(e.pos); sfx.play('launch'); break;
       }
     }
     // Charging up: the railgun's whine and the pylon's hum start with their warnings.
@@ -832,7 +932,7 @@ export class RunScene extends Phaser.Scene {
       this.fightHearts = tank.hearts;
     }
     // Monsters zapped (any mode): a green energy pop; too tough for your blaster: a ding.
-    const poofs = q.breakthrough?.poofs ?? q.fight?.poofs ?? [];
+    const poofs = q.breakthrough?.poofs ?? q.fight?.poofs ?? q.arsenal?.poofs ?? [];
     for (const p of poofs) {
       if (p.ttl < 0.5 - 1e-6 || this.pickedAt.some(a => Math.hypot(a.x - p.pos.x, a.y - p.pos.y) < 1)) continue;
       if (p.bonk) { this.fx.sparks(p.pos, 0xb0bec5, 6); sfx.play('ding', near(p.pos)); }
@@ -933,6 +1033,60 @@ export class RunScene extends Phaser.Scene {
   }
 
   /** Goo blobs in flight, and the sparkly poof a zapped monster leaves. */
+  /**
+   * Survival's arsenal: items on discs (a 🔧 crate pulses bigger), missiles as orange rockets with a smoke trail,
+   * bombs as dark balls with a blinking fuse, an aura while the armour lasts, then your goo and the poofs.
+   */
+  private drawArsenal(g: Phaser.GameObjects.Graphics, t: number, a: Arsenal) {
+    const dt = this.game.loop.delta / 1000;
+    for (const it of a.items) {
+      const c = it.pos, crate = it.kind === 'upgrade', pulse = 1 + (crate ? 0.2 : 0.12) * Math.sin(t * 5 + it.id), r = (crate ? 5 : 3.6) * pulse;
+      const color = ITEM_COLOR[it.kind];
+      g.fillStyle(color, 0.25).fillCircle(c.x, c.y, r * 1.7);
+      g.fillStyle(color, 1).lineStyle(0.6, 0xffffff, 1).fillCircle(c.x, c.y, r).strokeCircle(c.x, c.y, r);
+      this.itemIcon(it.id, c, ITEM_ICON[it.kind], r);
+    }
+    this.hideUnusedItemIcons(a.items);
+    for (const m of a.missileList) {
+      this.trail.push({ x: m.pos.x - m.dir.x * 1.6, y: m.pos.y - m.dir.y * 1.6, ttl: 0.6 });
+      const { x, y } = m.pos, d = m.dir, n = { x: -d.y, y: d.x };
+      const tip = { x: x + d.x * 1.6, y: y + d.y * 1.6 }, l = { x: x - d.x * 1.2 + n.x * 0.5, y: y - d.y * 1.2 + n.y * 0.5 }, r2 = { x: x - d.x * 1.2 - n.x * 0.5, y: y - d.y * 1.2 - n.y * 0.5 };
+      this.glowG.fillStyle(0xffab40, 0.55).fillCircle(x - d.x * 1.6, y - d.y * 1.6, 0.9 + 0.3 * Math.sin(t * 40));
+      g.fillStyle(0xff6d00, 1).lineStyle(0.3, 0x5d2a00, 1).fillTriangle(tip.x, tip.y, l.x, l.y, r2.x, r2.y).strokeTriangle(tip.x, tip.y, l.x, l.y, r2.x, r2.y);
+    }
+    this.trail = this.trail.map(p => ({ ...p, ttl: p.ttl - dt })).filter(p => p.ttl > 0).slice(-80);
+    for (const p of this.trail) g.fillStyle(0x9e9e9e, 0.5 * (p.ttl / 0.6)).fillCircle(p.x, p.y, 0.6 + (0.6 - p.ttl) * 1.6);
+    for (const b of a.bombList) {
+      const { x, y } = b.pos, blink = Math.floor(t * (b.fuse < 0.6 ? 14 : 6)) % 2 === 0;
+      g.fillStyle(0x000000, 0.25).fillCircle(x + 0.4, y + 0.4, 1.9);
+      g.fillStyle(0x263238, 1).lineStyle(0.3, 0x000000, 1).fillCircle(x, y, 1.8).strokeCircle(x, y, 1.8);
+      g.fillStyle(0xffffff, 0.5).fillCircle(x - 0.6, y - 0.6, 0.45);
+      g.lineStyle(0.35, 0x8d6e63, 1).lineBetween(x + 1.1, y - 1.1, x + 1.9, y - 1.9);
+      if (blink) this.glowG.fillStyle(0xff3d00, 0.9).fillCircle(x + 2, y - 2, 0.7);
+    }
+    if (a.boosts.armour > 0) {
+      const v = this.state.vehicle.pos, fade = a.boosts.armour < 2 && Math.floor(t * 8) % 2 === 0 ? 0.3 : 1;
+      this.glowG.lineStyle(1.2, 0x40c4ff, 0.8 * fade).strokeCircle(v.x, v.y, 6.5 + 0.4 * Math.sin(t * 6));
+      this.glowG.fillStyle(0x40c4ff, 0.12 * fade).fillCircle(v.x, v.y, 6.5);
+    }
+    this.drawShotsAndPoofs(g, a.shots, a.poofs);
+  }
+
+  /** Emoji item icons, one text per item id, kept upright in the follow view. */
+  private itemIcons = new Map<number, Phaser.GameObjects.Text>();
+  private itemIcon(id: number, c: { x: number; y: number }, icon: string, r: number) {
+    let txt = this.itemIcons.get(id);
+    if (!txt) {
+      txt = this.add.text(0, 0, icon, { fontFamily: 'system-ui, sans-serif', fontSize: '48px' }).setOrigin(0.5).setDepth(4.6);
+      this.itemIcons.set(id, txt);
+    }
+    txt.setPosition(c.x, c.y).setRotation(-this.camRot).setScale((r * 1.5) / 48);
+  }
+  private hideUnusedItemIcons(items: readonly { id: number }[]) {
+    const live = new Set(items.map(i => i.id));
+    for (const [id, txt] of this.itemIcons) if (!live.has(id)) { txt.destroy(); this.itemIcons.delete(id); }
+  }
+
   private drawShotsAndPoofs(g: Phaser.GameObjects.Graphics, shots: readonly { pos: { x: number; y: number }; dir?: { x: number; y: number }; big?: boolean }[], poofs: FightView['poofs']) {
     // Your plasma bolts: a green glow with a white-hot core and a short trail.
     const glow = this.glowG;

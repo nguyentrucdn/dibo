@@ -10,5 +10,8 @@ export function makeProjection(center: LatLon) {
     toLocal(lat: number, lon: number): Vec2 {
       return { x: (lon - center.lon) * kx, y: -(lat - center.lat) * M_PER_DEG_LAT };
     },
+    toLatLon(x: number, y: number): LatLon {
+      return { lat: center.lat - y / M_PER_DEG_LAT, lon: center.lon + x / kx };
+    },
   };
 }

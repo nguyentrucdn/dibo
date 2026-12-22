@@ -16,7 +16,10 @@ export type Fx =
   | { k: 'boom'; pos: Vec2 }
   | { k: 'ding'; pos: Vec2 }
   | { k: 'block'; pos: Vec2 }
-  | { k: 'pickup'; pos: Vec2 };
+  | { k: 'pickup'; pos: Vec2 }
+  /** Survival: a missile or bomb went off (`r`: blast radius, m), and a missile was launched. */
+  | { k: 'blast'; pos: Vec2; r: number }
+  | { k: 'launch'; pos: Vec2; dir: number };
 
 /** At most this many are kept (if nobody drains the list, it doesn't grow). */
 export const FX_CAP = 64;

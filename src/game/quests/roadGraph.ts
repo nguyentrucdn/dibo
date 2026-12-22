@@ -1,10 +1,11 @@
+import { mapCache } from '../../map/mapCaches';
 import type { MapData, Vec2 } from '../../map/types';
 
 /** Street network: every road point is a node; roads join where they share a point (OSM shared nodes). */
 export type RoadGraph = { nodes: Vec2[]; adj: { to: number; len: number }[][]; grid: Map<string, number[]>; cell: number };
 
 const CELL = 25;
-const graphs = new WeakMap<MapData, RoadGraph>();
+const graphs = mapCache<MapData, RoadGraph>();
 const d = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 const gkey = (cx: number, cy: number) => `${cx},${cy}`;
 

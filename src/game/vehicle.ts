@@ -1,5 +1,5 @@
 import type { Vec2 } from '../map/types';
-import { onMap, roadAt, surfaceAt, type SpatialIndex } from '../map/spatial';
+import { insideWorld, roadAt, surfaceAt, type SpatialIndex } from '../map/spatial';
 
 export type Vehicle = { pos: Vec2; heading: number; speed: number; wobbleSec: number };
 export type DriveInput = { throttle: number; steer: number };
@@ -77,9 +77,9 @@ export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index:
   let bumped = false, scraped = false;
   const solid = (s: string) => s === 'building' || s === 'water';
   // The edge of the map stops everyone, flying or not: past it there's nothing drawn.
-  const blocked = (q: Vec2) => !onMap(index.map, q) || (!mods.fly && solid(surfaceAt(index, q)));
+  const blocked = (q: Vec2) => !insideWorld(index, q) || (!mods.fly && solid(surfaceAt(index, q)));
   // If we're already inside something solid (bad spawn, map overlap), let the scooter drive out.
-  const stuck = solid(surface) || !onMap(index.map, pos);
+  const stuck = solid(surface) || !insideWorld(index, pos);
   for (let i = 0; i < steps; i++) {
     const next = { x: pos.x + dx, y: pos.y + dy };
     if (stuck || !blocked(next)) { pos.x = next.x; pos.y = next.y; continue; }

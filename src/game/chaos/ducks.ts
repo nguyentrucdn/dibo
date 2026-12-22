@@ -1,3 +1,4 @@
+import { mapCache } from '../../map/mapCaches';
 import { closestOnSeg } from '../../map/spatial';
 import type { Area, MapData, Vec2 } from '../../map/types';
 import { pick } from '../rng';
@@ -10,7 +11,7 @@ const distToArea = (p: Vec2, a: Area) =>
   Math.min(...a.ring.map((q, i) => dist(p, closestOnSeg(p, q, a.ring[(i + 1) % a.ring.length]))));
 
 // Spots only depend on the map, so work them out once per city rather than every run.
-const spotCache = new WeakMap<MapData, Vec2[]>();
+const spotCache = mapCache<MapData, Vec2[]>();
 function duckSpots(map: MapData): Vec2[] {
   const hit = spotCache.get(map);
   if (hit) return hit;

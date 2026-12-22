@@ -11,7 +11,14 @@ export const MAP_MARGIN_M = 60;
 export const onMap = (map: MapData, p: { x: number; y: number }) =>
   Math.abs(p.x) <= map.bounds.w / 2 + MAP_MARGIN_M && Math.abs(p.y) <= map.bounds.h / 2 + MAP_MARGIN_M;
 
-export type SpatialIndex = { cellM: number; cells: Map<string, Cell>; segs: Seg[]; map: MapData; roads: Map<string, Road> };
+export type SpatialIndex = {
+  cellM: number; cells: Map<string, Cell>; segs: Seg[]; map: MapData; roads: Map<string, Road>;
+  /** Where the world ends, when it isn't the map's fixed bounds (the endless map: the squares loaded so far). */
+  extent?: (p: Vec2) => boolean;
+};
+
+/** Can you be here? Inside the loaded world, or inside the drawn map when it has a fixed edge. */
+export const insideWorld = (idx: SpatialIndex, p: Vec2) => (idx.extent ? idx.extent(p) : onMap(idx.map, p));
 
 const key = (cx: number, cy: number) => `${cx},${cy}`;
 
@@ -26,22 +33,27 @@ function cellsFor(idx: SpatialIndex, x0: number, y0: number, x1: number, y1: num
     }
 }
 
+export function indexRoad(idx: SpatialIndex, r: Road): void {
+  idx.roads.set(r.id, r);
+  for (let i = 0; i + 1 < r.pts.length; i++) {
+    const seg: Seg = { a: r.pts[i], b: r.pts[i + 1], half: r.widthM / 2, roadId: r.id };
+    idx.segs.push(seg);
+    cellsFor(idx,
+      Math.min(seg.a.x, seg.b.x) - seg.half, Math.min(seg.a.y, seg.b.y) - seg.half,
+      Math.max(seg.a.x, seg.b.x) + seg.half, Math.max(seg.a.y, seg.b.y) + seg.half,
+      c => c.segs.push(seg));
+  }
+}
+
+export function indexArea(idx: SpatialIndex, a: Area): void {
+  const xs = a.ring.map(p => p.x), ys = a.ring.map(p => p.y);
+  cellsFor(idx, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), c => c.areas.push(a));
+}
+
 export function createSpatialIndex(map: MapData, cellM = 20): SpatialIndex {
-  const idx: SpatialIndex = { cellM, cells: new Map(), segs: [], map, roads: new Map(map.roads.map(r => [r.id, r])) };
-  for (const r of map.roads) {
-    for (let i = 0; i + 1 < r.pts.length; i++) {
-      const seg: Seg = { a: r.pts[i], b: r.pts[i + 1], half: r.widthM / 2, roadId: r.id };
-      idx.segs.push(seg);
-      cellsFor(idx,
-        Math.min(seg.a.x, seg.b.x) - seg.half, Math.min(seg.a.y, seg.b.y) - seg.half,
-        Math.max(seg.a.x, seg.b.x) + seg.half, Math.max(seg.a.y, seg.b.y) + seg.half,
-        c => c.segs.push(seg));
-    }
-  }
-  for (const a of map.areas) {
-    const xs = a.ring.map(p => p.x), ys = a.ring.map(p => p.y);
-    cellsFor(idx, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), c => c.areas.push(a));
-  }
+  const idx: SpatialIndex = { cellM, cells: new Map(), segs: [], map, roads: new Map() };
+  for (const r of map.roads) indexRoad(idx, r);
+  for (const a of map.areas) indexArea(idx, a);
   return idx;
 }
 
