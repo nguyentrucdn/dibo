@@ -41,6 +41,7 @@ export const STRINGS = {
   fightWaveReached: (n: number, of: number) => `Reached wave ${n}/${of}`,
   mapCleared: 'Map cleared!',
   overrun: 'The monsters broke into the castle!',
+  kingBanner: 'King Slime!',
   waveBanner: (n: number, of: number) => (n === of ? 'Boss wave!' : `Wave ${n}!`),
   timesUp: 'Time’s up!',
   fightBadge: (zaps: number, hearts: number, weapon: number) => `💥 ${zaps} · ${'♥'.repeat(Math.max(0, hearts))} · ⚡${weapon}`,

@@ -189,7 +189,7 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
     while (travel > 0) {
       const st = Math.min(1, travel); travel -= st;
       s.pos = { x: s.pos.x + s.dir.x * st, y: s.pos.y + s.dir.y * st }; s.flownM += st;
-      if (s.flownM > CLEAR_M && solid(s.pos)) return false;
+      if (s.flownM > CLEAR_M && solid(s.pos)) { pushFx(a.fx, { k: 'splash', pos: { ...s.pos }, dir: Math.atan2(s.dir.y, s.dir.x) }); return false; }
       const e = f.enemies.find(x => dist(x.pos, s.pos) <= HIT_R);
       if (e) { damageShooter(a, f, e, s.power); return false; }
     }

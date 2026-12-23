@@ -202,7 +202,7 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
     while (travel > 0) {
       const st = Math.min(1, travel); travel -= st;
       s.pos = { x: s.pos.x + s.dir.x * st, y: s.pos.y + s.dir.y * st }; s.flownM += st;
-      if (s.flownM > CLEAR_M && solid(s.pos)) return false;
+      if (s.flownM > CLEAR_M && solid(s.pos)) { pushFx(b.fx, { k: 'splash', pos: { ...s.pos }, dir: Math.atan2(s.dir.y, s.dir.x) }); return false; }
       const m = b.monsters.find(x => !x.hop && dist(x.pos, s.pos) <= MONSTER_HIT_R * MONSTERS[x.kind].size);
       if (m) {
         if (v.freeze) m.frozenSec = FREEZE_MONSTER_SEC;

@@ -34,7 +34,7 @@ import { createWorld, type World } from '../map/world';
 import type { MapData, Vec2 } from '../map/types';
 import { addStreetLabels, type StreetLabel } from '../render/streetLabels';
 import { followRotation, smoothAngle, uprightAngle, worldToScreen, type ViewMode } from '../render/view';
-import { streetNameAt } from '../map/spatial';
+import { streetNameAt, surfaceAt } from '../map/spatial';
 import { FogLayer } from '../render/fogLayer';
 import type { HudScene } from '../ui/hud';
 import { PlayerSprites, poseBarrels, poseMonster, tankParts } from '../render/playerSprites';
@@ -46,6 +46,14 @@ import { AIR_SCALE, PUDDLE_R, ROAR_M, SKILL_CUE_SEC, SKILL_OF, VANISH_ALPHA, WAV
 import type { BattlePlayer, Puddle, Web } from '../game/battle/types';
 import { getCtx } from './context';
 import { dashing, rechargeShare, type Decoy } from '../game/abilities';
+import { Blasts } from '../render/fight/blasts';
+import { disc } from '../render/fight/disc';
+import { FrameDiff } from '../render/fight/frameDiff';
+import { FpsGuard, KingEntrance, Streak, TimeWarp, menuNow } from '../render/fight/fxRules';
+import { Gunfire } from '../render/fight/gunfire';
+import { MonsterFx } from '../render/fight/monsterFx';
+import { Popups } from '../render/fight/popups';
+import { VehicleFx } from '../render/fight/vehicleFx';
 import { drawAbilities } from '../render/abilityArt';
 import { carryOn, type BMonster, type BreakState } from '../game/breakthrough';
 import { afterStage, nextName, recordBreakthrough, retryRun } from '../game/breakthroughTrip';
@@ -67,6 +75,10 @@ function scooterImage(scene: Phaser.Scene): Phaser.GameObjects.Image {
 const SCOOTER_SCALE = 2.2;          // drawn ~12 m long: chunky and easy to see (hits use a body about this size, game/hull)
 /** Shooter machines are drawn this wide (metres): big enough to tell apart at a glance; hits don't change. */
 const SHOOTER_SIZE_M = 13;
+/** Breakthrough's and Survival's shots start inside the drawn vehicle: the flash goes this much farther out, at its nose. */
+const MUZZLE_AHEAD_M = 3.5;
+/** The last moments of a fight before the results screen. */
+const ENDING_SEC = 0.9;
 const LOOK_AHEAD_S = 1.6;           // camera leads the scooter by this many seconds of travel
 
 /** Survival's items: the emoji on each disc, and the disc's colour. */
@@ -84,6 +96,22 @@ export class RunScene extends Phaser.Scene {
   /** Glowing things (shots, lasers, arcs), drawn additively over the machines. */
   private glowG!: Phaser.GameObjects.Graphics;
   private fx!: Effects;
+  private guns!: Gunfire;
+  private blasts!: Blasts;
+  private monsterFx!: MonsterFx;
+  private popups!: Popups;
+  private rideFx!: VehicleFx;
+  /** Freeze and slow motion (solo only), kill streaks, and the watch for slow phones. */
+  private warp!: TimeWarp;
+  private streak!: Streak;
+  private guard!: FpsGuard;
+  private king!: KingEntrance;
+  private seenMonsters!: FrameDiff<MonsterKind>;
+  private seenShooters!: FrameDiff<EnemyKind>;
+  private lastKills = 0;
+  private lastWave = 0;
+  /** Seconds left of a fight's last moments (the tower blowing up, the winning kill) before the results. */
+  private ending: number | null = null;
   private shooterSprites = new Map<number, { base: Phaser.GameObjects.Image; gun: Phaser.GameObjects.Image | null; kick: number; flash: number; lastHp: number; maxHp: number; smoke: number }>();
   /** Per shooter: 0 idle, 1 railgun aiming, 2 pylon charging (to start their sounds once). */
   private charging = new Map<number, number>();
@@ -167,6 +195,12 @@ export class RunScene extends Phaser.Scene {
     this.shooterG = this.add.graphics().setDepth(5.6);
     this.glowG = this.add.graphics().setDepth(5.65).setBlendMode(Phaser.BlendModes.ADD);
     this.fx = new Effects(this);
+    this.fx.reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    this.guns = new Gunfire(this, this.fx); this.blasts = new Blasts(this, this.fx);
+    this.monsterFx = new MonsterFx(this, this.fx, this.blasts, () => sfx.play('slam'));
+    this.popups = new Popups(this, this.fx); this.rideFx = new VehicleFx(this, this.fx, this.blasts);
+    this.streak = new Streak(); this.guard = new FpsGuard(); this.king = new KingEntrance(); this.seenShooters = new FrameDiff();
+    this.lastKills = -1; this.lastWave = 0; this.ending = null;
     this.shooterSprites = new Map(); this.charging = new Map(); this.honked = false; this.fightHearts = -1; this.cueLast = null;
     this.fogLayer = new FogLayer(this, ctx.map, ctx.fog);
 
@@ -182,6 +216,8 @@ export class RunScene extends Phaser.Scene {
     clearMatch();
     this.match = mctx ? new MatchRun(this.env, ctx.fog, mctx) : null;
     this.matchEnd = null;
+    this.seenMonsters = new FrameDiff(!this.match);
+    this.warp = new TimeWarp(!this.match && !this.fx.reduced);
     this.endless = null;
     if (this.match) this.state = this.match.initialRunState();
     else {
@@ -259,6 +295,7 @@ export class RunScene extends Phaser.Scene {
     // Leaving mid-run keeps what you explored but doesn't count as a run (a match: you leave it, or end it if hosting).
     const toMenu = () => {
       if (this.done) return;
+      if (menuNow(this.ending, this.state.quest.over) === 'results') { this.finish(); return; }
       this.done = true;
       this.match?.leave();
       const c = getCtx();
@@ -340,11 +377,17 @@ export class RunScene extends Phaser.Scene {
     const shooting = s.quest.kind === 'fight' || s.quest.kind === 'breakthrough' || s.quest.kind === 'survival';
     this.hud.controls.setActionLabel(shooting ? STRINGS.fire : 'BEEP');
     const input = this.hud.controls.read(s.vehicle.heading, this.view, this.camRot, shooting, deltaMs / 1000);
-    this.state = stepRun(s, input, deltaMs / 1000, this.env);
+    if (this.guard.step(deltaMs / 1000)) this.fx.light = true;
+    // Game time: slower during a freeze or slow motion (fights only ask for those).
+    const dt = this.warp.step(deltaMs / 1000);
+    this.fx.setRate(this.warp.rate);
+    if (this.ending !== null) { this.playEnding(deltaMs / 1000, dt); return; }
+    this.state = stepRun(s, input, dt, this.env);
     const v = this.state.vehicle;
     this.fogLayer.revealAt(v.pos);
     if (this.endless) this.growMap(v.pos, v.heading);
-    this.poseBarrels(deltaMs / 1000);
+    this.poseBarrels(dt);
+    if (shooting) this.watchFight(dt);
     if (this.state.quest.arsenal) this.syncArsenal(this.state.quest.arsenal);
     const ab = this.state.quest.abilities;
     this.hud.controls.setAbilities(ab ? { icon: STRINGS.skillIcon[ab.skill], ...rechargeShare(ab) } : null);
@@ -352,7 +395,7 @@ export class RunScene extends Phaser.Scene {
     const hitBlink = (this.state.quest.enemies?.invulnSec ?? 0) > 0 && Math.floor(this.time.now / 100) % 2 === 0;
     this.scooter.setPosition(v.pos.x, v.pos.y).setRotation(v.heading + (v.wobbleSec > 0 ? Math.sin(v.wobbleSec * 40) * 0.25 : 0)).setAlpha(hitBlink ? 0.35 : 1);
     this.drawDynamic();
-    this.playFx(deltaMs / 1000);
+    this.playFx(dt);
     const snap = cueSnap(this.state.quest, this.state.vehicle);
     for (const c of cues(this.cueLast, snap)) sfx.play(c);
     this.cueLast = snap;
@@ -365,7 +408,76 @@ export class RunScene extends Phaser.Scene {
     const arrows = goalArrows(this.state).map(a => ({ ...a, angle: a.angle + this.camRot }));
     this.hud.render(this.state, screen, arrows, streetNameAt(this.env.index, v.pos), this.camRot, cam.zoom);
 
-    if (isOver(this.state)) this.finish();
+    if (isOver(this.state)) this.endOrFinish();
+  }
+
+  /** The castle falling, or the last monster of the last wave, gets a moment before the results. */
+  private endOrFinish() {
+    const q = this.state.quest, f = q.fight;
+    if (!f || (q.over !== 'overrun' && q.over !== 'complete')) { this.finish(); return; }
+    if (q.over === 'overrun') {
+      const by = [...f.monsters].sort((a, b) => Math.hypot(a.pos.x - f.castle.pos.x, a.pos.y - f.castle.pos.y) - Math.hypot(b.pos.x - f.castle.pos.x, b.pos.y - f.castle.pos.y))[0];
+      this.monsterFx.towerFalls(f.castle, by?.pos ?? f.castle.pos);
+      sfx.play('boom');
+    }
+    this.ending = ENDING_SEC;
+  }
+
+  private playEnding(realDt: number, dt: number) {
+    this.drawDynamic();
+    this.updateFx(dt);
+    this.moveCamera(realDt * 1000);
+    this.ending! -= realDt;
+    if (this.ending! <= 0) this.finish();
+  }
+
+  /** On screen, or nearly (things far off arrive without a show). */
+  private inView(p: { x: number; y: number }) {
+    const c = this.cameras.main;
+    return Math.hypot(p.x - c.midPoint.x, p.y - c.midPoint.y) < Math.hypot(this.scale.width, this.scale.height) / 2 / c.zoom + 8;
+  }
+
+  private onScreen(p: { x: number; y: number }) {
+    const c = this.cameras.main, W = this.scale.width, H = this.scale.height, q = worldToScreen(p, c.midPoint, this.camRot, c.zoom, W, H);
+    return q.x > 0 && q.x < W && q.y > 0 && q.y < H;
+  }
+
+  /** Who arrived, was hit or burst since the last frame. Returns the kinds of monster that went. */
+  private watchMonsters(monsters: readonly Monster[]) {
+    const d = this.seenMonsters.step(monsters);
+    for (const m of d.arrived) {
+      // The King is announced wherever he is; his fall waits until you can see it.
+      if (m.kind === 'king') { this.king.arrive(m.id); this.hud.showBanner(STRINGS.kingBanner); }
+      else if (this.inView(m.pos)) this.monsterFx.arrive(`m${m.id}`, m.kind, m.pos);
+    }
+    const kings = monsters.filter(m => m.kind === 'king').map(m => ({ id: m.id, pos: m.pos, onScreen: this.onScreen(m.pos) }));
+    for (const id of this.king.step(kings)) this.monsterFx.arrive(`m${id}`, 'king', kings.find(k => k.id === id)!.pos);
+    for (const m of d.hit) this.monsterFx.hit(`m${m.id}`);
+    for (const m of d.gone) this.monsterFx.burst(m.kind, m.pos);
+    this.burstAt = d.gone.map(m => m.pos);
+    return d;
+  }
+  private burstAt: { x: number; y: number }[] = [];
+
+  /** A solo fight: bursts and arrivals, plus damage numbers, streaks, freezes and slow motion. Before anything is drawn. */
+  private watchFight(dt: number) {
+    const q = this.state.quest, f = q.fight, b = q.breakthrough;
+    const m = this.watchMonsters(f?.monsters ?? b?.monsters ?? []), s = this.seenShooters.step(q.enemies?.enemies ?? []);
+    for (const e of s.arrived) if (this.inView(e.pos)) this.monsterFx.arrive(`s${e.id}`, 'shooter', e.pos);
+    const total = f?.players[0].zaps ?? b?.zaps ?? q.arsenal?.kills ?? 0, kills = this.lastKills < 0 ? 0 : total - this.lastKills;
+    this.lastKills = total;
+    for (const [key, list] of [['m', m.hit], ['s', s.hit]] as const) for (const x of list) this.popups.number(`${key}${x.id}`, x.pos, x.dmg);
+    this.streak.tick(dt);
+    if (kills > 0) {
+      // Only your own kills: a monster that popped against you isn't one.
+      for (const [key, list] of [['m', m.gone], ['s', s.gone]] as const) for (const x of list) if (x.dmg > 0) this.popups.number(`${key}${x.id}`, x.pos, x.dmg);
+      this.popups.streak(this.streak.add(kills));
+      if (s.gone.length || m.gone.some(x => x.kind === 'brute')) this.warp.freeze();
+    }
+    if (q.arsenal?.fx.some(e => e.k === 'blast' && e.r >= 10)) this.warp.freeze();
+    // The wave's last monster is gone (the game moves on to the next wave at once).
+    if (f && m.gone.length && (f.wave !== this.lastWave || q.over === 'complete')) this.warp.slow();
+    this.lastWave = f?.wave ?? 0;
   }
 
   /** A round with friends: drive, talk to the others (MatchRun), draw everyone, and finish when it's over. */
@@ -379,21 +491,24 @@ export class RunScene extends Phaser.Scene {
     this.fogLayer.revealAt(v.pos);
     if (f.fired) {
       this.sinceFire = 0;
-      this.fx.muzzle({ x: v.pos.x + Math.cos(v.heading) * 6, y: v.pos.y + Math.sin(v.heading) * 6 }, v.heading, 0x76ff03);
+      this.guns.muzzle({ x: v.pos.x + Math.cos(v.heading) * 6, y: v.pos.y + Math.sin(v.heading) * 6 }, v.heading, me?.weapon ?? 1, true);
       sfx.play('plasma');
     }
+    if (this.guard.step(dt)) this.fx.light = true;
+    this.burstAt = [];
+    if (f.view) this.watchMonsters(f.view.monsters);
     // Sounds and effects with friends too: monsters zapped, you hit, crashes.
     for (const p of f.view?.poofs ?? []) {
       if (p.ttl < 0.5 - 1e-6) continue;
       const g = distanceGain(Math.hypot(p.pos.x - v.pos.x, p.pos.y - v.pos.y));
-      if (p.bonk) { this.fx.sparks(p.pos, 0xb0bec5, 6); sfx.play('ding', g); } else { this.fx.plasmaPop(p.pos); sfx.play('pop', g); }
+      if (p.bonk) { this.fx.sparks(p.pos, 0xb0bec5, 6); sfx.play('ding', g); } else { this.popAt(p.pos); sfx.play('pop', g); }
     }
     if (me && this.fightHearts >= 0 && me.hearts < this.fightHearts) { this.fx.sparks(v.pos, 0xffd180, 14); this.hud.flashHurt(); sfx.play('clank'); this.fx.shake(5, 160); }
     this.fightHearts = me?.hearts ?? -1;
     const bumped = v.wobbleSec > 0;
     if (bumped && !this.cueLast?.bumped) sfx.play('bump');
     this.cueLast = { done: new Map(), over: false, race: false, count: 0, woofTtl: -1, bumped };
-    this.fx.update(dt);
+    this.updateFx(dt);
     this.sinceFire += dt;
     poseBarrels(this.barrels, me?.weapon ?? 1, recoilAt(this.sinceFire));
     const out = !!me && me.respawnSec > 0;
@@ -406,12 +521,11 @@ export class RunScene extends Phaser.Scene {
       this.meMonster.setVisible(!out).setAlpha(this.meMonster.alpha * blink * (me && vanished(me) ? VANISH_ALPHA : 1));
       if (me && leaping(me)) this.meMonster.setScale(this.meMonster.scaleX * AIR_SCALE, this.meMonster.scaleY * AIR_SCALE);
     }
-    this.dyn.clear();
-    this.glowG.clear();
+    this.dyn.clear(); this.shooterG.clear(); this.glowG.clear();
     if (f.view) {
       this.drawPuddles(this.dyn, t, f.view.puddles);
       this.drawFight(this.dyn, t, f.view, me?.weapon ?? 1);
-      this.drawWebs(this.dyn, f.view.webs);
+      this.drawWebs(this.shooterG, f.view.webs);
       this.drawSkillCues(this.dyn, t, f.view.players.map(p => (p.id === m.me ? { ...p, pos: v.pos } : p)));
       this.others?.sync(f.view.players, m.me, this.camRot, t);
     }
@@ -511,6 +625,7 @@ export class RunScene extends Phaser.Scene {
         const up = a.tier > this.rideTier, at = this.state.vehicle.pos;
         sfx.play(up ? 'fanfare' : 'sad');
         this.fx.shockwave(at, 12, up ? 0xffd54f : 0xff5252, 2); this.fx.sparks(at, up ? 0xffd54f : 0xff8a80, 16);
+        if (up) this.rideFx.upgrade(at); else this.rideFx.lost(at);
       }
       this.setRide(a.tier);
     }
@@ -554,7 +669,7 @@ export class RunScene extends Phaser.Scene {
     if (cooldown > this.lastCooldown + 1e-6) {
       this.sinceFire = 0;   // the cooldown just restarted: a shot
       // Monster mayhem's tank (Breakthrough says so itself): muzzle flash and the plasma sound.
-      if (f) { const v = this.state.vehicle; this.fx.muzzle({ x: v.pos.x + Math.cos(v.heading) * 6, y: v.pos.y + Math.sin(v.heading) * 6 }, v.heading, 0x76ff03); sfx.play('plasma'); }
+      if (f) { const v = this.state.vehicle; this.guns.muzzle({ x: v.pos.x + Math.cos(v.heading) * 6, y: v.pos.y + Math.sin(v.heading) * 6 }, v.heading, f.players[0].weapon, true); sfx.play('plasma'); }
     }
     this.lastCooldown = cooldown;
     this.sinceFire += dt;
@@ -595,7 +710,7 @@ export class RunScene extends Phaser.Scene {
     const f = this.state.quest.fight;
     if (f) {
       this.drawFight(g, t, f, this.state.quest.counters.weapon ?? 1);
-      this.drawWebs(g, f.webs);
+      this.drawWebs(this.shooterG, f.webs);   // like every enemy shot: above the smoke and fire
       // Solo: a webbed tank is wrapped up until it wears off.
       const me = f.players[0];
       if (me?.stuckSec > 0) this.drawStuck(g, this.state.vehicle.pos, me.stuckSec);
@@ -699,6 +814,8 @@ export class RunScene extends Phaser.Scene {
       // A frog in the air is drawn bigger (closer to the camera), lifted off its shadow.
       const pose = monsterPose(m.kind, t, m.id * 1.7), D = 11 * MONSTERS[m.kind].size / 256 * (airborne(m) ? AIR_SCALE : 1);
       if (airborne(m)) pose.dy += 3;
+      const extra = this.monsterFx.pose(`m${m.id}`);
+      pose.dy += extra.lift; pose.sx *= extra.sx; pose.sy *= extra.sy; pose.alpha *= this.king.waiting(m.id) ? 0 : extra.alpha;
       const up = { x: -Math.sin(this.camRot), y: -Math.cos(this.camRot) };
       sp.img.setPosition(m.pos.x + up.x * pose.dy, m.pos.y + up.y * pose.dy)
         .setScale(D * pose.sx * (sp.flip ? -1 : 1), D * pose.sy)
@@ -768,7 +885,7 @@ export class RunScene extends Phaser.Scene {
       }
     }
     this.syncMonsterSprites(b.monsters, t);
-    this.drawShotsAndPoofs(g, b.shots, b.poofs);
+    this.drawShotsAndPoofs(g, b.shots, b.poofs, b.weapon);
   }
 
   /**
@@ -792,6 +909,8 @@ export class RunScene extends Phaser.Scene {
       // Railgun: a red laser sight that thickens and locks.
       if (e.aim) {
         const locked = e.aim.leftSec <= AIM_LOCK_SEC, a = e.aim.dir, ex = e.pos.x + Math.cos(a) * 80, ey = e.pos.y + Math.sin(a) * 80;
+        // A solid line under the glow, or it would vanish over a white-hot blast.
+        g.lineStyle(locked ? 0.6 : 0.35, 0xd50000, locked ? 0.9 : 0.55).lineBetween(e.pos.x, e.pos.y, ex, ey);
         glow.lineStyle(locked ? 1.2 : 0.6, 0xff1744, locked ? 0.45 : 0.2).lineBetween(e.pos.x, e.pos.y, ex, ey);
         glow.lineStyle(locked ? 0.4 : 0.2, 0xff8a80, locked ? 1 : 0.6 + 0.3 * Math.sin(t * 20)).lineBetween(e.pos.x, e.pos.y, ex, ey);
       }
@@ -814,7 +933,7 @@ export class RunScene extends Phaser.Scene {
         const side = { x: Math.cos(this.camRot), y: -Math.sin(this.camRot) }, lift = SHOOTER_SIZE_M * 0.62;
         for (let i = 0; i < e.hp; i++) {
           const o = (i - (e.hp - 1) / 2) * 1.6, px = e.pos.x + up.x * lift + side.x * o, py = e.pos.y + up.y * lift + side.y * o;
-          g.fillStyle(0xff5252, 1).lineStyle(0.3, 0x7f0000, 1).fillCircle(px, py, 0.6).strokeCircle(px, py, 0.6);
+          disc(disc(g.fillStyle(0x7f0000, 1), px, py, 0.75).fillStyle(0xff5252, 1), px, py, 0.48);
         }
       }
     }
@@ -822,16 +941,20 @@ export class RunScene extends Phaser.Scene {
     // Shots in flight: orange tracers, cyan plasma orbs, white-blue rail slugs.
     for (const b of f.bullets) {
       const { x, y } = b.pos, sp = Math.hypot(b.vel.x, b.vel.y) || 1, dx = b.vel.x / sp, dy = b.vel.y / sp;
+      // A solid dark body under the glow, so it still shows over a white-hot blast.
+      if (b.kind === 'snipe') g.lineStyle(1.1, 0x01579b, 0.9).lineBetween(x, y, x - dx * 8, y - dy * 8);
+      else if (b.kind === 'bolt') { g.lineStyle(1.2, 0xbf360c, 0.9).lineBetween(x, y, x - dx * 3.2, y - dy * 3.2); disc(g.fillStyle(0xbf360c, 1), x, y, 1); }
+      else disc(g.fillStyle(0x006064, 1), x, y, 0.95);
       if (b.kind === 'snipe') {
         glow.lineStyle(1.1, 0x40c4ff, 0.5).lineBetween(x, y, x - dx * 9, y - dy * 9);
         glow.lineStyle(0.4, 0xffffff, 1).lineBetween(x, y, x - dx * 7, y - dy * 7);
       } else if (b.kind === 'bolt') {
-        glow.fillStyle(0xff6d00, 0.35).fillCircle(x, y, 1.6);
+        disc(glow.fillStyle(0xff6d00, 0.35), x, y, 1.6);
         glow.lineStyle(0.9, 0xff9100, 0.8).lineBetween(x, y, x - dx * 3.5, y - dy * 3.5);
         glow.lineStyle(0.35, 0xfff3e0, 1).lineBetween(x, y, x - dx * 2.2, y - dy * 2.2);
       } else {
-        glow.fillStyle(0x00e5ff, 0.3).fillCircle(x, y, 1.3);
-        glow.fillStyle(0xe0ffff, 1).fillCircle(x, y, 0.5);
+        disc(glow.fillStyle(0x00e5ff, 0.3), x, y, 1.3);
+        disc(glow.fillStyle(0xe0ffff, 1), x, y, 0.5);
       }
     }
     // Shells in the air: a shadow on the ground, the shell high above on its arc, trailing smoke.
@@ -876,7 +999,8 @@ export class RunScene extends Phaser.Scene {
       const face = Math.atan2(at.y - e.pos.y, at.x - e.pos.x);
       const aim = e.kind === 'sniper' && e.aim ? e.aim.dir : e.kind === 'spinner' ? t * 3 + e.phase : face;
       const hover = e.kind === 'spinner' ? 1 + 0.04 * Math.sin(t * 5 + e.id) : 1;
-      sp.base.setPosition(e.pos.x + shake, e.pos.y).setDisplaySize(D * hover, D * hover)
+      const drop = this.monsterFx.pose(`s${e.id}`), ox = this.fx.up.x * drop.lift, oy = this.fx.up.y * drop.lift;
+      sp.base.setPosition(e.pos.x + shake + ox, e.pos.y + oy).setAlpha(drop.alpha).setDisplaySize(D * hover, D * hover)
         .setRotation(e.kind === 'spinner' ? t * 0.6 : e.kind === 'turret' || e.kind === 'zapper' ? 0 : face);
       const frozen = (e.frozenSec ?? 0) > 0;
       // A charging pylon glows.
@@ -884,11 +1008,12 @@ export class RunScene extends Phaser.Scene {
       if (sp.flash > 0) sp.base.setTintFill(0xffffff); else if (frozen) sp.base.setTint(0x9be7ff); else if (charging && Math.floor(t * 12) % 2 === 0) sp.base.setTint(0xe1bee7); else sp.base.clearTint();
       if (sp.gun) {
         const back = sp.kick * 1.2;
-        sp.gun.setPosition(e.pos.x - Math.cos(aim) * back + shake, e.pos.y - Math.sin(aim) * back).setRotation(aim);
+        sp.gun.setPosition(e.pos.x - Math.cos(aim) * back + shake + ox, e.pos.y - Math.sin(aim) * back + oy).setAlpha(drop.alpha).setRotation(aim);
         if (sp.flash > 0) sp.gun.setTintFill(0xffffff); else if (frozen) sp.gun.setTint(0x9be7ff); else sp.gun.clearTint();
       }
       // Down to its last hit: smoking and sparking.
       if (sp.maxHp > 1 && e.hp === 1 && (sp.smoke -= dt) <= 0) { sp.smoke = 0.12; this.fx.smokeAt(e.pos); }
+      if (sp.maxHp > 1 && e.hp === 1) this.blasts.flicker(e.pos, dt, 1);
     }
     for (const [id, sp] of this.shooterSprites) if (!live.has(id)) { sp.base.destroy(); sp.gun?.destroy(); this.shooterSprites.delete(id); }
   }
@@ -921,7 +1046,7 @@ export class RunScene extends Phaser.Scene {
           break;
         }
         case 'land': {
-          this.fx.explosion(e.pos, false); this.fx.scorch(e.pos, 9);
+          this.blasts.small(e.pos); this.fx.scorch(e.pos, 9);
           sfx.play('blast', near(e.pos));
           if (Math.hypot(e.pos.x - me.x, e.pos.y - me.y) < 12) this.fx.shake(7, 200);
           break;
@@ -932,13 +1057,15 @@ export class RunScene extends Phaser.Scene {
           this.fx.sparks(e.pos, 0xffd180, 14); this.hud.flashHurt(); sfx.play('clank'); this.fx.shake(5, 160);
           break;
         case 'block': this.fx.shockwave(e.pos, 9, 0x40c4ff, 1.6); this.fx.sparks(e.pos, 0x80d8ff, 10); sfx.play('shield'); break;
-        case 'shoot': this.fx.muzzle(e.pos, e.dir, 0x76ff03); sfx.play('plasma'); break;
-        case 'boom': this.fx.explosion(e.pos, true); this.fx.scorch(e.pos, 13); sfx.play('boom', near(e.pos)); this.fx.shake(10, 260); break;
+        case 'shoot': this.guns.muzzle({ x: e.pos.x + Math.cos(e.dir) * MUZZLE_AHEAD_M, y: e.pos.y + Math.sin(e.dir) * MUZZLE_AHEAD_M }, e.dir, q.breakthrough?.weapon ?? q.arsenal?.gun ?? 1, q.breakthrough?.vehicle === 'tank' || (q.arsenal?.tier ?? 0) >= 2); sfx.play('plasma'); break;
+        case 'splash': this.guns.splash(e.pos, e.dir); break;
+        case 'boom': this.blasts.medium(e.pos); this.blasts.burn(e.pos); this.fx.scorch(e.pos, 13); sfx.play('boom', near(e.pos)); this.fx.shake(10, 260); break;
         case 'ding': this.fx.sparks(e.pos, 0xb2ff59, 6); sfx.play('ding', near(e.pos)); break;
         case 'pickup': this.pickedAt.push(e.pos); sfx.play('pickup'); break;
         case 'pop': break;   // the poof below shows and sounds it
         case 'blast':
-          this.fx.explosion(e.pos, true); this.fx.shockwave(e.pos, e.r * 1.6, 0xff7043, 2.4); this.fx.scorch(e.pos, e.r * 1.5);
+          if (e.r >= 10) this.blasts.huge(e.pos, e.r); else this.blasts.small(e.pos);
+          this.fx.scorch(e.pos, e.r * 1.5);
           sfx.play('boom', near(e.pos)); this.fx.shake(e.r >= 10 ? 12 : 8, 280);
           break;
         case 'launch': this.fx.muzzle(e.pos, e.dir, 0xffab40); this.fx.smokeAt(e.pos); sfx.play('launch'); break;
@@ -969,9 +1096,31 @@ export class RunScene extends Phaser.Scene {
     for (const p of poofs) {
       if (p.ttl < 0.5 - 1e-6 || this.pickedAt.some(a => Math.hypot(a.x - p.pos.x, a.y - p.pos.y) < 1)) continue;
       if (p.bonk) { this.fx.sparks(p.pos, 0xb0bec5, 6); sfx.play('ding', near(p.pos)); }
-      else { this.fx.plasmaPop(p.pos); sfx.play('pop', near(p.pos)); }
+      else { this.popAt(p.pos); sfx.play('pop', near(p.pos)); }
     }
-    this.fx.update(dt);
+    this.updateFx(dt);
+  }
+
+  /** The green pop, unless a monster's own burst already shows there. */
+  private popAt(p: { x: number; y: number }) {
+    if (!this.burstAt.some(b => Math.hypot(b.x - p.x, b.y - p.y) < 4)) this.fx.plasmaPop(p);
+  }
+
+  /** Everything that lives on between frames: particles, flashes, fires, bursts, numbers and your vehicle's marks. */
+  private updateFx(dt: number) {
+    const v = this.state.vehicle, q = this.state.quest, b = q.breakthrough, a = q.arsenal, m = this.match;
+    this.fx.up = { x: -Math.sin(this.camRot), y: -Math.cos(this.camRot) };
+    if (m || q.fight || b || a) {
+      const hearts = m ? this.fightHearts : a?.hearts ?? b?.hearts ?? q.counters.hearts;
+      this.rideFx.update(dt, v, {
+        offroad: surfaceAt(this.env.index, v.pos) === 'offroad',
+        tracks: !!m || !!q.fight || b?.vehicle === 'tank' || (a?.tier ?? 0) >= 2,
+        dashing: dashing(q.abilities), lastHeart: hearts === 1 && !b?.shield,
+        visible: m ? !this.meMonster && this.scooter.alpha > 0 : true,
+      });
+    }
+    this.fx.update(dt); this.guns.update(dt); this.monsterFx.update(dt); this.blasts.update(dt);
+    this.popups.update(dt, this.camRot, v.pos);
   }
 
   /** Spider webs in flight: a white ball with a thread trailing behind it. */
@@ -1035,6 +1184,8 @@ export class RunScene extends Phaser.Scene {
 
   private drawFight(g: Phaser.GameObjects.Graphics, t: number, f: FightView, weapon: number) {
     this.drawCastle(g, f.castle, f.monsters, t);
+    const wall = f.castle.r + WALL_M;
+    this.monsterFx.castle(f.castle, Math.min(...f.monsters.map(m => Math.hypot(m.pos.x - f.castle.pos.x, m.pos.y - f.castle.pos.y) - wall)), this.game.loop.delta / 1000);
     this.syncMonsterSprites(f.monsters, t);
     for (const m of f.monsters) {
       // Level pips above tougher monsters show how strong your blaster must be (red ring = too tough right now).
@@ -1083,8 +1234,11 @@ export class RunScene extends Phaser.Scene {
     for (const m of a.missileList) {
       this.trail.push({ x: m.pos.x - m.dir.x * 1.6, y: m.pos.y - m.dir.y * 1.6, ttl: 0.6 });
       const { x, y } = m.pos, d = m.dir, n = { x: -d.y, y: d.x };
-      const tip = { x: x + d.x * 1.6, y: y + d.y * 1.6 }, l = { x: x - d.x * 1.2 + n.x * 0.5, y: y - d.y * 1.2 + n.y * 0.5 }, r2 = { x: x - d.x * 1.2 - n.x * 0.5, y: y - d.y * 1.2 - n.y * 0.5 };
-      this.glowG.fillStyle(0xffab40, 0.55).fillCircle(x - d.x * 1.6, y - d.y * 1.6, 0.9 + 0.3 * Math.sin(t * 40));
+      const tip = { x: x + d.x * 2.4, y: y + d.y * 2.4 }, l = { x: x - d.x * 1.4 + n.x * 0.9, y: y - d.y * 1.4 + n.y * 0.9 }, r2 = { x: x - d.x * 1.4 - n.x * 0.9, y: y - d.y * 1.4 - n.y * 0.9 };
+      // The tail flame, flickering, and thick smoke.
+      const len = 4 + 1.2 * Math.sin(t * 45), back = (o: number, w: number) => ({ x: x - d.x * o + n.x * w, y: y - d.y * o + n.y * w });
+      for (const [k, color] of [[1, 0xff6d00], [0.6, 0xffeb3b], [0.3, 0xffffff]] as const) g.fillStyle(color, 0.95).fillPoints([back(1.2, 0.9 * k), back(1.2, -0.9 * k), back(1.2 + len * k, 0)], true);
+      if (Math.random() < dt * 30) this.fx.smokeAt(back(3, 0));
       g.fillStyle(0xff6d00, 1).lineStyle(0.3, 0x5d2a00, 1).fillTriangle(tip.x, tip.y, l.x, l.y, r2.x, r2.y).strokeTriangle(tip.x, tip.y, l.x, l.y, r2.x, r2.y);
     }
     this.trail = this.trail.map(p => ({ ...p, ttl: p.ttl - dt })).filter(p => p.ttl > 0).slice(-80);
@@ -1102,7 +1256,7 @@ export class RunScene extends Phaser.Scene {
       this.glowG.lineStyle(1.2, 0x40c4ff, 0.8 * fade).strokeCircle(v.x, v.y, 6.5 + 0.4 * Math.sin(t * 6));
       this.glowG.fillStyle(0x40c4ff, 0.12 * fade).fillCircle(v.x, v.y, 6.5);
     }
-    this.drawShotsAndPoofs(g, a.shots, a.poofs);
+    this.drawShotsAndPoofs(g, a.shots, a.poofs, a.gun);
   }
 
   /** Emoji item icons, one text per item id, kept upright in the follow view. */
@@ -1120,15 +1274,8 @@ export class RunScene extends Phaser.Scene {
     for (const [id, txt] of this.itemIcons) if (!live.has(id)) { txt.destroy(); this.itemIcons.delete(id); }
   }
 
-  private drawShotsAndPoofs(g: Phaser.GameObjects.Graphics, shots: readonly { pos: { x: number; y: number }; dir?: { x: number; y: number }; big?: boolean }[], poofs: FightView['poofs']) {
-    // Your plasma bolts: a green glow with a white-hot core and a short trail.
-    const glow = this.glowG;
-    for (const s of shots) {
-      const r = s.big ? 1.9 : 1.3, { x, y } = s.pos, d = s.dir ?? { x: 0, y: 0 };
-      glow.fillStyle(0x76ff03, 0.3).fillCircle(x, y, r * 1.5);
-      glow.lineStyle(r * 0.9, 0x64dd17, 0.7).lineBetween(x, y, x - d.x * 4, y - d.y * 4);
-      glow.fillStyle(0xf1ffe0, 1).fillCircle(x, y, r * 0.5);
-    }
+  private drawShotsAndPoofs(g: Phaser.GameObjects.Graphics, shots: readonly { pos: { x: number; y: number }; dir?: { x: number; y: number }; power?: number }[], poofs: FightView['poofs'], level?: number) {
+    this.guns.drawShots(this.shooterG, this.glowG, this.time.now / 1000, shots, level);
     for (const p of poofs) {
       const k = 1 - p.ttl / 0.5;
       g.lineStyle(0.5, p.bonk ? 0xb0bec5 : 0xb2ff59, 1 - k);

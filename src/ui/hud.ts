@@ -30,6 +30,9 @@ const MIST_TEX = 512, MIST_CLEAR = 0.12, MIST_EDGE = 0.3;
 /** Thick enough to hide detail, thin enough that the streets still show through. */
 const MIST_ALPHA = 0.78;
 
+/** How long a wave's banner shows (it counts down from this, src/game/battle). */
+const WAVE_BANNER_SEC = 2.5;
+
 export class HudScene extends Phaser.Scene {
   controls!: Controls;
   private timer!: Phaser.GameObjects.Text;
@@ -61,6 +64,7 @@ export class HudScene extends Phaser.Scene {
   private pendingTravel: string | null = null;
   private sky!: Phaser.GameObjects.Graphics;
   private mist!: Phaser.GameObjects.Image;
+  private rays!: Phaser.GameObjects.Graphics;
   private flashSec = 0;
   private lastT = 0;
 
@@ -79,6 +83,7 @@ export class HudScene extends Phaser.Scene {
     this.arrow = this.add.graphics();
     this.dists = Array.from({ length: 4 }, () => this.add.text(0, 0, '', style(13)).setOrigin(0.5).setStroke('#fff', 3).setVisible(false));
     this.radar = this.add.graphics();
+    this.rays = this.add.graphics();
     this.banner = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '44px', color: '#ff7a1a', fontStyle: 'bold' }).setOrigin(0.5).setStroke('#7a3200', 8).setVisible(false);
     this.badge = this.add.text(0, 18, '', { ...style(16, '#fff'), backgroundColor: '#ff7a1a', padding: { x: 8, y: 3 } }).setOrigin(0, 0).setVisible(false);
     this.credit = this.add.text(0, 0, STRINGS.osmCredit, { fontFamily: FONT, fontSize: '11px', color: '#333', backgroundColor: '#ffffffaa', padding: { x: 4, y: 2 } }).setOrigin(1, 1);
@@ -279,10 +284,17 @@ export class HudScene extends Phaser.Scene {
     const race = s.quest.race, countdown = !!race && (race.countdown > 0 || race.raceSec < 1);
     this.banner.setVisible((!!f && f.bannerSec > 0) || countdown);
     if (f && f.bannerSec > 0) this.banner.setText(STRINGS.waveBanner(f.wave + 1, WAVES.length)).setPosition(W / 2, H * 0.3).setAlpha(Math.min(1, f.bannerSec));
+    // A new wave slams in with a burst of rays.
+    const age = f && f.bannerSec > 0 ? WAVE_BANNER_SEC - f.bannerSec : 1, slam = Math.max(0, 1 - age / 0.25);
+    this.rays.clear();
+    if (age < 0.5) for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + 0.1, near = 60 + age * 260, far = near + 46 * (1 - age * 2);
+      this.rays.lineStyle(5 * (1 - age * 2), i % 2 ? 0xffd54f : 0xff7a1a, 1).lineBetween(W / 2 + Math.cos(a) * near, H * 0.3 + Math.sin(a) * near * 0.6, W / 2 + Math.cos(a) * far, H * 0.3 + Math.sin(a) * far * 0.6);
+    }
     if (race && countdown) {
       const frac = race.countdown > 0 ? race.countdown % 1 : 1 - race.raceSec;
       this.banner.setText(hud.task).setPosition(W / 2, H * 0.32).setAlpha(Math.min(1, 0.3 + frac)).setScale(1.6 + frac * 0.6);
-    } else this.banner.setScale(1);
+    } else this.banner.setScale(1 + 0.8 * slam);
     // Only food deliveries carry a package; other quests hide its mood bar.
     const carrying = s.quest.kind === 'classic' || s.quest.kind === 'batch' || s.quest.kind === 'combo';
     this.moodLabel.setVisible(carrying);

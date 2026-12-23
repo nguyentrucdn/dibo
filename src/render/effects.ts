@@ -50,6 +50,7 @@ export class Effects {
   private fire: Phaser.GameObjects.Particles.ParticleEmitter;
   private smoke: Phaser.GameObjects.Particles.ParticleEmitter;
   private sparksE: Phaser.GameObjects.Particles.ParticleEmitter;
+  private sprayE: Phaser.GameObjects.Particles.ParticleEmitter;
   private debris: Phaser.GameObjects.Particles.ParticleEmitter;
   private g: Phaser.GameObjects.Graphics;
   private rings: Ring[] = [];
@@ -70,6 +71,8 @@ export class Effects {
       alpha: { start: 0.65, end: 0 }, color: [0x757575, 0x424242, 0x212121], colorEase: 'linear', maxParticles: 420,
     }, SMOKE_DEPTH);
     this.sparksE = add('fx-dot', { lifespan: { min: 150, max: 380 }, speed: { min: 18, max: 55 }, angle: { min: 0, max: 360 }, scale: { start: m(1.4), end: 0 }, alpha: { start: 1, end: 0 }, blendMode: 'ADD', maxParticles: 220 }, FX_DEPTH);
+    // Normal blending, so goo and embers keep their colour on the pale map.
+    this.sprayE = add('fx-dot', { lifespan: { min: 250, max: 600 }, speed: { min: 6, max: 26 }, scale: { start: m(1.8), end: m(0.4) }, alpha: { start: 1, end: 0.2 }, maxParticles: 260 }, FX_DEPTH);
     this.debris = add('fx-chip', {
       lifespan: { min: 450, max: 900 }, speed: { min: 12, max: 34 }, angle: { min: 0, max: 360 }, rotate: { min: 0, max: 720 },
       scale: { start: 0.25, end: 0.12 }, alpha: { start: 1, end: 0 }, tint: [0x37474f, 0x5d4037, 0x263238, 0x8d6e63], maxParticles: 120,
@@ -87,16 +90,23 @@ export class Effects {
     this.smoke.explode(1, p.x, p.y);
   }
 
-  /** A fireball with smoke, sparks and (big) flying debris, a flash and a shockwave. */
-  explosion(p: P, big: boolean) {
-    this.flash.setParticleTint(0xffffff).setEmitterAngle({ min: 0, max: 360 });
-    this.flash.explode(big ? 14 : 8, p.x, p.y);
-    this.fire.explode(big ? 40 : 22, p.x, p.y);
-    this.smoke.explode(big ? 16 : 8, p.x, p.y);
-    this.sparksE.setParticleTint(0xffd54f);
-    this.sparksE.explode(big ? 18 : 8, p.x, p.y);
-    if (big) this.debris.explode(12, p.x, p.y);
-    this.shockwave(p, big ? 22 : 14, 0xffb74d, 2);
+  /** Fewer particles (slow phones); no shake (reduced motion); the way "up" is on screen, for smoke and flames. */
+  light = false;
+  reduced = false;
+  up: P = { x: 0, y: -1 };
+  private n = (count: number) => (this.light ? Math.ceil(count / 2) : count);
+
+  /** Slow motion slows the particles too. */
+  setRate(rate: number) { for (const e of [this.flash, this.fire, this.smoke, this.sparksE, this.sprayE, this.debris]) e.timeScale = rate; }
+
+  /** `count` fireball, smoke or debris particles. */
+  emit(kind: 'fire' | 'smoke' | 'debris', count: number, p: P) { this[kind].explode(this.n(count), p.x, p.y); }
+
+  /** Drops or embers thrown one way. */
+  spray(p: P, dir: number, color: number, count: number) {
+    const deg = Phaser.Math.RadToDeg(dir);
+    this.sprayE.setParticleTint(color).setEmitterAngle({ min: deg - 40, max: deg + 40 });
+    this.sprayE.explode(this.n(count), p.x, p.y);
   }
 
   /** A burnt patch on the road where something blew up; fades after a few seconds. */
@@ -109,7 +119,7 @@ export class Effects {
   /** Sparks flying off a hit (yours or theirs). */
   sparks(p: P, color: number, n = 10) {
     this.sparksE.setParticleTint(color);
-    this.sparksE.explode(n, p.x, p.y);
+    this.sparksE.explode(this.n(n), p.x, p.y);
   }
 
   /** Your plasma meeting a monster: a green energy burst and ring. */
@@ -131,6 +141,7 @@ export class Effects {
    * this game's close zoom a small number already throws the view hundreds of pixels.)
    */
   shake(px: number, ms: number) {
+    if (this.reduced) return;
     const cam = this.scene.cameras.main, z = cam.zoom || 1;
     cam.shake(ms, px / (Math.max(1, cam.width) * z * z));
   }

@@ -20,6 +20,8 @@ export type Fx =
   /** Survival: a missile or bomb went off (`r`: blast radius, m), and a missile was launched. */
   | { k: 'blast'; pos: Vec2; r: number }
   | { k: 'launch'; pos: Vec2; dir: number }
+  /** Your goo hit a building (`dir`: the way it was flying). */
+  | { k: 'splash'; pos: Vec2; dir: number }
   /** Abilities: a dash, a Deflect going up and something it stopped, an EMP (`r`: its reach, m), a decoy dropped and popped. */
   | { k: 'dash'; pos: Vec2; dir: number }
   | { k: 'deflect'; pos: Vec2 }
