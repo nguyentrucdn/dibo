@@ -1,10 +1,10 @@
 import type { Vec2 } from '../../map/types';
 import { START_GRACE_SEC, addEnemy, newField, roadsideSpot, type EnemyField, type EnemyKind } from '../enemies';
 import {
-  MONSTER_EVERY_SEC, STREET_ITEM_SEC, TIERS, UPGRADE_AFTER_SEC, arsRnd, arsenalMods, damageShooter, hurtArsenal, killShooter, newArsenal, pickUp, rollItem,
+  BANNER_SEC, MONSTER_EVERY_SEC, SKILL_EVERY_SEC, STREET_ITEM_SEC, TIERS, UPGRADE_AFTER_SEC, arsRnd, arsenalMods, damageShooter, hurtArsenal, killShooter, newArsenal, pickUp, rollItem,
   stepCombat, streetCtx, tickBoosts, tierDef, type Arsenal, type ArsItemKind,
 } from '../arsenal';
-import { ABILITY, DASH_REACH_M, dashTouch, dashing, stepBounces } from '../abilities';
+import { ABILITY, DASH_REACH_M, SKILL_IDS, USES_PER_PICKUP, collectSkill, isSkill, dashTouch, dashing, stepBounces } from '../abilities';
 import { PICKUP_R, SHOOTER_HP } from '../breakthrough';
 import { distToHull, hullAt } from '../hull';
 import { CRUSH_SPEED } from '../vehicles';
@@ -33,6 +33,7 @@ const ENDLESS_SEC = 1e6;
 const SUCCESS_SEC = 60, STAR_SEC = [60, 120, 180] as const;
 /** Street items land this far from you; upgrade crates a bit farther. Crushing: how close a shooter is to the hull. */
 const ITEM_MIN_M = 80, ITEM_MAX_M = 200, CRATE_MIN_M = 100, CRATE_MAX_M = 200, CRUSH_REACH_M = 1.6;
+const SKILL_MIN_M = 40, SKILL_MAX_M = 110;
 /** Items (and the crate) this far away are forgotten, so a long run doesn't pile them up; a crate is then placed afresh nearby. */
 const ITEM_FORGET_M = 300;
 /** Each tier above the scooter adds this many to the shooter cap, and 1 hp to new shooters. */
@@ -144,7 +145,11 @@ export const survival: QuestDef = {
     }
     a.items = a.items.filter(it => {
       if (dist(it.pos, ctx.pos) > PICKUP_R) return true;
-      pickUp(a, it.kind);
+      if (isSkill(it.kind)) {
+        if (q.abilities) collectSkill(q.abilities, it.kind);
+        a.skillIn = SKILL_EVERY_SEC;
+        a.banner = { text: STRINGS.skillGot(it.kind, USES_PER_PICKUP), sec: BANNER_SEC };
+      } else pickUp(a, it.kind);
       a.poofs.push({ pos: { ...it.pos }, ttl: 0.5 });
       pushFx(a.fx, { k: 'pickup', pos: { ...it.pos } });
       return false;
@@ -160,6 +165,9 @@ export const survival: QuestDef = {
     if (a.monsterIn <= 0) { a.monsterIn += MONSTER_EVERY_SEC; spawnMonster(a, roadGraph(env.map), ctx.pos, c.sec); }
     a.streetIn -= dt;
     if (a.streetIn <= 0) { a.streetIn = STREET_ITEM_SEC; placeItem(a, env.map, ctx.pos, rollItem(arsRnd(a)), ITEM_MIN_M, ITEM_MAX_M); }
+    // A skill disc near you, one at a time.
+    a.skillIn -= dt;
+    if (a.skillIn <= 0 && !a.items.some(it => isSkill(it.kind))) placeItem(a, env.map, ctx.pos, SKILL_IDS[Math.floor(arsRnd(a) * SKILL_IDS.length)], SKILL_MIN_M, SKILL_MAX_M);
     // Shooters you've left far behind move up ahead of you (checked twice a second: finding a spot scans the streets).
     c.moveIn = (c.moveIn ?? 0) - dt;
     if (c.moveIn > 0) return;

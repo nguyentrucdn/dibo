@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { RunState } from '../game/run';
 import { QUESTS } from '../game/quests';
+import { isSkill } from '../game/abilities';
 import { MONSTERS, WAVES } from '../game/quests/fight';
 import { radarBlip } from '../render/radar';
 import { Controls } from '../input/controls';
@@ -413,10 +414,12 @@ export class HudScene extends Phaser.Scene {
     const f = s.quest.fight, pup = s.quest.pup;
     // Survival: shooters show as red blips so you can steer clear.
     const shooters = s.quest.kind === 'survival' || s.quest.kind === 'breakthrough' ? s.quest.enemies?.enemies ?? [] : [];
-    const rockets = s.quest.enemies?.rockets ?? [], hunters = s.quest.arsenal?.monsters ?? [];
-    if (!f && !pup && !shooters.length && !rockets.length && !hunters.length) return;
+    const rockets = s.quest.enemies?.rockets ?? [], hunters = s.quest.arsenal?.monsters ?? [], disc = s.quest.arsenal?.items.find(it => isSkill(it.kind));
+    if (!f && !pup && !shooters.length && !rockets.length && !hunters.length && !disc) return;
     this.radarBase(s.vehicle.pos, s.vehicle.heading, camRot, narrow, (at, R) => {
       for (const e of shooters) { const b = at(e.pos); g.fillStyle(0xff5252, b.rim ? 0.5 : 1).fillCircle(b.x, b.y, 3); }
+      // The skill disc to collect: purple.
+      if (disc) { const b = at(disc.pos); g.fillStyle(0xce6bff, 1).fillCircle(b.x, b.y, 3.6); }
       // Survival's monsters: smaller and orange. Rockets: small white dots.
       for (const m of hunters) { const b = at(m.pos); g.fillStyle(0xffa726, b.rim ? 0.5 : 1).fillCircle(b.x, b.y, 2.4); }
       for (const r of rockets) { const b = at(r.pos); g.fillStyle(0xffffff, 1).fillCircle(b.x, b.y, 1.6); }

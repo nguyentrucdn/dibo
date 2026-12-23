@@ -61,6 +61,8 @@ export function startRun(env: QuestEnv, fog: Fog, seed: number, kind: QuestKind,
     quest.counters.lives = SHOT_LIVES;
   }
   if (ABILITY_QUESTS.includes(kind)) quest.abilities = newAbilities(env.skill ?? DEFAULT_SKILL);
+  // In Survival you collect your skill on the way.
+  if (kind === 'survival') quest.abilities!.uses = 0;
   return {
     quest,
     vehicle: { pos: { ...start }, heading, speed: 0, wobbleSec: 0 },

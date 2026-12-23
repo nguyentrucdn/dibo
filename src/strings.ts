@@ -215,7 +215,7 @@ export const STRINGS = {
   nextLevel: 'Next level',
   flyTo: (place: string) => `✈️ Fly to ${place}`,
   questSurvival: 'Survival',
-  questSurvivalBlurb: 'Ride around the city and dodge the shooters. How long can you last?',
+  questSurvivalBlurb: 'Ride around the city and dodge the shooters. Collect weapons, skills and better rides. How long can you last?',
   survivalTitle: 'Survival',
   mapLoading: 'Loading map…',
   mapRetrying: 'Map server busy — retrying…',
@@ -243,6 +243,8 @@ export const STRINGS = {
   btPick: 'Pick your vehicle',
   skillPick: 'Pick a skill',
   skillName: { deflect: '🪞 Deflect', emp: '⚡ EMP', decoy: '🎭 Decoy' },
+  /** Survival: you drove over a skill disc. */
+  skillGot: (id: 'deflect' | 'emp' | 'decoy', n: number) => `${STRINGS.skillName[id]} ×${n}`,
   skillIcon: { deflect: '🪞', emp: '⚡', decoy: '🎭' },
   skillBlurb: {
     deflect: 'Bounce shots back at the shooters and shove monsters away.',

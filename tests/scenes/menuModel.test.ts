@@ -62,8 +62,8 @@ describe('records', () => {
 });
 
 describe('which games ask for a skill first', () => {
-  it('Defend the castle and Survival (Breakthrough asks after the vehicle)', () => {
+  it('only Defend the castle (Breakthrough asks after the vehicle, and in Survival you collect one)', () => {
     const asking = Object.values(GROUPS).flat().filter(needsSkill);
-    expect(asking).toEqual(['fight', 'survival']);
+    expect(asking).toEqual(['fight']);
   });
 });

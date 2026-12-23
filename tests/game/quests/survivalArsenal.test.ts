@@ -40,6 +40,7 @@ describe('Survival with the arsenal', () => {
   });
   it('a street item appears about every 20 s, 80–200 m away', () => {
     const s = fresh(), q = s.quest;
+    q.arsenal!.skillIn = 1e9;   // skill discs come closer, on their own clock
     tickFor(q, s.vehicle.pos, 41);
     const items = q.arsenal!.items.filter(i => i.kind !== 'upgrade');
     expect(items.length).toBeGreaterThanOrEqual(2);

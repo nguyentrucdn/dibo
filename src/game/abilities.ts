@@ -34,6 +34,8 @@ export type Abilities = {
   /** This Deflect has stopped something (so it recharges faster). */
   stopped: boolean;
   skillCd: number;
+  /** Survival: how many times you can still use the skill you collected. Not set: a picked skill, which recharges. */
+  uses?: number;
   decoy: Decoy | null;
   bounces: Bounce[];
   /** What happened, for effects and sound only. */
@@ -43,6 +45,11 @@ export type Abilities = {
 export const newAbilities = (skill: SkillId): Abilities => ({
   skill, dashSec: 0, dashCd: 0, dashHits: [], deflectSec: 0, stopped: false, skillCd: 0, decoy: null, bounces: [], fx: [],
 });
+
+/** Survival: what one disc gives, and the seconds between two uses (so a double tap doesn't waste one). */
+export const USES_PER_PICKUP = 3, USE_GAP_SEC = 1;
+/** You drove over a skill disc: full again if it's the one you have, otherwise it takes its place. */
+export function collectSkill(ab: Abilities, skill: SkillId): void { ab.skill = skill; ab.uses = USES_PER_PICKUP; ab.skillCd = 0; }
 
 export const dashing = (ab?: Abilities): boolean => !!ab && ab.dashSec > 0;
 /** Dash wins when both are on: shots pass through rather than bounce. */
@@ -58,8 +65,9 @@ export function pressDash(ab: Abilities, pos: Vec2, heading: number): boolean {
 
 /** Uses the chosen skill; false (and nothing happens) while it's recharging. */
 export function pressSkill(ab: Abilities, q: QuestState, pos: Vec2, heading: number): boolean {
-  if (ab.skillCd > 0) return false;
-  ab.skillCd = ABILITY[ab.skill].recharge; ab.stopped = false;
+  if (ab.skillCd > 0 || ab.uses === 0) return false;
+  if (ab.uses === undefined) ab.skillCd = ABILITY[ab.skill].recharge; else { ab.uses -= 1; ab.skillCd = USE_GAP_SEC; }
+  ab.stopped = false;
   if (ab.skill === 'deflect') {
     ab.deflectSec = ABILITY.deflect.sec;
     pushFx(ab.fx, { k: 'deflect', pos: { ...pos } });
@@ -99,6 +107,7 @@ export function noteStopped(ab: Abilities, pos: Vec2): void {
   pushFx(ab.fx, { k: 'bounce', pos: { ...pos } });
   if (ab.stopped) return;
   ab.stopped = true;
+  if (ab.uses !== undefined) return;
   ab.skillCd = Math.max(0, ab.skillCd - (ABILITY.deflect.recharge - ABILITY.deflect.rechargeHit));
 }
 
@@ -194,7 +203,7 @@ export function tickAbilities(ab: Abilities, dt: number): void {
 
 /** How charged each button is: 0 just used … 1 ready. */
 export function rechargeShare(ab: Abilities): { dash: number; skill: number } {
-  const full = ab.skill === 'deflect' && ab.stopped ? ABILITY.deflect.rechargeHit : ABILITY[ab.skill].recharge;
+  const full = ab.uses !== undefined ? USE_GAP_SEC : ab.skill === 'deflect' && ab.stopped ? ABILITY.deflect.rechargeHit : ABILITY[ab.skill].recharge;
   const share = (cd: number, total: number) => Math.max(0, Math.min(1, 1 - cd / total));
   return { dash: share(ab.dashCd, ABILITY.dash.recharge), skill: share(ab.skillCd, full) };
 }

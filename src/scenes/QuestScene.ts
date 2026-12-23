@@ -13,7 +13,7 @@ const GROUP_TITLE: Record<GroupId, string> = { deliveries: `🛵 ${STRINGS.deliv
 
 /**
  * Pick a game from one group (Deliveries, Battle, Challenges), then the city — or, from the results screen
- * (`current`), play it again right here. The fighting games ask for a skill first (SkillScene). Breakthrough has its own trip and skips the city.
+ * (`current`), play it again right here. Defend the castle asks for a skill first (SkillScene). Breakthrough has its own trip and skips the city.
  */
 export class QuestScene extends Phaser.Scene {
   constructor() { super('quest'); }

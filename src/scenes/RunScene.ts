@@ -89,9 +89,10 @@ const ENDING_SEC = 0.9;
 const LOOK_AHEAD_S = 1.6;           // camera leads the scooter by this many seconds of travel
 
 /** Survival's items: the emoji on each disc, and the disc's colour. */
-const ITEM_ICON: Record<ArsItemKind, string> = { repair: '❤️', weapon: '⬆️', missiles: '🚀', bombs: '💣', armour: '🛡️', speed: '⚡', rapid: '🔥', upgrade: '🔧' };
+const ITEM_ICON: Record<ArsItemKind, string> = { repair: '❤️', weapon: '⬆️', missiles: '🚀', bombs: '💣', armour: '🛡️', speed: '⏩', rapid: '🔥', upgrade: '🔧', ...STRINGS.skillIcon };
 const ITEM_COLOR: Record<ArsItemKind, number> = {
   repair: 0xe53935, weapon: 0xffb300, missiles: 0xff6d00, bombs: 0x455a64, armour: 0x1e88e5, speed: 0xfdd835, rapid: 0xd84315, upgrade: 0x1565c0,
+  deflect: 0x8e24aa, emp: 0x8e24aa, decoy: 0x8e24aa,
 };
 
 export class RunScene extends Phaser.Scene {
@@ -398,7 +399,7 @@ export class RunScene extends Phaser.Scene {
     if (shooting) this.watchFight(dt);
     if (this.state.quest.arsenal) this.syncArsenal(this.state.quest.arsenal);
     const ab = this.state.quest.abilities;
-    this.hud.controls.setAbilities(ab ? { icon: STRINGS.skillIcon[ab.skill], ...rechargeShare(ab) } : null);
+    this.hud.controls.setAbilities(ab ? { icon: ab.uses === undefined ? STRINGS.skillIcon[ab.skill] : ab.uses > 0 ? STRINGS.special(STRINGS.skillIcon[ab.skill], ab.uses) : null, ...rechargeShare(ab) } : null);
     // Just shot: blink while you can't be hit again.
     const hitBlink = (this.state.quest.enemies?.invulnSec ?? 0) > 0 && Math.floor(this.time.now / 100) % 2 === 0;
     this.scooter.setPosition(v.pos.x, v.pos.y).setRotation(v.heading + (v.wobbleSec > 0 ? Math.sin(v.wobbleSec * 40) * 0.25 : 0)).setAlpha(hitBlink ? 0.35 : 1);

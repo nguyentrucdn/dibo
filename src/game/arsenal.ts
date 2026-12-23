@@ -1,6 +1,6 @@
 import type { Vec2 } from '../map/types';
 import { surfaceAt } from '../map/spatial';
-import type { Abilities } from './abilities';
+import type { Abilities, SkillId } from './abilities';
 import { MONSTERS, SHOTS_AT, cooldownFor } from './battle/battle';
 import type { Web } from './battle/types';
 import type { BShot } from './breakthrough';
@@ -25,7 +25,7 @@ export const SURVIVAL_TIERS: Record<TierId, TierDef> = {
   mbt: { name: 'MBT', article: 'an', hearts: 9, speed: 0.7, power: 3, fireMul: 1.4, crushTier: 1 },
 };
 
-export type ArsItemKind = 'repair' | 'weapon' | 'missiles' | 'bombs' | 'armour' | 'speed' | 'rapid' | 'upgrade';
+export type ArsItemKind = 'repair' | 'weapon' | 'missiles' | 'bombs' | 'armour' | 'speed' | 'rapid' | 'upgrade' | SkillId;
 export type ArsItem = { id: number; kind: ArsItemKind; pos: Vec2 };
 /** Seconds left on each boost (0 = off). */
 export type Boosts = { armour: number; speed: number; rapid: number };
@@ -39,8 +39,8 @@ export type Arsenal = {
   boosts: Boosts;
   /** Seconds spent at the current tier (the upgrade crate comes at UPGRADE_AFTER_SEC). */
   tierSec: number;
-  /** Seconds to the next street item. */
-  streetIn: number;
+  /** Seconds to the next street item, and to the next skill disc (it waits while one is out). */
+  streetIn: number; skillIn: number;
   items: ArsItem[]; shots: BShot[]; missileList: Missile[]; bombList: Bomb[]; poofs: Poof[];
   fireCd: number; kills: number; nextId: number; seed: number;
   /** What happened, for effects and sound only. */
@@ -52,6 +52,8 @@ export type Arsenal = {
 };
 
 export const BOOST_SEC = 10, UPGRADE_AFTER_SEC = 75, AMMO_CAP = 9, AMMO_PER_ITEM = 3, GUN_MAX = 4;
+/** Skill discs: the first comes early, the next this long after you take one. */
+export const SKILL_FIRST_SEC = 10, SKILL_EVERY_SEC = 30;
 /** Survival's monsters: the first comes after a while, then one every few seconds. */
 export const MONSTER_FIRST_SEC = 45, MONSTER_EVERY_SEC = 8;
 export const SPEED_BOOST = 1.4, BANNER_SEC = 1.5, STREET_ITEM_SEC = 20;
@@ -72,7 +74,7 @@ export const tierDef = (a: Arsenal): TierDef => SURVIVAL_TIERS[TIERS[a.tier]];
 
 export const newArsenal = (seed: number): Arsenal => ({
   tier: 0, hearts: SURVIVAL_TIERS.scooter.hearts, gun: 1, missiles: 0, bombs: 0, special: 'missiles',
-  boosts: { armour: 0, speed: 0, rapid: 0 }, tierSec: 0, streetIn: STREET_ITEM_SEC,
+  boosts: { armour: 0, speed: 0, rapid: 0 }, tierSec: 0, streetIn: STREET_ITEM_SEC, skillIn: SKILL_FIRST_SEC,
   items: [], shots: [], missileList: [], bombList: [], poofs: [],
   fireCd: 0, kills: 0, nextId: 1, seed: seed >>> 0 || 1, fx: [], banner: null,
   monsters: [], webs: [], stuckSec: 0, monsterIn: MONSTER_FIRST_SEC, monsterSeed: (seed ^ 0x5f356495) >>> 0 || 1,
@@ -97,7 +99,7 @@ export function hurtArsenal(a: Arsenal, pos: Vec2): 'ok' | 'dropped' | 'dead' {
   return 'dropped';
 }
 
-export function pickUp(a: Arsenal, kind: ArsItemKind): void {
+export function pickUp(a: Arsenal, kind: Exclude<ArsItemKind, SkillId>): void {
   switch (kind) {
     case 'repair': a.hearts = Math.min(tierDef(a).hearts, a.hearts + 1); break;
     case 'weapon': a.gun = Math.min(GUN_MAX, a.gun + 1); break;

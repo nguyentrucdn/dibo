@@ -121,15 +121,16 @@ export class Controls {
     this.specBtn.setAlpha(enabled ? 1 : 0.45); this.specLabel.setAlpha(enabled ? 1 : 0.45);
   }
 
-  /** Dash and the skill's icon, each with its recharge (0 just used … 1 ready); null hides both. */
-  setAbilities(a: { icon: string; dash: number; skill: number } | null) {
+  /** Dash and the skill's text (its icon, or 🪞×3; null: no skill), each with its recharge (0 just used … 1 ready); null hides both. */
+  setAbilities(a: { icon: string | null; dash: number; skill: number } | null) {
     this.movesOn = a !== null;
     for (const k of ['dash', 'skill'] as const) {
-      const m = this.moves[k], alpha = a && a[k] >= 1 ? 1 : 0.45;
+      const m = this.moves[k], on = this.movesOn && (k === 'dash' || !!a?.icon), alpha = a && a[k] >= 1 ? 1 : 0.45;
       m.share = a ? a[k] : 1;
-      m.btn.setVisible(this.movesOn).setAlpha(alpha); m.label.setVisible(this.movesOn).setAlpha(alpha);
+      m.btn.setVisible(on).setAlpha(alpha); m.label.setVisible(on).setAlpha(alpha);
     }
-    if (a && this.moves.skill.label.text !== a.icon) this.moves.skill.label.setText(a.icon);
+    const label = this.moves.skill.label;
+    if (a?.icon && label.text !== a.icon) label.setText(a.icon).setFontSize(a.icon.includes('×') ? 16 : 22);
     this.drawRings();
   }
 
@@ -138,6 +139,7 @@ export class Controls {
     this.rings.clear();
     if (!this.movesOn) return;
     for (const { btn, share } of Object.values(this.moves)) {
+      if (!btn.visible) continue;
       const ready = share >= 1;
       this.rings.lineStyle(4, ready ? 0xff7a1a : 0x1e88e5, 1).beginPath();
       this.rings.arc(btn.x, btn.y, 26, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(0.001, share)).strokePath();

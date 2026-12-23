@@ -13,8 +13,8 @@ import { tapGuard } from './tapGuard';
 
 const FONT = 'system-ui, -apple-system, sans-serif';
 
-/** Where you came from: a fighting game (then the city, or right here again), or Breakthrough's vehicle (then the trip). */
-export type SkillData = { quest: 'fight' | 'survival'; group: GroupId; target?: 'current' } | { vehicle: VehicleId };
+/** Where you came from: Defend the castle (then the city, or right here again), or Breakthrough's vehicle (then the trip). */
+export type SkillData = { quest: 'fight'; group: GroupId; target?: 'current' } | { vehicle: VehicleId };
 
 /** Pick the skill you'll fight with. Nothing is saved until you pick, so Back changes nothing. */
 export class SkillScene extends Phaser.Scene {

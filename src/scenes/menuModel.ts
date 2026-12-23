@@ -15,8 +15,8 @@ export const GROUPS: Record<GroupId, QuestChoice[]> = {
 };
 export const groupOf = (kind: QuestChoice): GroupId =>
   (Object.keys(GROUPS) as GroupId[]).find(g => GROUPS[g].includes(kind)) ?? 'deliveries';
-/** Games that ask for a skill before the city (Breakthrough asks after its vehicle instead). */
-export const needsSkill = (c: QuestChoice): c is 'fight' | 'survival' => c === 'fight' || c === 'survival';
+/** Games that ask for a skill before the city (Breakthrough asks after its vehicle; in Survival you collect one). */
+export const needsSkill = (c: QuestChoice): c is 'fight' => c === 'fight';
 export type Tile = { id: TileId; icon: string; title: string; sub: string };
 
 /** The home screen's modes, each with a live subtitle (what's in progress, or what it is). */
