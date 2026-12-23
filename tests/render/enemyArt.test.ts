@@ -28,5 +28,6 @@ describe('warnings for the new enemies', () => {
     expect(alone).toBeGreaterThan(0); expect(covering).toBeGreaterThan(alone);
     expect(n(f => { addEnemy(f, 'shieldTower', { x: 0, y: 0 }).frozenSec = 2; addEnemy(f, 'turret', { x: 10, y: 0 }); })).toBe(0);
     expect(n(f => { addEnemy(f, 'turret', { x: 0, y: 0 }); })).toBe(0);
+    expect(n(f => { addEnemy(f, 'rocketTruck', { x: 0, y: 0 }).cd = 0.5; })).toBeGreaterThan(0); expect(n(f => { addEnemy(f, 'rocketTruck', { x: 0, y: 0 }).cd = 2; })).toBe(0);
   });
 });

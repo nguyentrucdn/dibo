@@ -13,7 +13,7 @@ import { roomFor, shieldOf } from '../newEnemies';
 import { createRng } from '../rng';
 import { STRINGS } from '../../strings';
 import { dist, takeRng } from './common';
-import { nearestNode, roadGraph, type RoadGraph } from './roadGraph';
+import { CHASE_REACH_M, flowFieldTo, nearestNode, roadGraph, type RoadGraph } from './roadGraph';
 import { MONSTERS } from '../battle/battle';
 import { stepStreetMonsters } from '../streetMonsters';
 import { fmtTime } from './race';
@@ -53,9 +53,10 @@ export const survivalMonsters = (sec: number): MonsterKind[] =>
 /** At most this many monsters at once, and in the IFV and MBT. */
 const MAX_MONSTERS = 6, MAX_MONSTERS_ARMOURED = 8;
 
-/** A street `minM`–`maxM` from `at`, if there is one. */
-function streetSpot(g: RoadGraph, rng: () => number, at: Vec2, minM: number, maxM: number): Vec2 | null {
-  const near = g.nodes.filter(n => { const m = dist(n, at); return m >= minM && m <= maxM; });
+/** A street `minM`–`maxM` from `at` with a way to you, if there is one. */
+function streetSpot(g: RoadGraph, rng: () => number, you: Vec2, at: Vec2, minM: number, maxM: number): Vec2 | null {
+  const way = flowFieldTo(g, [nearestNode(g, you)], CHASE_REACH_M);
+  const near = g.nodes.filter((n, i) => { const m = dist(n, at); return m >= minM && m <= maxM && way[i] <= CHASE_REACH_M; });
   return near.length ? { ...pick(near, rng()) } : null;
 }
 
@@ -65,7 +66,7 @@ const monsterRng = (a: Arsenal) => () => { a.monsterSeed = (Math.imul(a.monsterS
 function spawnMonster(a: Arsenal, g: RoadGraph, at: Vec2, sec: number) {
   const kinds = survivalMonsters(sec), rng = monsterRng(a);
   if (!kinds.length || a.monsters.length >= (a.tier >= 2 ? MAX_MONSTERS_ARMOURED : MAX_MONSTERS)) return;
-  const kind = pick(kinds, rng()), pos = streetSpot(g, rng, at, SPAWN_MIN_M, SPAWN_MAX_M);
+  const kind = pick(kinds, rng()), pos = streetSpot(g, rng, at, at, SPAWN_MIN_M, SPAWN_MAX_M);
   if (pos) a.monsters.push({ id: a.nextId++, kind, pos, hp: MONSTERS[kind].hp, next: -1, awake: true, frozenSec: 0 });
 }
 
@@ -171,7 +172,7 @@ export const survival: QuestDef = {
     const ahead = { x: ctx.pos.x + Math.cos(ctx.heading) * AHEAD_M, y: ctx.pos.y + Math.sin(ctx.heading) * AHEAD_M };
     for (const m of a.monsters) {
       if (m.hop || dist(m.pos, ctx.pos) <= LEFT_BEHIND_M) continue;
-      const g = roadGraph(env.map), rng = monsterRng(a), spot = streetSpot(g, rng, ahead, 0, 40) ?? streetSpot(g, rng, ctx.pos, SPAWN_MIN_M, SPAWN_MAX_M);
+      const g = roadGraph(env.map), rng = monsterRng(a), spot = streetSpot(g, rng, ctx.pos, ahead, 0, 40) ?? streetSpot(g, rng, ctx.pos, ctx.pos, SPAWN_MIN_M, SPAWN_MAX_M);
       if (spot) { m.pos = spot; m.next = -1; m.fuse = undefined; m.cd = undefined; }
     }
     for (const e of f.enemies) {

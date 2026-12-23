@@ -10,6 +10,16 @@ const graphs = new WeakMap<MapData, Built>();
 const d = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 const gkey = (cx: number, cy: number) => `${cx},${cy}`;
 
+/** Ends this close belong to the same street (map files are rounded to 0.1 m, and so is the edge they were cut at). */
+const SEAM_M = 0.3;
+function nodeWithin(g: RoadGraph, p: Vec2, r: number): number {
+  let best = -1, bd = r;
+  for (let x = Math.floor((p.x - r) / CELL); x <= Math.floor((p.x + r) / CELL); x++) for (let y = Math.floor((p.y - r) / CELL); y <= Math.floor((p.y + r) / CELL); y++) {
+    for (const i of g.grid.get(gkey(x, y)) ?? []) { const dd = d(g.nodes[i], p); if (dd <= bd) { bd = dd; best = i; } }
+  }
+  return best;
+}
+
 /**
  * The map's street network, worked out once. The endless map only ever adds roads: those join the same network, so a new
  * piece costs its own size and node numbers stay good. (A new object each time, so whatever was worked out from it is redone.)
@@ -23,6 +33,11 @@ export function roadGraph(map: MapData): RoadGraph {
   const node = (p: Vec2) => {
     const k = `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
     let i = ids.get(k);
+    if (i === undefined && more) {
+      // A street cut at the edge of a new piece: its two halves can end a rounding error apart.
+      const near = nodeWithin(g, p, SEAM_M);
+      if (near >= 0) { i = near; ids.set(k, i); }
+    }
     if (i === undefined) {
       i = g.nodes.length; ids.set(k, i); g.nodes.push({ x: p.x, y: p.y }); g.adj.push([]);
       const gk = gkey(Math.floor(p.x / CELL), Math.floor(p.y / CELL));

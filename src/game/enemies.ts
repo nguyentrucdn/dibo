@@ -107,6 +107,8 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
     const fooled = !!decoy && dist(e.pos, decoy.pos) <= spec.rangeM, target = fooled ? decoy.pos : player, lead = fooled ? 0 : MELON_LEAD_SEC;
     const inRange = dist(e.pos, target) <= spec.rangeM;
     e.cd = Math.max(0, e.cd - dt);
+    // Its last moments before firing are the warning, so they only run while you're in range.
+    if (e.kind === 'rocketTruck' && !inRange) e.cd = Math.max(e.cd, NEW.rocketTruck.windSec);
     const ready = e.cd === 0 && inRange;
     const fired = (dir: number) => pushFx(f.fx, { k: 'fire', kind: e.kind, pos: { ...e.pos }, dir });
     if (e.kind === 'turret' && ready) { const d = toward(e.pos, target); shoot(f, 'bolt', e.pos, d, BOLT, spec.rangeM + 15); fired(d); e.cd = spec.everySec; }

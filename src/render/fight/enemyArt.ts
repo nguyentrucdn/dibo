@@ -20,6 +20,12 @@ const ring = (g: G, p: Vec2, r: number) => arc(g, p, r, 0, Math.PI * 2, r > 12 ?
 export function drawNewEnemies(g: G, t: number, f: EnemyField, up: Vec2): void {
   for (const e of f.enemies) {
     if (e.kind === 'rammer' && e.ram) drawRam(g, t, e.pos, e.ram, up);
+    if (e.kind === 'rocketTruck' && e.cd < NEW.rocketTruck.windSec && !((e.frozenSec ?? 0) > 0)) {
+      // About to fire: a red ring closing on the launcher.
+      const k = 1 - e.cd / NEW.rocketTruck.windSec;
+      disc(g.fillStyle(RED, 0.15 + 0.25 * k), e.pos.x, e.pos.y, 5);
+      ring(g.lineStyle(0.7, RED, 0.95), e.pos, 9 - 5 * k);
+    }
     if (e.kind === 'shieldTower' && !((e.frozenSec ?? 0) > 0)) {
       const r = NEW.shieldTower.rangeM * (1 + 0.012 * Math.sin(t * 2.5));
       disc(g.fillStyle(BLUE, 0.07), e.pos.x, e.pos.y, r);

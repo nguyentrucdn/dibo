@@ -7,7 +7,7 @@ import type { Enemy, EnemyField, EnemyKind } from './enemies';
  */
 export const NEW = {
   rammer: { hp: 3, speed: 11, revAtM: 40, revSec: 1, chargeM: 45, chargeSpeed: 32, stallSec: 2, touchM: 1.8, pushM: 6 },
-  rocketTruck: { hp: 4, rangeM: 70, everySec: 6, speed: 15, turn: 1.2, flySec: 6, shotDownM: 2, size: 1 },
+  rocketTruck: { hp: 4, rangeM: 70, everySec: 6, windSec: 0.8, speed: 15, turn: 1.2, flySec: 6, shotDownM: 2, size: 1 },
   shieldTower: { hp: 5, rangeM: 25 },
   splitter: { hp: 2, speed: 2.4, into: 3 },
   mini: { hp: 1, speed: 4, harmlessSec: 0.6, apartM: 3 },

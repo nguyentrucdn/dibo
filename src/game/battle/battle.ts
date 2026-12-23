@@ -386,11 +386,19 @@ function fire(b: Battle, p: BattlePlayer) {
   p.cooldownSec = cooldownFor(lv);
 }
 
+/** A Splitter's small ones never appear closer to the castle's wall than this. */
+const SPILL_M = 8;
+
 /** A monster is gone, in a poof (a Splitter's small ones stay behind). */
 function poofMonster(b: Battle, m: Monster) {
   b.monsters = b.monsters.filter(x => x !== m);
   b.poofs.push({ pos: { ...m.pos }, ttl: POOF_SEC });
-  b.monsters.push(...splitInto(m, () => b.nextId++));
+  for (const x of splitInto(m, () => b.nextId++)) {
+    // Right by the wall they spill away from it, so you get a moment to pop them.
+    const c = b.castle.pos, r = dist(x.pos, c), out = b.castle.r + WALL_M + SPILL_M;
+    if (r < out) x.pos = { x: c.x + ((x.pos.x - c.x) / r) * out, y: c.y + ((x.pos.y - c.y) / r) * out };
+    b.monsters.push(x);
+  }
 }
 
 /** A monster goes poof and counts for whoever fired; tougher ones drop a power-up so blasters can catch up with the next wave. */
