@@ -36,7 +36,7 @@ describe('never too many near you', () => {
   it('in Breakthrough stages, whose size stays the same', () => {
     for (let seed = 1; seed <= 20; seed++) {
       const { field } = startBreakthrough(env, seed, { ...newCarry('taxi'), stage: 6 });
-      expect(field.enemies).toHaveLength(23);
+      expect(field.enemies.filter(e => !e.giant && !e.boss)).toHaveLength(23);
       expect(mostNear(field, 'rammer')).toBeLessThanOrEqual(2); expect(mostNear(field, 'shieldTower')).toBeLessThanOrEqual(1);
     }
   });

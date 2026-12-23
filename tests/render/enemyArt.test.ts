@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import type Phaser from 'phaser';
 import { drawMonsterTricks, drawNewEnemies } from '../../src/render/fight/enemyArt';
+import { drawBigWarnings } from '../../src/render/fight/bossArt';
+import { makeBoss, makeGiant } from '../../src/game/bosses';
 import { addEnemy, newField } from '../../src/game/enemies';
 import type { Monster } from '../../src/game/quests/types';
 
@@ -29,5 +31,14 @@ describe('warnings for the new enemies', () => {
     expect(n(f => { addEnemy(f, 'shieldTower', { x: 0, y: 0 }).frozenSec = 2; addEnemy(f, 'turret', { x: 10, y: 0 }); })).toBe(0);
     expect(n(f => { addEnemy(f, 'turret', { x: 0, y: 0 }); })).toBe(0);
     expect(n(f => { addEnemy(f, 'rocketTruck', { x: 0, y: 0 }).cd = 0.5; })).toBeGreaterThan(0); expect(n(f => { addEnemy(f, 'rocketTruck', { x: 0, y: 0 }).cd = 2; })).toBe(0);
+  });
+  it('a giant’s wind-up and health, falling bombs and the beam are drawn; ordinary machines add nothing', () => {
+    const n = (set: (f: ReturnType<typeof newField>) => void) => { const f = newField(1, 0), p = pen(); set(f); drawBigWarnings(p.g, p.g, 1.3, f, up); return p.n(); };
+    const giant = (wind: boolean, kind: 'turret' | 'spinner') => n(f => { const e = addEnemy(f, kind, { x: 0, y: 0 }); e.hp = 3; makeGiant(e); if (wind) e.wind = { leftSec: 0.3, dir: 1 }; });
+    expect(giant(false, 'turret')).toBeGreaterThan(0); for (const k of ['turret', 'spinner'] as const) expect(giant(true, k)).toBeGreaterThan(giant(false, k));
+    const boss = (kind: 'fortress' | 'airship', o: object) => n(f => { const e = addEnemy(f, kind, { x: 0, y: 0 }); makeBoss(e, 1); Object.assign(e.boss!, o); });
+    expect(boss('airship', {})).toBe(0); expect(boss('airship', { marks: [{ to: { x: 1, y: 1 }, leftSec: 0.5, ofSec: 1.2, r: 4 }] })).toBeGreaterThan(5);
+    const plain = boss('fortress', {}); for (const beam of [{ dir: 0, turn: 1, warnSec: 1, leftSec: 5 }, { dir: 0, turn: -1, warnSec: 0, leftSec: 3 }]) expect(boss('fortress', { beam })).toBeGreaterThan(plain);
+    expect(n(f => { addEnemy(f, 'turret', { x: 0, y: 0 }).hp = 3; })).toBe(0);
   });
 });

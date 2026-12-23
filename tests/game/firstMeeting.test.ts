@@ -6,8 +6,8 @@ import { STRINGS } from '../../src/strings';
 const store = (raw?: unknown) => { const m = new Map<string, string>(raw === undefined ? [] : [[SETTINGS_KEY, JSON.stringify(raw)]]); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); } } as unknown as Storage; };
 
 describe('the first time you meet an enemy', () => {
-  it('the six new kinds each have a tip; old ones and the Splitter’s small ones have none', () => {
-    expect([...TIP_KINDS].sort()).toEqual(['beetle', 'boomBug', 'rammer', 'rocketTruck', 'shieldTower', 'splitter']);
+  it('the new kinds and the bosses each have a tip; old ones and the Splitter’s small ones have none', () => {
+    expect([...TIP_KINDS].sort()).toEqual(['airship', 'beetle', 'boomBug', 'fortress', 'rammer', 'rocketTruck', 'shieldTower', 'splitter']);
     for (const k of TIP_KINDS) expect(STRINGS.enemyTip[k].length).toBeGreaterThan(10);
     expect(nextTip(['slime', 'turret', 'mini', 'king'], [])).toBeNull();
   });

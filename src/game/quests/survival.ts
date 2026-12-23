@@ -4,11 +4,12 @@ import {
   BANNER_SEC, MONSTER_EVERY_SEC, SKILL_EVERY_SEC, STREET_ITEM_SEC, TIERS, UPGRADE_AFTER_SEC, arsRnd, arsenalMods, damageShooter, hurtArsenal, killShooter, newArsenal, pickUp, rollItem,
   stepCombat, streetCtx, tickBoosts, tierDef, type Arsenal, type ArsItemKind,
 } from '../arsenal';
-import { ABILITY, DASH_REACH_M, SKILL_IDS, USES_PER_PICKUP, collectSkill, isSkill, dashTouch, dashing, stepBounces } from '../abilities';
+import { ABILITY, SKILL_IDS, USES_PER_PICKUP, collectSkill, dashReaches, isSkill, dashTouch, dashing, stepBounces } from '../abilities';
 import { PICKUP_R, SHOOTER_HP } from '../breakthrough';
 import { distToHull, hullAt } from '../hull';
 import { CRUSH_SPEED } from '../vehicles';
 import { pushFx } from '../fx';
+import { AIRSHIP_AFTER_SEC, GIANTS, GIANT_AFTER_SEC, isBig, makeBoss, makeGiant, takeGift } from '../bosses';
 import { goldenAt } from '../looks';
 import { roomFor, shieldOf } from '../newEnemies';
 import { createRng } from '../rng';
@@ -72,6 +73,35 @@ function spawnMonster(a: Arsenal, g: RoadGraph, at: Vec2, sec: number) {
   if (!pos) return;
   const id = a.nextId++;
   a.monsters.push({ id, kind, pos, hp: MONSTERS[kind].hp, next: -1, awake: true, frozenSec: 0, ...(goldenAt(kind, id, pos) ? { golden: true as const } : {}) });
+}
+
+/** A giant, then an Airship, by the clock; never while another big one is still about. */
+function bigOnes(a: Arsenal, f: EnemyField, map: Parameters<typeof roadsideSpot>[0], at: Vec2, heading: number, sec: number) {
+  if (f.enemies.some(isBig)) return;
+  if (sec >= a.airshipAt) {
+    a.airshipAt = Infinity; a.giantAt = Infinity; a.airships += 1;
+    const e = addEnemy(f, 'airship', { x: at.x + Math.cos(heading) * 90, y: at.y + Math.sin(heading) * 90 });
+    makeBoss(e, a.airships); e.boss!.heading = heading + Math.PI;
+    pushFx(a.fx, { k: 'bigIn', pos: { ...e.pos }, kind: e.kind });
+  } else if (sec >= a.giantAt) {
+    const rng = monsterRng(a), kind = pick(GIANTS, rng()), spot = roadsideSpot(map, rng, at, 60, 110) ?? roadsideSpot(map, rng, at, 30, 200);
+    if (!spot) return;
+    a.giantAt = Infinity;
+    const e = addEnemy(f, kind, spot); e.hp = SHOOTER_HP[kind] + a.tier; makeGiant(e);
+    pushFx(a.fx, { k: 'bigIn', pos: { ...e.pos }, kind });
+  }
+}
+
+/** What big ones left goes on the nearest street, and a fallen Airship starts the clock for the next ones. */
+function placeFallen(a: Arsenal, g: RoadGraph, sec: number) {
+  for (const x of a.fallen.splice(0)) {
+    const at = g.nodes[nearestNode(g, x.pos)];
+    for (let i = 0; i < x.items; i++) {
+      const t = (i / x.items) * Math.PI * 2, best: ArsItemKind = a.tier < TIERS.length - 1 ? 'upgrade' : 'repair';
+      a.items.push({ id: a.nextId++, kind: x.boss && i === 0 ? best : rollItem(arsRnd(a)), pos: { x: at.x + Math.cos(t) * 3.5, y: at.y + Math.sin(t) * 3.5 } });
+    }
+    if (x.boss) { a.giantAt = sec + GIANT_AFTER_SEC; a.airshipAt = sec + AIRSHIP_AFTER_SEC; }
+  }
 }
 
 const pick = <T>(xs: readonly T[], r: number) => xs[Math.floor(r * xs.length) % xs.length];
@@ -138,13 +168,13 @@ export const survival: QuestDef = {
     const ab = q.abilities;
     if (ab && dashing(ab)) {
       const hull = hullAt(ctx.pos, ctx.heading);
-      for (const e of [...f.enemies]) if (distToHull(e.pos, hull) <= DASH_REACH_M && dashTouch(ab, `e${e.id}`)) damageShooter(a, f, e, ABILITY.dash.damage);
+      for (const e of [...f.enemies]) if (dashReaches(e, hull) && dashTouch(ab, `e${e.id}`)) damageShooter(a, f, e, ABILITY.dash.damage);
     }
     if (ab) for (const e of stepBounces(ab, f, dt)) if (f.enemies.includes(e)) damageShooter(a, f, e, ABILITY.deflect.damage);
     // The MBT drives over shooters it touches at speed.
     if (tierDef(a).crushTier >= 1 && Math.abs(ctx.speed) > CRUSH_SPEED) {
       const hull = hullAt(ctx.pos, ctx.heading);
-      for (const e of f.enemies.filter(x => distToHull(x.pos, hull) <= CRUSH_REACH_M && !shieldOf(f, x))) killShooter(a, f, e);
+      for (const e of f.enemies.filter(x => distToHull(x.pos, hull) <= CRUSH_REACH_M && !isBig(x) && !shieldOf(f, x))) killShooter(a, f, e);
     }
     a.items = a.items.filter(it => {
       if (dist(it.pos, ctx.pos) > PICKUP_R) return true;
@@ -159,12 +189,17 @@ export const survival: QuestDef = {
     });
     tickBoosts(a, dt);
     c.hearts = a.hearts;
-    c.spawnIn -= dt;
+    placeFallen(a, roadGraph(env.map), c.sec);
+    if (takeGift(f.enemies)) { const g = roadGraph(env.map); a.items.push({ id: a.nextId++, kind: 'repair', pos: { ...g.nodes[nearestNode(g, ctx.pos)] } }); }
+    bigOnes(a, f, env.map, ctx.pos, ctx.heading, c.sec);
+    // While one is about, everything else comes half as often.
+    const pace = f.enemies.some(isBig) ? dt / 2 : dt;
+    c.spawnIn -= pace;
     if (c.spawnIn <= 0) {
       c.spawnIn = SPAWN_EVERY_SEC;
       if (f.enemies.length < MAX_SHOOTERS + CAP_PER_TIER * a.tier) spawn(f, takeRng(q)() * 2 ** 31, ctx.pos, c.sec, env.map, SPAWN_MIN_M, SPAWN_MAX_M, a.tier);
     }
-    a.monsterIn -= dt;
+    a.monsterIn -= pace;
     if (a.monsterIn <= 0) { a.monsterIn += MONSTER_EVERY_SEC; spawnMonster(a, roadGraph(env.map), ctx.pos, c.sec); }
     a.streetIn -= dt;
     if (a.streetIn <= 0) { a.streetIn = STREET_ITEM_SEC; placeItem(a, env.map, ctx.pos, rollItem(arsRnd(a)), ITEM_MIN_M, ITEM_MAX_M); }
@@ -189,15 +224,16 @@ export const survival: QuestDef = {
     for (const e of f.enemies) {
       if (dist(e.pos, ctx.pos) <= LEFT_BEHIND_M) continue;
       const rng = createRng(takeRng(q)() * 2 ** 31);
+      if (e.boss) { e.pos = { ...ahead }; continue; }
       const spot = roadsideSpot(env.map, rng, ahead, 0, 40) ?? roadsideSpot(env.map, rng, ctx.pos, SPAWN_MIN_M, SPAWN_MAX_M);
-      if (spot && roomFor(f, e.kind, spot, e)) { e.pos = spot; e.aim = undefined; e.zap = undefined; e.burst = 0; e.ram = undefined; }
+      if (spot && roomFor(f, e.kind, spot, e)) { e.pos = spot; e.aim = undefined; e.zap = undefined; e.burst = 0; e.ram = undefined; e.wind = undefined; }
     }
   },
   result(q) {
     const sec = q.counters.sec;
     const stars = (sec >= STAR_SEC[2] ? 3 : sec >= STAR_SEC[1] ? 2 : sec >= STAR_SEC[0] ? 1 : 0) as 0 | 1 | 2 | 3;
     const kills = q.arsenal?.kills ?? 0;
-    return { success: sec >= SUCCESS_SEC, stars, coins: Math.floor(sec / 2) + 2 * kills, lines: [STRINGS.survivedFor(fmtTime(sec)), STRINGS.survivalKills(kills)] };
+    return { success: sec >= SUCCESS_SEC, stars, coins: Math.floor(sec / 2) + 2 * kills + (q.arsenal?.bonus ?? 0), lines: [STRINGS.survivedFor(fmtTime(sec)), STRINGS.survivalKills(kills)] };
   },
   hud(q) {
     const hearts = '♥'.repeat(Math.max(0, q.counters.hearts));

@@ -23,19 +23,19 @@ describe('vehicle art', () => {
 
 import { SHOOTER_ART, shooterTexture } from '../../src/render/shooterArt';
 describe('shooter art', () => {
-  it('each shooter has an ASCII 128×128 base; all but the zapper, Rammer and Shield tower a 128×32 gun', () => {
+  it('each shooter has an ASCII 128×128 base; all but the zapper, Rammer, Shield tower and bosses a 128×32 gun', () => {
     for (const [kind, art] of Object.entries(SHOOTER_ART)) {
       expect(art.base).toMatch(/^<svg [^>]*viewBox="0 0 128 128"/);
       expect(art.base.endsWith('</svg>')).toBe(true);
       expect(/^[\x20-\x7e]*$/.test(art.base)).toBe(true);
       expect(atob(svgDataUri(art.base).split(',')[1])).toBe(art.base);
-      if (['zapper', 'rammer', 'shieldTower'].includes(kind)) expect(art.gun).toBeUndefined();
+      if (['zapper', 'rammer', 'shieldTower', 'fortress', 'airship'].includes(kind)) expect(art.gun).toBeUndefined();
       else {
         expect(art.gun).toMatch(/^<svg [^>]*viewBox="0 0 128 32"/);
         expect(/^[\x20-\x7e]*$/.test(art.gun!)).toBe(true);
       }
     }
-    expect(Object.keys(SHOOTER_ART).sort()).toEqual(['catapult', 'rammer', 'rocketTruck', 'shieldTower', 'sniper', 'spinner', 'turret', 'zapper']);
+    expect(Object.keys(SHOOTER_ART).sort()).toEqual(['airship', 'catapult', 'fortress', 'rammer', 'rocketTruck', 'shieldTower', 'sniper', 'spinner', 'turret', 'zapper']);
     expect(shooterTexture('sniper', 'gun')).toBe('shooter-sniper-gun');
   });
 });

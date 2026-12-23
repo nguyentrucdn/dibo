@@ -1,6 +1,6 @@
 # Dibo: variety, giants and bosses
 
-Status: waiting for approval, 2026-12-23
+Status: approved 2026-12-23. Health was raised after a trial (see Armour)
 
 ## Intent
 
@@ -36,7 +36,7 @@ three, so they share one boss module (health, phases, health bar, reward) and ea
 
 ## Part 2: giants
 
-An Autocannon, Mortar, Drone or Railgun at 1.8 times the size with 5 times the health, and a stronger attack with today's warning, or one of its own where today's has none:
+An Autocannon, Mortar, Drone or Railgun at 1.8 times the size with 20 times the health, and a stronger attack with today's warning, or one of its own where today's has none:
 
 | Giant | Attack |
 |---|---|
@@ -51,15 +51,15 @@ An Autocannon, Mortar, Drone or Railgun at 1.8 times the size with 5 times the h
 ## Part 3: bosses
 
 Both have a name and health bar at the top of the screen, and three phases (above 2/3 health, above 1/3, the rest). A phase change
-clears the boss's shots and gives you 1.5 s of calm. The first meeting shows a tip, like the new enemies.
+clears the boss's shots, gives you 1.5 s of calm and leaves a repair on the street by you. The first meeting shows a tip, like the new enemies.
 
 **The Fortress (Breakthrough).** A bunker about 24 m wide, on the road just before the flag. The flag is locked until it falls.
-Health 50, plus 10 each later time.
+Health 150, plus 30 each later time.
 1. Rows of mortar shells, 1.5 s of target rings, always with a gap at least 10 m wide.
 2. A lightning beam 45 m long sweeps round at a speed any vehicle can stay ahead of. It shows for 1.2 s before it burns.
 3. The armour opens: double damage to it, while it sends out a Rammer every 8 s (at most 2 at once).
 
-**The Airship (Survival and Breakthrough).** Flies over buildings at 8 m/s and keeps about 20 m from you. Health 60, plus 20 each later time.
+**The Airship (Survival and Breakthrough).** Flies over buildings at 8 m/s and keeps about 20 m from you. Health 200, plus 40 each later time.
 1. Lines of five bombs along its path, with shadows for 1.2 s first.
 2. Lands 2 Drones near you, at most 4 at once, and keeps bombing more slowly.
 3. On fire, lower and faster (11 m/s), with lines of seven bombs. At none it crashes, slowly, away from you.
@@ -71,6 +71,9 @@ Health 50, plus 10 each later time.
 | Deflect | sends shots back, 3 damage each | sends bombs back up, 3 damage each |
 | EMP | stops it for 1 s | stops it for 1 s |
 | Decoy | draws the shells | draws the bombs |
+
+**Armour.** In a trial a strong gun destroyed a boss in 2 to 6 seconds. So for giants and bosses, only the first 8 damage a second counts
+in full and the rest a quarter; a fight then lasts about 10 to 30 seconds or more whatever your gun.
 
 Reward: 40 coins, 4 items and a big explosion. In Survival one item is always a vehicle upgrade (a repair on the MBT).
 

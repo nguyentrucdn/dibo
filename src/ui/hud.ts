@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import type { RunState } from '../game/run';
 import { QUESTS } from '../game/quests';
 import { isSkill } from '../game/abilities';
+import type { Enemy } from '../game/enemies';
 import { MONSTERS, WAVES } from '../game/quests/fight';
 import { radarBlip } from '../render/radar';
 import { Controls } from '../input/controls';
@@ -17,7 +18,7 @@ import { loadSettings, writeSettings } from '../game/save';
 import { safeStorage } from '../scenes/context';
 
 const FONT = 'system-ui, -apple-system, sans-serif';
-export type HudArrow = { angle: number; distM: number; role: 'pickup' | 'dropoff' | 'woof' | 'pup' | 'upgrade'; num: number };
+export type HudArrow = { angle: number; distM: number; role: 'pickup' | 'dropoff' | 'woof' | 'pup' | 'upgrade' | 'boss'; num: number };
 /** What the HUD needs in a match: the clock, the task and badge (matchHud), a big centre banner, and the radar's world. */
 export type MatchHud = {
   clock: { text: string; urgent: boolean }; task: string; badge: string; banner: { text: string; alpha: number } | null;
@@ -84,6 +85,8 @@ export class HudScene extends Phaser.Scene {
     this.arrow = this.add.graphics();
     this.dists = Array.from({ length: 4 }, () => this.add.text(0, 0, '', style(13)).setOrigin(0.5).setStroke('#fff', 3).setVisible(false));
     this.radar = this.add.graphics();
+    this.bossG = this.add.graphics();
+    this.bossName = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '14px', color: '#ffffff', fontStyle: 'bold' }).setOrigin(0.5).setStroke('#4a0d0d', 4).setVisible(false);
     this.rays = this.add.graphics();
     this.banner = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '44px', color: '#ff7a1a', fontStyle: 'bold' }).setOrigin(0.5).setStroke('#7a3200', 8).setVisible(false);
     this.badge = this.add.text(0, 18, '', { ...style(16, '#fff'), backgroundColor: '#ff7a1a', padding: { x: 8, y: 3 } }).setOrigin(0, 0).setVisible(false);
@@ -285,6 +288,7 @@ export class HudScene extends Phaser.Scene {
     this.mood.clear();
     const f = s.quest.fight;
     this.drawRadar(s, camRot, W < 520);
+    this.drawBoss(s.quest.enemies?.enemies.find(e => e.boss));
     // Big centre text: a new fight wave, or the race's 3-2-1-Go!
     const race = s.quest.race, countdown = !!race && (race.countdown > 0 || race.raceSec < 1);
     this.banner.setVisible((!!f && f.bannerSec > 0) || countdown);
@@ -346,6 +350,21 @@ export class HudScene extends Phaser.Scene {
     });
   }
 
+  private bossG!: Phaser.GameObjects.Graphics;
+  private bossName!: Phaser.GameObjects.Text;
+  /** A boss's name and health, with a mark where each phase starts. */
+  private drawBoss(e: Enemy | undefined) {
+    const g = this.bossG.clear(), b = e?.boss;
+    this.bossName.setVisible(!!b);
+    if (!e || !b) return;
+    const W = this.scale.width, narrow = W < 520, x0 = narrow ? 124 : W / 2 - 190, w = narrow ? W - 136 : 380, y = narrow ? 178 : 112, share = Math.max(0, (e.hp ?? 0) / b.maxHp);
+    g.fillStyle(0x1b1b1b, 0.85).fillRoundedRect(x0, y, w, 14, 7);
+    if (share > 0) g.fillStyle(b.phase === 3 ? 0xff1744 : b.phase === 2 ? 0xff9100 : 0xffc400, 1).fillRoundedRect(x0 + 2, y + 2, Math.max(10, (w - 4) * share), 10, 5);
+    g.lineStyle(2, 0x1b1b1b, 0.9);
+    for (const k of [1 / 3, 2 / 3]) g.lineBetween(x0 + 2 + (w - 4) * k, y + 1, x0 + 2 + (w - 4) * k, y + 13);
+    this.bossName.setText(STRINGS.bossName[e.kind as 'fortress' | 'airship']).setPosition(x0 + w / 2, y - 10);
+  }
+
   /** Timer, task and badge at the top; corner buttons, credit, hint and street name at the bottom. */
   private layout(timerText: string, timerRed: boolean, task: string, badge: string | undefined, street: string | null) {
     const W = this.scale.width, H = this.scale.height;
@@ -391,9 +410,9 @@ export class HudScene extends Phaser.Scene {
       const ax = scooterScreen.x + Math.cos(a.angle) * r, ay = scooterScreen.y + Math.sin(a.angle) * r;
       const tip = (o: number, d: number) => ({ x: ax + Math.cos(a.angle + o) * d, y: ay + Math.sin(a.angle + o) * d });
       const p1 = tip(0, 14), p2 = tip(2.5, 11), p3 = tip(-2.5, 11);
-      const color = a.role === 'pickup' ? 0x2e7d32 : a.role === 'woof' || a.role === 'pup' ? 0xf57f17 : a.role === 'upgrade' ? 0x1565c0 : 0xd81b60;
+      const color = a.role === 'pickup' ? 0x2e7d32 : a.role === 'woof' || a.role === 'pup' ? 0xf57f17 : a.role === 'upgrade' ? 0x1565c0 : a.role === 'boss' ? 0xb71c1c : 0xd81b60;
       this.arrow.fillStyle(color, 0.95).lineStyle(2, 0xffffff, 1).fillTriangle(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y).strokeTriangle(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
-      const label = this.dists[i].setVisible(true).setText(a.role === 'upgrade' ? `🔧 ${Math.round(a.distM)} m` : a.role === 'woof' ? `🐶 ~${Math.round(a.distM)} m` : a.role === 'pup' ? `🐶 ${Math.round(a.distM)} m` : a.num ? `${a.num} · ${Math.round(a.distM)} m` : `${Math.round(a.distM)} m`);
+      const label = this.dists[i].setVisible(true).setText(a.role === 'boss' ? `💀 ${Math.round(a.distM)} m` : a.role === 'upgrade' ? `🔧 ${Math.round(a.distM)} m` : a.role === 'woof' ? `🐶 ~${Math.round(a.distM)} m` : a.role === 'pup' ? `🐶 ${Math.round(a.distM)} m` : a.num ? `${a.num} · ${Math.round(a.distM)} m` : `${Math.round(a.distM)} m`);
       // Push the label outward until it no longer overlaps an earlier one (arrows can point the same way).
       for (let push = 0; push < 6; push++) {
         const lr = r + 24 + push * 18;
@@ -417,7 +436,7 @@ export class HudScene extends Phaser.Scene {
     const rockets = s.quest.enemies?.rockets ?? [], hunters = s.quest.arsenal?.monsters ?? [], disc = s.quest.arsenal?.items.find(it => isSkill(it.kind));
     if (!f && !pup && !shooters.length && !rockets.length && !hunters.length && !disc) return;
     this.radarBase(s.vehicle.pos, s.vehicle.heading, camRot, narrow, (at, R) => {
-      for (const e of shooters) { const b = at(e.pos); g.fillStyle(0xff5252, b.rim ? 0.5 : 1).fillCircle(b.x, b.y, 3); }
+      for (const e of shooters) { const b = at(e.pos); g.fillStyle(0xff5252, b.rim ? 0.5 : 1).fillCircle(b.x, b.y, e.boss ? 7 : e.giant ? 5 : 3); }
       // The skill disc to collect: purple.
       if (disc) { const b = at(disc.pos); g.fillStyle(0xce6bff, 1).fillCircle(b.x, b.y, 3.6); }
       // Survival's monsters: smaller and orange. Rockets: small white dots.

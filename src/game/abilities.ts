@@ -2,6 +2,8 @@ import type { Vec2 } from '../map/types';
 import type { Enemy, EnemyField } from './enemies';
 import { pushFx, type Fx } from './fx';
 import type { Monster, QuestState } from './quests/types';
+import { bodyR } from './bosses';
+import { distToHull, type Hull } from './hull';
 
 /**
  * Dash and the chosen skill (Deflect, EMP, Decoy) for the solo fighting quests: Defend the castle, Breakthrough and
@@ -84,15 +86,17 @@ export function pressSkill(ab: Abilities, q: QuestState, pos: Vec2, heading: num
 
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 
+/** A boss is wide: its edge in reach is enough. */
+const BOSS_EDGE_M = 8;
 /** Everything within reach freezes: shooters drop what they were doing, monsters stop, shots and webs vanish. */
 function emp(q: QuestState, pos: Vec2) {
   const { r, freezeSec, bossSec } = ABILITY.emp, inside = (p: Vec2) => dist(p, pos) <= r;
   const f = q.enemies;
   if (f) {
     for (const e of f.enemies) {
-      if (!inside(e.pos)) continue;
-      e.frozenSec = Math.max(e.frozenSec ?? 0, freezeSec);
-      e.aim = undefined; e.zap = undefined; e.burst = 0; e.ram = undefined; e.cd = Math.max(e.cd, 1);
+      if (dist(e.pos, pos) > r + (e.boss ? BOSS_EDGE_M : 0)) continue;
+      e.frozenSec = Math.max(e.frozenSec ?? 0, e.boss ? bossSec : freezeSec);
+      e.wind = undefined; e.again = false; e.aim = undefined; e.zap = undefined; e.burst = 0; e.ram = undefined; e.cd = Math.max(e.cd, 1);
     }
     f.bullets = f.bullets.filter(b => !inside(b.pos));
     f.melons = f.melons.filter(m => !inside(m.to));
@@ -158,6 +162,8 @@ export const chasesDecoy = (ab: Abilities | undefined, p: Vec2): Vec2 | null =>
 
 /** How close a shooter is to your hull for a dash to hit it (m). */
 export const DASH_REACH_M = 1.6;
+/** Whether a dash runs into machine `e` (an Airship is out of reach; big ones reach out farther). */
+export const dashReaches = (e: Enemy, body: Hull): boolean => e.kind !== 'airship' && distToHull(e.pos, body) <= DASH_REACH_M + bodyR(e) - 3;
 /** True the first time this dash meets `key` ('e' + a shooter's id, 'm' + a monster's). */
 export function dashTouch(ab: Abilities, key: string): boolean {
   if (ab.dashHits.includes(key)) return false;

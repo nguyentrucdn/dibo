@@ -159,7 +159,7 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
   def.tick?.(s.quest, dt, env, { pos: s.vehicle.pos, heading: s.vehicle.heading, fire: input.honk, speed: s.vehicle.speed, crashed, shot, special: input.special, swap: input.swap });
   if (ab) tickAbilities(ab, dt);
   for (const stop of s.quest.stops.slice()) {
-    if (s.quest.over !== false) break;
+    if (s.quest.over !== false || def.locked?.(s.quest)) break;
     if (stop.status !== 'active' || dist(s.vehicle.pos, stop.target) > (def.arriveM ?? ARRIVE_M)) continue;
     const fx = def.onArrive(s.quest, stop, env, { pos: s.vehicle.pos, packageMood: s.packageMood });
     if (fx.resetMood) s.packageMood = 100;

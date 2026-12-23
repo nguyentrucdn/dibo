@@ -32,6 +32,10 @@ export type Fx =
   /** A shot off a Beetle's armour, and a Boom bug going off. */
   | { k: 'clonk'; pos: Vec2 }
   | { k: 'bugBlast'; pos: Vec2 }
+  /** A boss or giant arrives, a boss changes phase, one falls (`dir`: away from you). */
+  | { k: 'bigIn'; pos: Vec2; kind: EnemyKind }
+  | { k: 'bossPhase'; pos: Vec2 }
+  | { k: 'bigDown'; pos: Vec2; kind: EnemyKind; boss: boolean }
   /** Abilities: a dash, a Deflect going up and something it stopped, an EMP (`r`: its reach, m), a decoy dropped and popped. */
   | { k: 'dash'; pos: Vec2; dir: number }
   | { k: 'deflect'; pos: Vec2 }

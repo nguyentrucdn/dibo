@@ -53,8 +53,8 @@ describe('when they come', () => {
       expect(s.a.monsters).toHaveLength(cap);
     }
   });
-  it('the machines come exactly as they did without them', () => {
-    expect([1, 2, 3].map(x => survivalSpawns(x, 200))).toEqual(['bd28feae', '709a6c88', '1eb5efb4']);
+  it('the machines come exactly as they did without them (until the first giant slows everything down)', () => {
+    expect([1, 2, 3].map(x => survivalSpawns(x, 89))).toEqual(['ef8dd388', 'd407377b', '80671ebc']);
   }, 60_000);
   it('they come for you along the streets', () => {
     const s = surv(), m = s.mon('zombie', { x: 100, y: 0 }); s.run(5); expect(d(m.pos, O)).toBeLessThan(90);

@@ -123,6 +123,8 @@ export interface QuestDef {
   noTimePenalties?: boolean;
   /** Driving changes for this quest (multiplied with the weather's). */
   mods?(q: QuestState): { speedMul: number; grip: number };
+  /** Arriving anywhere doesn't count yet. */
+  locked?(q: QuestState): boolean;
   /** Stop radius in metres (default ARRIVE_M). */
   arriveM?: number;
   /** Per-frame logic for quests with moving things (fight). `fire` = Space / FIRE pressed this frame. */

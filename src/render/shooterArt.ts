@@ -142,6 +142,27 @@ const SHIELD_BASE = base(
   Array.from({ length: 6 }, (_, i) => { const a = (i * Math.PI) / 3; return `<circle cx="${(64 + Math.cos(a) * 46).toFixed(1)}" cy="${(64 + Math.sin(a) * 46).toFixed(1)}" r="6" fill="#80d8ff" stroke="#01579b" stroke-width="2"/>`; }).join('') +
   '<circle cx="64" cy="64" r="27" fill="url(#orb)"/><circle cx="64" cy="64" r="12" fill="#e1f5fe" stroke="#0288d1" stroke-width="3"/>');
 
+/** Fortress: a star-shaped bunker with a gun dome at each corner, round an armoured core. */
+const FORTRESS_BASE = base(
+  radial('wall', '#a7adb0', '#565e63') + radial('dome', '#8d9a78', '#3c4630') + glow('core', '#ff5252'),
+  shadow + `<polygon points="${Array.from({ length: 16 }, (_, i) => { const a = (i * Math.PI) / 8 + Math.PI / 8, r = i % 2 ? 60 : 49; return `${(64 + Math.cos(a) * r).toFixed(1)},${(64 + Math.sin(a) * r).toFixed(1)}`; }).join(' ')}" fill="url(#wall)" stroke="#1f2427" stroke-width="3" stroke-linejoin="round"/>` +
+  `<polygon points="${poly(8, 41, Math.PI / 8)}" fill="#6d767b" stroke="#2b3236" stroke-width="2.5"/>` +
+  `<circle cx="64" cy="64" r="34" fill="none" stroke="#ffc400" stroke-width="4" stroke-dasharray="9 7"/>` +
+  [0, 1, 2, 3].map(i => { const a = (i * Math.PI) / 2 + Math.PI / 4, x = 64 + Math.cos(a) * 45, y = 64 + Math.sin(a) * 45, X = 64 + Math.cos(a) * 62, Y = 64 + Math.sin(a) * 62; return `<path d="M${x.toFixed(1)} ${y.toFixed(1)} L${X.toFixed(1)} ${Y.toFixed(1)}" stroke="#20262a" stroke-width="7"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="10" fill="url(#dome)" stroke="#1d2410" stroke-width="2.5"/>`; }).join('') +
+  `<polygon points="${poly(6, 25)}" fill="#37474f" stroke="#14191c" stroke-width="3"/>` + rivets(6, 21) +
+  '<circle cx="64" cy="64" r="15" fill="#14191c"/><circle cx="64" cy="64" r="13" fill="url(#core)"/>');
+
+/** Airship: a long armoured balloon seen from above, facing +x, with side engines, a tail and a gun deck. */
+const AIRSHIP_BASE = base(
+  linear('hull', '#f3e3c3', '#c0563f', '#6b2418') + radial('pod', '#cfd8dc', '#455a64'),
+  '<path d="M12 64 L2 44 L22 54 Z M12 64 L2 84 L22 74 Z" fill="#8d2f20" stroke="#2f0f09" stroke-width="2.5" stroke-linejoin="round"/>' +
+  [30, 98].map(y => `<path d="M58 ${y} L58 64" stroke="#263238" stroke-width="5"/><ellipse cx="58" cy="${y}" rx="13" ry="6.5" fill="url(#pod)" stroke="#1c262b" stroke-width="2.5"/><ellipse cx="43" cy="${y}" rx="3" ry="13" fill="#cfd8dc" opacity="0.65" stroke="#546e7a" stroke-width="1.5"/>`).join('') +
+  '<path d="M8 64 Q22 38 66 37 Q112 39 125 64 Q112 89 66 91 Q22 90 8 64 Z" fill="url(#hull)" stroke="#2f0f09" stroke-width="3.5"/>' +
+  '<path d="M34 42 Q28 64 34 86 M62 37 Q58 64 62 91 M92 42 Q94 64 92 86" fill="none" stroke="#2f0f09" stroke-width="2" opacity="0.55"/>' +
+  '<path d="M12 64 L121 64" stroke="#2f0f09" stroke-width="2.5" opacity="0.6"/>' +
+  '<rect x="50" y="54" width="36" height="20" rx="8" fill="#37474f" stroke="#14191c" stroke-width="2.5"/><rect x="72" y="58" width="9" height="12" rx="3" fill="#80d8ff"/>' +
+  '<circle cx="104" cy="54" r="5" fill="#fff" stroke="#2f0f09" stroke-width="2"/><circle cx="104" cy="74" r="5" fill="#fff" stroke="#2f0f09" stroke-width="2"/><circle cx="106" cy="54" r="2.3" fill="#14191c"/><circle cx="106" cy="74" r="2.3" fill="#14191c"/><path d="M98 47 L110 50 M98 81 L110 78" stroke="#2f0f09" stroke-width="3" stroke-linecap="round"/>');
+
 export const SHOOTER_ART: Record<EnemyKind, { base: string; gun?: string }> = {
   turret: { base: TURRET_BASE, gun: TURRET_GUN },
   catapult: { base: MORTAR_BASE, gun: MORTAR_GUN },
@@ -151,6 +172,8 @@ export const SHOOTER_ART: Record<EnemyKind, { base: string; gun?: string }> = {
   rammer: { base: RAMMER_BASE },
   rocketTruck: { base: TRUCK_BASE, gun: TRUCK_GUN },
   shieldTower: { base: SHIELD_BASE },
+  fortress: { base: FORTRESS_BASE },
+  airship: { base: AIRSHIP_BASE },
 };
 
 /** `skin`: its paint (0 as drawn, 1 desert, 2 night). */

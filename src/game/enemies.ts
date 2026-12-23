@@ -8,13 +8,14 @@ import { NEW, roomFor } from './newEnemies';
 import type { RoadGraph } from './quests/roadGraph';
 import { stepRockets, type Rocket } from './rockets';
 import { stallRammer, stepRammer } from './rammer';
+import { BIG, softenBig, stepBoss, type Boss, type BossKind } from './bosses';
 import { createRng, type Rng } from './rng';
 
 /**
  * Road shooters: cartoon enemies beside the streets that fire at you while you're in range. Plain data, stepped by
  * `stepEnemies`; every random number comes from the field's own seed, so a run plays the same way for the same seed.
  */
-export type EnemyKind = 'turret' | 'catapult' | 'spinner' | 'sniper' | 'zapper' | 'rammer' | 'rocketTruck' | 'shieldTower';
+export type EnemyKind = 'turret' | 'catapult' | 'spinner' | 'sniper' | 'zapper' | 'rammer' | 'rocketTruck' | 'shieldTower' | BossKind;
 export const ENEMY: Record<EnemyKind, { rangeM: number; everySec: number }> = {
   turret: { rangeM: 60, everySec: 1.6 },
   catapult: { rangeM: 60, everySec: 3 },
@@ -25,6 +26,9 @@ export const ENEMY: Record<EnemyKind, { rangeM: number; everySec: number }> = {
   rammer: { rangeM: NEW.rammer.revAtM, everySec: 0 },
   rocketTruck: { rangeM: NEW.rocketTruck.rangeM, everySec: NEW.rocketTruck.everySec },
   shieldTower: { rangeM: NEW.shieldTower.rangeM, everySec: 0 },
+  // The bosses (bosses.ts) keep their own time.
+  fortress: { rangeM: 90, everySec: 0 },
+  airship: { rangeM: 120, everySec: 0 },
 };
 export const HIT_INVULN_SEC = 1.5;
 export const BOLT = { speed: 34, r: 2.2 }, PELLET = { speed: 18, r: 1.3 }, SNIPE = { speed: 60, r: 1.2 };
@@ -45,6 +49,9 @@ export type Enemy = {
   zap?: { a: Vec2; b: Vec2; warnSec: number; beamSec: number; /** This beam has already counted against the decoy. */ decoyHit?: boolean; /** Deflect has already flashed for this beam. */ blocked?: boolean };
   /** Breakthrough: shooters can be destroyed (hit points) and frozen (no firing while it lasts). */
   hp?: number; frozenSec?: number;
+  /** A giant, its wind-up before it fires (`dir`: where it will), and the Railgun's second shot. */
+  giant?: true; maxHp?: number; /** Damage a giant or boss will still take in full just now. */ soft?: number; wind?: { leftSec: number; dir: number }; again?: boolean;
+  boss?: Boss;
   /** Rammer: what it's doing, for how long, and the way its charge goes (`next`: the street corner it's driving to). */
   ram?: { state: 'drive' | 'rev' | 'charge' | 'stall'; leftSec: number; dir: number; leftM: number; next: number };
 };
@@ -101,8 +108,18 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
   // Only the two nearest Rammers come at you; the rest wait their turn.
   const rammers = f.enemies.filter(e => e.kind === 'rammer');
   const awake = rammers.length <= 2 ? rammers : rammers.map(e => ({ e, d: dist(e.pos, player) })).sort((a, b) => a.d - b.d).slice(0, 2).map(x => x.e);
-  for (const e of f.enemies) {
-    if (e.frozenSec && e.frozenSec > 0) { e.frozenSec = Math.max(0, e.frozenSec - dt); e.ram = undefined; continue; }
+  for (const e of [...f.enemies]) {
+    softenBig(e, dt);
+    if (e.frozenSec && e.frozenSec > 0) { e.frozenSec = Math.max(0, e.frozenSec - dt); e.ram = undefined; e.wind = undefined; continue; }
+    if (e.boss) {
+      const parts = hull ?? { a: player, b: player, r: 1 };
+      stepBoss(e, dt, ENEMY[e.kind].rangeM, {
+        me: player, vel, hull: parts, ab, fx: f.fx, solid, touch: () => { reach(null); },
+        count: kind => f.enemies.filter(x => x.kind === kind && !x.giant).length,
+        send: (kind, at, hp) => { const x = addEnemy(f, kind, at); x.hp = hp; x.cd = Math.max(x.cd, 1.5); },
+      });
+      continue;
+    }
     const spec = ENEMY[e.kind], decoy = ab?.decoy;
     const fooled = !!decoy && dist(e.pos, decoy.pos) <= spec.rangeM, target = fooled ? decoy.pos : player, lead = fooled ? 0 : MELON_LEAD_SEC;
     const inRange = dist(e.pos, target) <= spec.rangeM;
@@ -111,18 +128,30 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
     if (e.kind === 'rocketTruck' && !inRange) e.cd = Math.max(e.cd, NEW.rocketTruck.windSec);
     const ready = e.cd === 0 && inRange;
     const fired = (dir: number) => pushFx(f.fx, { k: 'fire', kind: e.kind, pos: { ...e.pos }, dir });
-    if (e.kind === 'turret' && ready) { const d = toward(e.pos, target); shoot(f, 'bolt', e.pos, d, BOLT, spec.rangeM + 15); fired(d); e.cd = spec.everySec; }
+    if (e.giant && (e.kind === 'turret' || e.kind === 'spinner')) {
+      // A giant shows what's coming first.
+      if (!e.wind) { if (ready && e.burst === 0) e.wind = { leftSec: BIG.giant.windSec, dir: toward(e.pos, target) }; }
+      else if ((e.wind.leftSec -= dt) <= 0) {
+        if (e.kind === 'spinner') { e.burst = SPIRAL_WAVES; e.waveCd = 0; }
+        else { for (let k = 0; k < BIG.giant.fan; k++) shoot(f, 'bolt', e.pos, e.wind.dir + (k - (BIG.giant.fan - 1) / 2) * BIG.giant.fanStep, BOLT, spec.rangeM + 15); fired(e.wind.dir); }
+        e.wind = undefined; e.cd = spec.everySec;
+      }
+    } else if (e.kind === 'turret' && ready) { const d = toward(e.pos, target); shoot(f, 'bolt', e.pos, d, BOLT, spec.rangeM + 15); fired(d); e.cd = spec.everySec; }
     if (e.kind === 'catapult' && ready) {
-      f.melons.push({ from: { ...e.pos }, to: { x: target.x + vel.x * lead, y: target.y + vel.y * lead }, leftSec: MELON_SEC });
+      const to = { x: target.x + vel.x * lead, y: target.y + vel.y * lead }, a = toward(e.pos, to) + Math.PI / 2;
+      f.melons.push({ from: { ...e.pos }, to, leftSec: MELON_SEC });
+      if (e.giant) for (const m of [-BIG.giant.sideM, BIG.giant.sideM]) f.melons.push({ from: { ...e.pos }, to: { x: to.x + Math.cos(a) * m, y: to.y + Math.sin(a) * m }, leftSec: MELON_SEC });
       fired(toward(e.pos, target));
       e.cd = spec.everySec;
     }
     if (e.kind === 'spinner') {
-      if (ready && e.burst === 0) { e.burst = SPIRAL_WAVES; e.waveCd = 0; e.cd = spec.everySec; }
+      if (ready && e.burst === 0 && !e.giant) { e.burst = SPIRAL_WAVES; e.waveCd = 0; e.cd = spec.everySec; }
       if (e.burst > 0) {
         e.waveCd -= dt;
         if (e.waveCd <= 0) {
           for (let k = 0; k < SPIRAL_PELLETS; k++) shoot(f, 'pellet', e.pos, e.phase + (k * Math.PI * 2) / SPIRAL_PELLETS, PELLET, spec.rangeM + 10);
+          // A giant's second spiral turns the other way.
+          if (e.giant) for (let k = 0; k < SPIRAL_PELLETS; k++) shoot(f, 'pellet', e.pos, Math.PI / SPIRAL_PELLETS - e.phase + (k * Math.PI * 2) / SPIRAL_PELLETS, PELLET, spec.rangeM + 10);
           fired(e.phase);
           e.phase += SPIRAL_TURN; e.burst -= 1; e.waveCd = SPIRAL_GAP_SEC;
         }
@@ -132,7 +161,11 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
       if (e.aim) {
         e.aim.leftSec -= dt;
         if (e.aim.leftSec > AIM_LOCK_SEC) e.aim.dir = toward(e.pos, target);
-        if (e.aim.leftSec <= 0) { shoot(f, 'snipe', e.pos, e.aim.dir, SNIPE, spec.rangeM + 20); fired(e.aim.dir); e.aim = undefined; e.cd = spec.everySec; }
+        if (e.aim.leftSec <= 0) { shoot(f, 'snipe', e.pos, e.aim.dir, SNIPE, spec.rangeM + 20); fired(e.aim.dir); e.aim = undefined; e.cd = spec.everySec;
+          // A giant shoots twice.
+          e.again = !!e.giant && !e.again;
+          if (e.again) e.aim = { dir: toward(e.pos, target), leftSec: BIG.giant.windSec };
+        }
       } else if (ready) e.aim = { dir: toward(e.pos, target), leftSec: AIM_SEC };
     }
     if (e.kind === 'rocketTruck' && ready) {
@@ -274,14 +307,14 @@ export function keepNear(f: EnemyField, map: MapData, me: Vec2, heading: number,
   f.keepSec = KEEP_EVERY_SEC;
   let missing = Math.min(minNear, f.enemies.length) - f.enemies.filter(e => dist(e.pos, me) <= KEEP_NEAR_M).length;
   if (missing <= 0) return;
-  const far = f.enemies.filter(e => dist(e.pos, me) > LEFT_BEHIND_M && !e.aim && !e.zap).sort((a, b) => dist(b.pos, me) - dist(a.pos, me));
+  const far = f.enemies.filter(e => dist(e.pos, me) > LEFT_BEHIND_M && !e.aim && !e.zap && !e.boss).sort((a, b) => dist(b.pos, me) - dist(a.pos, me));
   const rng = () => rnd(f);
   for (const e of far) {
     if (missing <= 0) break;
     const p = spotAhead(me, heading, rng, (c, lo, hi) => roadsideSpot(map, rng, c, lo, hi));
     if (!p) break;
     if (!roomFor(f, e.kind, p, e)) continue;
-    e.pos = p; e.cd = Math.max(e.cd, 1); e.burst = 0; e.ram = undefined; missing -= 1;
+    e.pos = p; e.cd = Math.max(e.cd, 1); e.burst = 0; e.ram = undefined; e.wind = undefined; missing -= 1;
   }
 }
 

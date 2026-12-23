@@ -24,6 +24,8 @@ export const breakthrough: QuestDef = {
       start,
     };
   },
+  /** The Fortress guards the flag until it falls. */
+  locked(q) { return q.enemies!.enemies.some(e => e.kind === 'fortress'); },
   onArrive(q, stop) { stop.status = 'done'; q.over = 'complete'; return {}; },
   stuck(q) { return q.breakthrough!.stuckSec > 0; },
   unstick(q) { q.breakthrough!.stuckSec = 0; },
@@ -38,13 +40,13 @@ export const breakthrough: QuestDef = {
     const stars = (won ? (lost <= 0 ? 3 : lost <= 1 ? 2 : 1) : 0) as 0 | 1 | 2 | 3;
     const zaps = b.zaps - q.counters.startZaps;
     return {
-      success: won, stars, coins: won ? 30 + 10 * b.stage + 2 * zaps : 0,
+      success: won, stars, coins: won ? 30 + 10 * b.stage + 2 * zaps + b.bonus : 0,
       lines: [won ? STRINGS.btCleared(b.stage, fmtTime(q.counters.sec)) : STRINGS.btDown(b.stage), STRINGS.btZaps(zaps)],
     };
   },
   hud(q) {
     const b = q.breakthrough!;
     const badge = `${'♥'.repeat(Math.max(0, b.hearts))}${b.shield ? ` 🛡${b.shield}` : ''} · ⚡${b.weapon}${b.engine ? ` · 🚀${b.engine}` : ''}`;
-    return { task: STRINGS.btTask(b.stage), badge, timer: fmtTime(q.counters.sec) };
+    return { task: q.enemies!.enemies.some(e => e.kind === 'fortress') ? STRINGS.btFortress(b.stage) : STRINGS.btTask(b.stage), badge, timer: fmtTime(q.counters.sec) };
   },
 };
