@@ -1,4 +1,5 @@
 import type { Vec2 } from '../map/types';
+import { lookOf } from './looks';
 import { NEW } from './newEnemies';
 import type { Monster } from './quests/types';
 
@@ -14,7 +15,7 @@ export function splitInto(m: Monster, nextId: () => number): Monster[] {
   const n = NEW.splitter.into, r = NEW.mini.apartM / (2 * Math.sin(Math.PI / n));
   return Array.from({ length: n }, (_, i) => {
     const a = (i / n) * Math.PI * 2;
-    return { id: nextId(), kind: 'mini' as const, pos: { x: m.pos.x + Math.cos(a) * r, y: m.pos.y + Math.sin(a) * r }, hp: NEW.mini.hp, next: -1, harmlessSec: NEW.mini.harmlessSec };
+    return { id: nextId(), kind: 'mini' as const, pos: { x: m.pos.x + Math.cos(a) * r, y: m.pos.y + Math.sin(a) * r }, hp: NEW.mini.hp, next: -1, harmlessSec: NEW.mini.harmlessSec, skin: m.skin ?? lookOf(m.id).skin };
   });
 }
 

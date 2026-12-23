@@ -9,6 +9,7 @@ import { PICKUP_R, SHOOTER_HP } from '../breakthrough';
 import { distToHull, hullAt } from '../hull';
 import { CRUSH_SPEED } from '../vehicles';
 import { pushFx } from '../fx';
+import { goldenAt } from '../looks';
 import { roomFor, shieldOf } from '../newEnemies';
 import { createRng } from '../rng';
 import { STRINGS } from '../../strings';
@@ -68,7 +69,9 @@ function spawnMonster(a: Arsenal, g: RoadGraph, at: Vec2, sec: number) {
   const kinds = survivalMonsters(sec), rng = monsterRng(a);
   if (!kinds.length || a.monsters.length >= (a.tier >= 2 ? MAX_MONSTERS_ARMOURED : MAX_MONSTERS)) return;
   const kind = pick(kinds, rng()), pos = streetSpot(g, rng, at, at, SPAWN_MIN_M, SPAWN_MAX_M);
-  if (pos) a.monsters.push({ id: a.nextId++, kind, pos, hp: MONSTERS[kind].hp, next: -1, awake: true, frozenSec: 0 });
+  if (!pos) return;
+  const id = a.nextId++;
+  a.monsters.push({ id, kind, pos, hp: MONSTERS[kind].hp, next: -1, awake: true, frozenSec: 0, ...(goldenAt(kind, id, pos) ? { golden: true as const } : {}) });
 }
 
 const pick = <T>(xs: readonly T[], r: number) => xs[Math.floor(r * xs.length) % xs.length];

@@ -9,6 +9,7 @@ import { nearestNode, roadGraph, stepOnRoads, stepToward } from '../quests/roadG
 import type { Castle, Monster, MonsterKind, QuestEnv } from '../quests/types';
 import { pushFx } from '../fx';
 import { armourStops, chainBlast, splitInto, stepFuse, turnBeetle } from '../monsterTricks';
+import { goldenAt } from '../looks';
 import { NEW } from '../newEnemies';
 import { MAX_SPEED } from '../vehicle';
 import type { Battle, BattleMode, BattlePlayer, PlayerInput, Puddle, Role, Web } from './types';
@@ -208,7 +209,8 @@ export function chooseCastle(env: QuestEnv, rng: Rng): Castle {
 function spawnMonster(b: Battle, env: QuestEnv, rng: Rng, kind: MonsterKind) {
   const p = spawnSpot(env, rng, b.castle.pos, SAFE_SPAWN_MIN_M, SAFE_SPAWN_MAX_M);
   if (!p) return false;
-  b.monsters.push({ id: b.nextId++, kind, pos: p, hp: hpFor(kind, crewSize(b)), next: nearestNode(roadGraph(env.map), p) });
+  const id = b.nextId++;
+  b.monsters.push({ id, kind, pos: p, hp: hpFor(kind, crewSize(b)), next: nearestNode(roadGraph(env.map), p), ...(b.mode === 'solo' && goldenAt(kind, id, p) ? { golden: true as const } : {}) });
   return true;
 }
 
@@ -406,7 +408,7 @@ function zap(b: Battle, m: Monster, by: string, ab?: Abilities) {
   if (m.kind === 'boomBug') explode(b, m, by, ab); else poofMonster(b, m);
   const shooter = b.players.find(p => p.id === by);
   if (shooter) shooter.zaps += 1;
-  if (MONSTERS[m.kind].tier >= 2 && b.items.length < MAX_ITEMS + MAX_DROPPED_ITEMS) b.items.push({ id: b.nextId++, pos: { ...m.pos }, ttl: ITEM_LIFE_SEC });
+  if (m.golden || (MONSTERS[m.kind].tier >= 2 && b.items.length < MAX_ITEMS + MAX_DROPPED_ITEMS)) b.items.push({ id: b.nextId++, pos: { ...m.pos }, ttl: ITEM_LIFE_SEC });
 }
 
 /**

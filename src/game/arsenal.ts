@@ -164,7 +164,7 @@ export const streetCtx = (a: Arsenal, f: EnemyField, ctx: ArsCtx): StreetCtx => 
   },
   killed: (m, drops) => {
     a.kills += 1;
-    if (drops && MONSTERS[m.kind].tier >= 2 && arsRnd(a) < DROP_CHANCE) a.items.push({ id: a.nextId++, kind: rollItem(arsRnd(a)), pos: { ...m.pos } });
+    if (m.golden || (drops && MONSTERS[m.kind].tier >= 2 && arsRnd(a) < DROP_CHANCE)) a.items.push({ id: a.nextId++, kind: rollItem(arsRnd(a)), pos: { ...m.pos } });
   },
 });
 

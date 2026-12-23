@@ -11,7 +11,7 @@ describe('monster art', () => {
       expect(MONSTER_SVG[k]).toMatch(/^<svg [^>]*viewBox="0 0 128 128"/);
       expect(MONSTER_SVG[k].endsWith('</svg>')).toBe(true);
     }
-    expect(new Set(kinds.map(monsterTexture)).size).toBe(kinds.length);
+    expect(new Set(kinds.map(k => monsterTexture(k))).size).toBe(kinds.length);
   });
   it('the art is plain ASCII with balanced tags, so it encodes as a data URI', () => {
     for (const k of kinds) {

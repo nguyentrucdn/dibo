@@ -3,7 +3,9 @@ import { revealedKeys, percentRevealed } from '../game/fog';
 import { goalArrows, isOver, startRun, stepRun, type RunState } from '../game/run';
 import { QUESTS, type QuestEnv } from '../game/quests';
 import type { Castle, Monster, MonsterKind } from '../game/quests/types';
-import { monsterDataUri, monsterPose, monsterTexture } from '../render/monsterArt';
+import { lookOf, skinOf, type Skin } from '../game/looks';
+import { paintMachine } from '../render/recolor';
+import { monsterColor, monsterDataUri, monsterPose, monsterTexture } from '../render/monsterArt';
 import { RIDER_SVG, TAXI_SVG, riderTexture } from '../render/taxiArt';
 import { SCOOTER_SVG } from '../render/scooterArt';
 import { pickWeather, weatherCoins } from '../game/weather';
@@ -80,6 +82,8 @@ const SHOOTER_SIZE_M = 13;
 /** Breakthrough's and Survival's shots start inside the drawn vehicle: the flash goes this much farther out, at its nose. */
 const MUZZLE_AHEAD_M = 3.5;
 const BLUE_FLASH = 0x2979ff;
+const SOLO_FIGHTS: readonly string[] = ['fight', 'breakthrough', 'survival'];
+const SKINS: Skin[] = [0, 1, 2, 'gold'];
 /** How long an ordinary banner is up, fade included. */
 const BANNER_HOLD_SEC = 1.5;
 /** Machines whose body never turns (their gun may). */
@@ -162,7 +166,7 @@ export class RunScene extends Phaser.Scene {
   /** Missile smoke: puffs left behind, fading. */
   private trail: { x: number; y: number; ttl: number }[] = [];
   private sinceFire = 1;
-  private monsterSprites = new Map<number, { img: Phaser.GameObjects.Image; lastX: number; lastY: number; lastHp: number; flash: number; flip: boolean }>();
+  private monsterSprites = new Map<number, { img: Phaser.GameObjects.Image; skin: Skin; scale: number; lastX: number; lastY: number; lastHp: number; flash: number; flip: boolean }>();
   /** Playing with friends (null in single player): the round, the other players' sprites, and how it ended. */
   private match: MatchRun | null = null;
   private others: PlayerSprites | null = null;
@@ -175,13 +179,17 @@ export class RunScene extends Phaser.Scene {
   preload() {
     loadVehicleArt(this);
     // The road shooters: a base and a gun each, rasterised at 2× for crisp zoom.
+    // Other colours and paints, for the solo fights only.
+    const ctx = getCtx(), looks = !!ctx.breakthrough || !!ctx.travel || SOLO_FIGHTS.includes(loadSettings(ctx.storage).quest);
     for (const [kind, art] of Object.entries(SHOOTER_ART) as [EnemyKind, { base: string; gun?: string }][]) {
-      if (!this.textures.exists(shooterTexture(kind, 'base'))) this.load.svg(shooterTexture(kind, 'base'), svgUri(art.base), { width: 256, height: 256 });
-      if (art.gun && !this.textures.exists(shooterTexture(kind, 'gun'))) this.load.svg(shooterTexture(kind, 'gun'), svgUri(art.gun), { width: 256, height: 64 });
+      for (const p of looks ? [0, 1, 2] : [0]) {
+        if (!this.textures.exists(shooterTexture(kind, 'base', p))) this.load.svg(shooterTexture(kind, 'base', p), svgUri(paintMachine(art.base, p)), { width: 256, height: 256 });
+        if (art.gun && !this.textures.exists(shooterTexture(kind, 'gun', p))) this.load.svg(shooterTexture(kind, 'gun', p), svgUri(paintMachine(art.gun, p)), { width: 256, height: 64 });
+      }
     }
     // The monster art is SVG, rasterised once into crisp 256 px textures.
     for (const k of Object.keys(MONSTERS) as MonsterKind[]) {
-      if (!this.textures.exists(monsterTexture(k))) this.load.svg(monsterTexture(k), monsterDataUri(k), { width: 256, height: 256 });
+      for (const s of looks && k !== 'king' ? SKINS : [0 as const]) if (!this.textures.exists(monsterTexture(k, s))) this.load.svg(monsterTexture(k, s), monsterDataUri(k, s), { width: 256, height: 256 });
     }
     // The tank, in layers (hull, barrel, turret), rasterised at 4× for crisp zoom.
     for (const [key, art, w, h] of [['tank-hull', HULL_SVG, 128, 128], ['tank-turret', TURRET_SVG, 64, 64], ['tank-barrel', BARREL_SVG, 62, 16], ['taxi', TAXI_SVG, 128, 128], ['scooter', SCOOTER_SVG, 128, 128], ['pup', PUP_SVG, 128, 128],
@@ -463,7 +471,7 @@ export class RunScene extends Phaser.Scene {
     const kings = monsters.filter(m => m.kind === 'king').map(m => ({ id: m.id, pos: m.pos, onScreen: this.onScreen(m.pos) }));
     for (const id of this.king.step(kings)) this.monsterFx.arrive(`m${id}`, 'king', kings.find(k => k.id === id)!.pos);
     for (const m of d.hit) this.monsterFx.hit(`m${m.id}`);
-    for (const m of d.gone) this.monsterFx.burst(m.kind, m.pos);
+    for (const m of d.gone) this.monsterFx.burst(m.kind, m.pos, monsterColor(m.kind, this.monsterSprites.get(m.id)?.skin ?? 0));
     this.burstAt = d.gone.map(m => m.pos);
     return d;
   }
@@ -831,7 +839,8 @@ export class RunScene extends Phaser.Scene {
       live.add(m.id);
       let sp = this.monsterSprites.get(m.id);
       if (!sp) {
-        sp = { img: this.add.image(m.pos.x, m.pos.y, monsterTexture(m.kind)).setDepth(4.2).setOrigin(0.5, 0.62), lastX: m.pos.x, lastY: m.pos.y, lastHp: m.hp, flash: 0, flip: false };
+        const skin = this.match ? 0 : skinOf(m), key = monsterTexture(m.kind, skin);
+        sp = { skin, scale: this.match || m.kind === 'king' ? 1 : lookOf(m.id).scale, img: this.add.image(m.pos.x, m.pos.y, this.textures.exists(key) ? key : monsterTexture(m.kind)).setDepth(4.2).setOrigin(0.5, 0.62), lastX: m.pos.x, lastY: m.pos.y, lastHp: m.hp, flash: 0, flip: false };
         this.monsterSprites.set(m.id, sp);
       }
       // Face the way it is walking (as seen on screen).
@@ -842,7 +851,7 @@ export class RunScene extends Phaser.Scene {
       sp.lastHp = m.hp;
       sp.flash = Math.max(0, sp.flash - dt);
       // A frog in the air is drawn bigger (closer to the camera), lifted off its shadow.
-      const pose = monsterPose(m.kind, t, m.id * 1.7), D = 11 * MONSTERS[m.kind].size / 256 * (airborne(m) ? AIR_SCALE : 1);
+      const pose = monsterPose(m.kind, t, m.id * 1.7), D = 11 * MONSTERS[m.kind].size * sp.scale / 256 * (airborne(m) ? AIR_SCALE : 1);
       if (airborne(m)) pose.dy += 3;
       const extra = this.monsterFx.pose(`m${m.id}`);
       pose.dy += extra.lift; pose.sx *= extra.sx; pose.sy *= extra.sy; pose.alpha *= this.king.waiting(m.id) ? 0 : extra.alpha;
@@ -851,6 +860,11 @@ export class RunScene extends Phaser.Scene {
         .setScale(D * pose.sx * (sp.flip ? -1 : 1), D * pose.sy)
         .setRotation(-this.camRot + pose.rot).setAlpha(pose.alpha);
       // Frozen (an EMP, or the ice-cream van's shots): a cold tint.
+      if (m.golden) {
+        const p = m.pos, r = 5.4 * MONSTERS[m.kind].size;
+        disc(this.dyn.fillStyle(0xffd54f, 0.28 + 0.1 * Math.sin(t * 5)), p.x, p.y, r);
+        if (Math.random() < dt * 5) this.fx.sparks({ x: p.x + (Math.random() - 0.5) * r * 1.6, y: p.y + (Math.random() - 0.5) * r * 1.6 }, 0xffe082, 2);
+      }
       const cold = (m.stunSec ?? 0) > 0 || ((m as Partial<BMonster>).frozenSec ?? 0) > 0;
       if (sp.flash > 0) sp.img.setTintFill(0xffffff); else if (cold) sp.img.setTint(0x9be7ff); else sp.img.clearTint();
       if (cold) this.dyn.fillStyle(0xb3e5fc, 0.35).fillCircle(m.pos.x, m.pos.y, 5 * MONSTERS[m.kind].size).lineStyle(0.6, 0x81d4fa, 0.95).strokeCircle(m.pos.x, m.pos.y, 5 * MONSTERS[m.kind].size);
@@ -1016,8 +1030,9 @@ export class RunScene extends Phaser.Scene {
       live.add(e.id);
       let sp = this.shooterSprites.get(e.id);
       if (!sp) {
-        const base = this.add.image(e.pos.x, e.pos.y, shooterTexture(e.kind, 'base')).setDepth(5.3).setDisplaySize(D, D);
-        const gun = SHOOTER_ART[e.kind].gun ? this.add.image(e.pos.x, e.pos.y, shooterTexture(e.kind, 'gun')).setDepth(5.31).setOrigin(16 / 128, 0.5).setDisplaySize(D, D / 4) : null;
+        const paint = lookOf(e.id).skin, skin = SOLO_FIGHTS.includes(this.state.quest.kind) && this.textures.exists(shooterTexture(e.kind, 'base', paint)) ? paint : 0;
+        const base = this.add.image(e.pos.x, e.pos.y, shooterTexture(e.kind, 'base', skin)).setDepth(5.3).setDisplaySize(D, D);
+        const gun = SHOOTER_ART[e.kind].gun ? this.add.image(e.pos.x, e.pos.y, shooterTexture(e.kind, 'gun', skin)).setDepth(5.31).setOrigin(16 / 128, 0.5).setDisplaySize(D, D / 4) : null;
         sp = { base, gun, kick: 0, flash: 0, lastHp: e.hp ?? 0, maxHp: e.hp ?? 0, smoke: 0 };
         this.shooterSprites.set(e.id, sp);
       }

@@ -153,4 +153,5 @@ export const SHOOTER_ART: Record<EnemyKind, { base: string; gun?: string }> = {
   shieldTower: { base: SHIELD_BASE },
 };
 
-export const shooterTexture = (kind: EnemyKind, part: 'base' | 'gun') => `shooter-${kind}-${part}`;
+/** `skin`: its paint (0 as drawn, 1 desert, 2 night). */
+export const shooterTexture = (kind: EnemyKind, part: 'base' | 'gun', skin = 0) => `shooter-${kind}-${part}${skin ? `-${skin}` : ''}`;

@@ -4,6 +4,7 @@ import { pushFx, type Fx } from './fx';
 import type { MapData, Vec2 } from '../map/types';
 import { MONSTERS, SHOTS_AT, cooldownFor } from './battle/battle';
 import { HIT_INVULN_SEC, KEEP_NEAR_M, LEFT_BEHIND_M, addEnemy, keepNear, kindsForLevel, newField, roadsideSpot, spotAhead, START_GRACE_SEC, type Enemy, type EnemyField, type EnemyKind } from './enemies';
+import { goldenAt } from './looks';
 import { shootRocket } from './rockets';
 import { NEW, roomFor, shieldOf } from './newEnemies';
 import { createRng, type Rng } from './rng';
@@ -89,7 +90,8 @@ export function startBreakthrough(env: QuestEnv, seed: number, carry: Carry): { 
     const p = { ...g.nodes[nearestMainNode(g, along(rng, 80))] };
     if (dist(p, start) < SAFE_START_M) continue;
     const kind = kinds[Math.floor(rng() * kinds.length)];
-    state.monsters.push({ id: state.nextId++, kind, pos: p, hp: MONSTERS[kind].hp, next: -1, awake: false, frozenSec: 0 });
+    const id = state.nextId++;
+    state.monsters.push({ id, kind, pos: p, hp: MONSTERS[kind].hp, next: -1, awake: false, frozenSec: 0, ...(goldenAt(kind, id, p) ? { golden: true as const } : {}) });
   }
   const field = newField(seed ^ 0x6a09e667, START_GRACE_SEC), sk = stageMachines(s);
   for (let tries = 0; field.enemies.length < shooterCount(s) && tries < 400; tries++) {
@@ -154,8 +156,8 @@ function keepMonstersNear(b: BreakState, g: RoadGraph, me: Vec2, heading: number
 /** The stage's own random numbers. */
 const rnd = (b: BreakState) => { b.seed = (Math.imul(b.seed, 1103515245) + 12345) >>> 0; return b.seed / 2 ** 32; };
 const poof = (b: BreakState, pos: Vec2) => b.poofs.push({ pos: { ...pos }, ttl: POOF_SEC });
-function maybeDrop(b: BreakState, pos: Vec2) {
-  if (rnd(b) < DROP_CHANCE) b.items.push({ id: b.nextId++, kind: ITEMS[Math.floor(rnd(b) * ITEMS.length)], pos: { ...pos } });
+function maybeDrop(b: BreakState, pos: Vec2, always = false) {
+  if (always || rnd(b) < DROP_CHANCE) b.items.push({ id: b.nextId++, kind: ITEMS[Math.floor(rnd(b) * ITEMS.length)], pos: { ...pos } });
 }
 /** A hit: the shield takes it first, then a heart. `shot`: a road shooter's hit (the field has already said 'hurt'). */
 function hurt(b: BreakState, pos: Vec2, shot: boolean) {
@@ -192,7 +194,7 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
     pos: ctx.pos, heading: ctx.heading, speed: ctx.speed, crushTier: v.crushTier, ab: ctx.abilities,
     safe: () => f.invulnSec > 0,
     hurtYou: () => { f.invulnSec = HIT_INVULN_SEC; hurt(b, ctx.pos, false); },
-    killed: (m, drops) => { b.zaps += 1; if (drops && MONSTERS[m.kind].tier >= 2) maybeDrop(b, m.pos); },
+    killed: (m, drops) => { b.zaps += 1; if (m.golden || (drops && MONSTERS[m.kind].tier >= 2)) maybeDrop(b, m.pos, m.golden); },
   };
   // Fire.
   b.fireCd = Math.max(0, b.fireCd - dt);

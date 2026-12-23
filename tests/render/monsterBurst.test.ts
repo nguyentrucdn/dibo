@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { BURST } from '../../src/render/fight/monsterFx';
+import { BURST } from '../../src/render/fight/burst';
 import { MONSTERS } from '../../src/game/battle/battle';
 
 describe('monster bursts', () => {

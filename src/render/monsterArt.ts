@@ -1,4 +1,7 @@
+import type { Skin } from '../game/looks';
 import type { MonsterKind } from '../game/quests/types';
+import { BURST } from './fight/burst';
+import { gild, recolor, shiftHue } from './recolor';
 
 /**
  * Hand-drawn cartoon monster art (SVG, 128×128, family-friendly): soft gradient shading, a glossy shine,
@@ -190,10 +193,27 @@ export const MONSTER_SVG: Record<MonsterKind, string> = {
   ),
 };
 
+/** How far each kind's two other skins are turned round the colour wheel (degrees). Boom bugs stay reddish, and nothing looks like another kind. */
+const TURN: Record<MonsterKind, [number, number] | null> = {
+  slime: [110, 225], ghost: [100, -90], zombie: [45, -55], brute: [-50, 100], king: null, bat: [85, -60], frog: [-60, 110], spider: [-85, 115],
+  splitter: [120, 40], mini: [120, 40], boomBug: [-30, 25], beetle: [-85, 60],
+};
+/** The King only ever looks like himself. */
+const only = (kind: MonsterKind, skin: Skin): Skin => (TURN[kind] ? skin : 0);
+export function monsterSkin(kind: MonsterKind, skin: Skin): string {
+  const s = only(kind, skin);
+  return s === 'gold' ? gild(MONSTER_SVG[kind]) : s === 0 ? MONSTER_SVG[kind] : recolor(MONSTER_SVG[kind], TURN[kind]![s - 1]);
+}
+/** What it bursts into, in its own colour. */
+export function monsterColor(kind: MonsterKind, skin: Skin): number {
+  const s = only(kind, skin), base = BURST[kind].color;
+  return s === 'gold' ? 0xffc107 : s === 0 ? base : parseInt(shiftHue(`#${base.toString(16).padStart(6, '0')}`, TURN[kind]![s - 1]).slice(1), 16);
+}
+
 /** Texture key for a monster's art. */
-export const monsterTexture = (kind: MonsterKind) => `monster-${kind}`;
+export const monsterTexture = (kind: MonsterKind, skin: Skin = 0) => { const s = only(kind, skin); return `monster-${kind}${s === 0 ? '' : `-${s}`}`; };
 /** The art as a data URI the Phaser loader can rasterise. */
-export const monsterDataUri = (kind: MonsterKind) => `data:image/svg+xml;base64,${btoa(MONSTER_SVG[kind])}`;
+export const monsterDataUri = (kind: MonsterKind, skin: Skin = 0) => `data:image/svg+xml;base64,${btoa(monsterSkin(kind, skin))}`;
 
 /** Per-kind idle motion: squash/stretch, bob and sway, from time t (s) and a per-monster phase. */
 export function monsterPose(kind: MonsterKind, t: number, phase: number): { sx: number; sy: number; dy: number; rot: number; alpha: number } {
