@@ -862,7 +862,10 @@ export class RunScene extends Phaser.Scene {
       // Frozen (an EMP, or the ice-cream van's shots): a cold tint.
       if (m.golden) {
         const p = m.pos, r = 5.4 * MONSTERS[m.kind].size;
-        disc(this.dyn.fillStyle(0xffd54f, 0.28 + 0.1 * Math.sin(t * 5)), p.x, p.y, r);
+        // Rays turning behind it, so it stands out on any map.
+        this.dyn.fillStyle(0xff9800, 0.75);
+        for (let i = 0; i < 8; i++) { const a = t * 0.9 + (i * Math.PI) / 4, far = r * 1.75; this.dyn.fillTriangle(p.x + Math.cos(a) * far, p.y + Math.sin(a) * far, p.x + Math.cos(a + 0.24) * r * 0.6, p.y + Math.sin(a + 0.24) * r * 0.6, p.x + Math.cos(a - 0.24) * r * 0.6, p.y + Math.sin(a - 0.24) * r * 0.6); }
+        disc(this.dyn.fillStyle(0xffeb3b, 0.55 + 0.15 * Math.sin(t * 5)), p.x, p.y, r);
         if (Math.random() < dt * 5) this.fx.sparks({ x: p.x + (Math.random() - 0.5) * r * 1.6, y: p.y + (Math.random() - 0.5) * r * 1.6 }, 0xffe082, 2);
       }
       const cold = (m.stunSec ?? 0) > 0 || ((m as Partial<BMonster>).frozenSec ?? 0) > 0;
