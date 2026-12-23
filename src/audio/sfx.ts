@@ -5,7 +5,7 @@
 export type SfxName =
   | 'turret' | 'mortar' | 'whistle' | 'blast' | 'pew' | 'railCharge' | 'rail' | 'zapCharge' | 'zap'
   | 'plasma' | 'pop' | 'boom' | 'clank' | 'shield' | 'ding' | 'pickup' | 'beep' | 'fanfare' | 'sad'
-  | 'deliver' | 'count' | 'go' | 'woof' | 'bump' | 'launch' | 'dash' | 'emp' | 'decoy' | 'slam';
+  | 'deliver' | 'count' | 'go' | 'woof' | 'bump' | 'launch' | 'dash' | 'emp' | 'decoy' | 'slam' | 'rev' | 'hiss' | 'hum' | 'clonk';
 
 /** At most this many copies of one sound play at once (16 turrets must not become a wall of noise). */
 export const MAX_VOICES = 3;
@@ -197,6 +197,19 @@ export class Sfx {
       case 'decoy':       // a cheeky blip-blip
         this.tone(ctx, 'square', 520, 780, t, 0.08, 0.1 * v); this.tone(ctx, 'square', 780, 1040, t + 0.1, 0.1, 0.1 * v);
         return 0.2;
+      case 'rev':         // a Rammer about to go
+        for (let i = 0; i < 3; i++) this.tone(ctx, 'sawtooth', 70 + i * 25, 150 + i * 60, t + i * 0.3, 0.32, 0.16 * v);
+        this.noise(ctx, 'lowpass', 300, 1100, t, 1, 0.2 * v);
+        return 1;
+      case 'hiss':        // a rocket coming your way
+        this.noise(ctx, 'highpass', 2200, 5200, t, 0.8, 0.28 * v); this.tone(ctx, 'sawtooth', 320, 140, t, 0.4, 0.06 * v);
+        return 0.8;
+      case 'hum':         // a Shield tower's coil
+        this.tone(ctx, 'sine', 96, 100, t, 1.8, 0.14 * v); this.tone(ctx, 'triangle', 192, 201, t, 1.8, 0.05 * v);
+        return 1.8;
+      case 'clonk':       // goo off a Beetle's shell
+        this.tone(ctx, 'triangle', 410, 300, t, 0.14, 0.4 * v); this.tone(ctx, 'square', 830, 640, t, 0.05, 0.08 * v);
+        return 0.14;
       case 'sad':         // didn't make it
         [392, 370, 349, 294].forEach((f, i) => this.tone(ctx, 'triangle', f, f * (i === 3 ? 0.9 : 1), t + i * 0.22, i === 3 ? 0.6 : 0.2, 0.25 * v));
         return 1.3;

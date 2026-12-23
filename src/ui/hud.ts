@@ -180,13 +180,17 @@ export class HudScene extends Phaser.Scene {
   }
 
   /** A big centred message that fades after 1.5 s (Survival's "IFV!" / "Lost the IFV — back to a Car"). */
-  showBanner(text: string) {
+  /** A tip about a new enemy: smaller and higher than a banner, so it doesn't cover the fight, and it stays long enough to read. */
+  showTip(text: string) { this.showBanner(text, 2600, 0.58, 0.23); }
+
+  /** `holdMs`: how long it stays before it fades. `size`: its scale; `y`: how far down the screen. */
+  showBanner(text: string, holdMs = 1100, size = 1, y = 0.3) {
     if (!this.arsBanner?.scene) return;
     const W = this.scale.width;
     this.tweens.killTweensOf(this.arsBanner);
-    this.arsBanner.setText(text).setScale(1).setAlpha(1).setVisible(true).setPosition(W / 2, this.scale.height * 0.3);
-    this.arsBanner.setScale(Math.min(1, (W - 24) / this.arsBanner.width));   // long lines fit a phone
-    this.tweens.add({ targets: this.arsBanner, alpha: 0, delay: 1100, duration: 400, onComplete: () => this.arsBanner.setVisible(false) });
+    this.arsBanner.setText(text).setAlign('center').setScale(1).setAlpha(1).setVisible(true).setPosition(W / 2, this.scale.height * y);
+    this.arsBanner.setScale(Math.min(size, (W - 24) / this.arsBanner.width));   // long lines fit a phone
+    this.tweens.add({ targets: this.arsBanner, alpha: 0, delay: holdMs, duration: 400, onComplete: () => this.arsBanner.setVisible(false) });
   }
 
   /** A short note in the middle under the top bar, such as "Loading map…" (null hides it). */
@@ -409,9 +413,13 @@ export class HudScene extends Phaser.Scene {
     const f = s.quest.fight, pup = s.quest.pup;
     // Survival: shooters show as red blips so you can steer clear.
     const shooters = s.quest.kind === 'survival' || s.quest.kind === 'breakthrough' ? s.quest.enemies?.enemies ?? [] : [];
-    if (!f && !pup && !shooters.length) return;
+    const rockets = s.quest.enemies?.rockets ?? [], hunters = s.quest.arsenal?.monsters ?? [];
+    if (!f && !pup && !shooters.length && !rockets.length && !hunters.length) return;
     this.radarBase(s.vehicle.pos, s.vehicle.heading, camRot, narrow, (at, R) => {
       for (const e of shooters) { const b = at(e.pos); g.fillStyle(0xff5252, b.rim ? 0.5 : 1).fillCircle(b.x, b.y, 3); }
+      // Survival's monsters: smaller and orange. Rockets: small white dots.
+      for (const m of hunters) { const b = at(m.pos); g.fillStyle(0xffa726, b.rim ? 0.5 : 1).fillCircle(b.x, b.y, 2.4); }
+      for (const r of rockets) { const b = at(r.pos); g.fillStyle(0xffffff, 1).fillCircle(b.x, b.y, 1.6); }
       if (pup) {
         if (pup.woof) {
           const w = at(pup.woof.pos), r = 4 + (1 - pup.woof.ttl / 2.5) * 6;

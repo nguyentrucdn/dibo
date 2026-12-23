@@ -145,6 +145,49 @@ export const MONSTER_SVG: Record<MonsterKind, string> = {
       '<path d="M57 63 Q64 68 71 63" fill="none" stroke="#3a0d07" stroke-width="3" stroke-linecap="round"/>' +
       '<path d="M60 64 l-1 5 M68 64 l1 5" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>',
   ),
+  splitter: svg(
+    radial('g', [[0, '#d5fff4'], [0.45, '#4fdcbd'], [1, '#0f7a68']]) + radial('i', [[0, '#f0fffb'], [1, '#7ff0d6']]),
+    shadow +
+      // A see-through jelly with three little ones squashed inside, ready to get out.
+      '<path d="M10 92 C8 66 20 50 34 44 C38 24 52 14 66 16 C84 16 94 28 96 44 C112 50 122 68 118 92 C116 110 98 113 64 113 C30 113 12 110 10 92 Z" fill="url(#g)" stroke="#07473c" stroke-width="4"/>' +
+      '<circle cx="64" cy="44" r="21" fill="url(#i)" stroke="#0f7a68" stroke-width="2.5"/><circle cx="38" cy="82" r="21" fill="url(#i)" stroke="#0f7a68" stroke-width="2.5"/><circle cx="90" cy="82" r="21" fill="url(#i)" stroke="#0f7a68" stroke-width="2.5"/>' +
+      eye(57, 42, 6, 1) + eye(71, 42, 6, -1) + eye(31, 80, 6, 1) + eye(45, 80, 6, -1) + eye(83, 80, 6, 1) + eye(97, 80, 6, -1) +
+      '<path d="M58 54 Q64 59 70 54 M32 92 Q38 97 44 92 M84 92 Q90 97 96 92" fill="none" stroke="#07473c" stroke-width="3" stroke-linecap="round"/>' +
+      shine(30, 58),
+  ),
+  mini: svg(
+    radial('g', [[0, '#f0fffb'], [0.45, '#5fe6c8'], [1, '#12907a']]),
+    shadow +
+      `<path d="${blob}" fill="url(#g)" stroke="#07473c" stroke-width="6"/>` +
+      shine(40, 48) + eye(46, 70, 14, 1) + eye(82, 70, 14, -1) + blush(92) +
+      '<path d="M56 92 Q64 100 72 92" fill="none" stroke="#07473c" stroke-width="5" stroke-linecap="round"/>',
+  ),
+  boomBug: svg(
+    radial('g', [[0, '#ffc1b0'], [0.45, '#f0402c'], [1, '#8a1208']]),
+    shadow +
+      // Six stubby legs, a round red body, and a fuse where a tail should be.
+      '<path d="M26 92 l-14 10 M24 78 l-16 2 M34 104 l-8 12 M102 92 l14 10 M104 78 l16 2 M94 104 l8 12" stroke="#3a0d07" stroke-width="6" stroke-linecap="round"/>' +
+      '<path d="M66 30 Q66 14 82 14 Q94 14 96 4" fill="none" stroke="#3a2a18" stroke-width="7" stroke-linecap="round"/><path d="M66 30 Q66 14 82 14 Q94 14 96 4" fill="none" stroke="#e8cf9a" stroke-width="3.5" stroke-linecap="round"/>' +
+      '<circle cx="64" cy="72" r="42" fill="url(#g)" stroke="#3a0d07" stroke-width="4"/>' +
+      '<rect x="52" y="24" width="24" height="12" rx="4" fill="#5d5148" stroke="#2a211b" stroke-width="3"/>' +
+      '<circle cx="32" cy="60" r="6" fill="#5a0d06" opacity="0.75"/><circle cx="96" cy="60" r="6" fill="#5a0d06" opacity="0.75"/><circle cx="36" cy="92" r="5" fill="#5a0d06" opacity="0.75"/><circle cx="92" cy="92" r="5" fill="#5a0d06" opacity="0.75"/>' +
+      shine(44, 46) + eye(50, 70, 11, 1) + eye(78, 70, 11, -1) +
+      '<path d="M38 56 L58 60 M90 56 L70 60" stroke="#3a0d07" stroke-width="5" stroke-linecap="round"/>' +
+      '<path d="M50 92 Q64 102 78 92 Z" fill="#fff" stroke="#3a0d07" stroke-width="3" stroke-linejoin="round"/>',
+  ),
+  beetle: svg(
+    radial('g', [[0, '#d6e8ff'], [0.4, '#4a7fe8'], [1, '#132a78']]) + radial('h', [[0, '#6f86c9'], [1, '#1c2752']]),
+    shadow +
+      '<path d="M22 72 L6 62 M20 86 L4 90 M28 100 L14 112 M106 72 L122 62 M108 86 L124 90 M100 100 L114 112" stroke="#0d1538" stroke-width="7" stroke-linecap="round"/>' +
+      // A head with a branching horn, low under a shiny shell.
+      '<path d="M58 34 L58 16 L44 6 M70 34 L70 16 L84 6 M58 16 L70 16" fill="none" stroke="#0d1538" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<path d="M16 88 C14 56 34 34 64 34 C94 34 114 56 112 88 C110 108 92 112 64 112 C36 112 18 108 16 88 Z" fill="url(#g)" stroke="#0d1538" stroke-width="4.5"/>' +
+      '<path d="M64 34 L64 66" stroke="#0d1538" stroke-width="3.5"/><path d="M34 52 Q42 42 54 40" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" opacity="0.8"/>' +
+      '<path d="M30 88 Q32 64 64 64 Q96 64 98 88 Q94 106 64 106 Q34 106 30 88 Z" fill="url(#h)" stroke="#0d1538" stroke-width="3.5"/>' +
+      eye(50, 84, 10, 1) + eye(78, 84, 10, -1) +
+      '<path d="M38 72 L58 78 M90 72 L70 78" stroke="#0d1538" stroke-width="5" stroke-linecap="round"/>' +
+      '<path d="M56 99 L72 99" stroke="#d6e8ff" stroke-width="3.5" stroke-linecap="round"/>',
+  ),
 };
 
 /** Texture key for a monster's art. */
@@ -163,6 +206,12 @@ export function monsterPose(kind: MonsterKind, t: number, phase: number): { sx: 
     case 'brute': return { sx: 1 + Math.max(0, w) * 0.04, sy: 1 - Math.max(0, w) * 0.05, dy: -Math.abs(Math.sin(t * 3 + phase)) * 0.4, rot: 0, alpha: 1 };
     // Flapping: the wings beat (squash across) while it bobs in the air.
     case 'bat': return { sx: 1 + Math.sin(t * 18 + phase) * 0.09, sy: 1 - Math.sin(t * 18 + phase) * 0.04, dy: 0.1 + Math.sin(t * 4 + phase) * 0.45, rot: Math.sin(t * 3 + phase) * 0.08, alpha: 1 };
+    // Three of them pushing from inside: it wobbles both ways at once.
+    case 'splitter': return { sx: 1 + w * 0.09, sy: 1 + Math.sin(t * 7.3 + phase) * 0.07, dy: 0, rot: Math.sin(t * 2.6 + phase) * 0.05, alpha: 1 };
+    case 'mini': return { sx: 1 + w * 0.06, sy: 1 - w * 0.06, dy: -Math.abs(Math.sin(t * 8 + phase)) * 0.5, rot: 0, alpha: 1 };
+    // Scurrying.
+    case 'boomBug': return { sx: 1, sy: 1, dy: -Math.abs(Math.sin(t * 9 + phase)) * 0.2, rot: Math.sin(t * 12 + phase) * 0.07, alpha: 1 };
+    case 'beetle': return { sx: 1, sy: 1, dy: 0, rot: Math.sin(t * 4 + phase) * 0.03, alpha: 1 };
     // A frog breathes: a slow puff of the throat.
     case 'frog': return { sx: 1 + Math.max(0, Math.sin(t * 2.5 + phase)) * 0.06, sy: 1 - Math.max(0, Math.sin(t * 2.5 + phase)) * 0.04, dy: 0, rot: 0, alpha: 1 };
     // A spider scuttles: quick little shakes.

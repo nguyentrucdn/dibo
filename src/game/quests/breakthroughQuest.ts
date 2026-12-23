@@ -25,6 +25,8 @@ export const breakthrough: QuestDef = {
     };
   },
   onArrive(q, stop) { stop.status = 'done'; q.over = 'complete'; return {}; },
+  stuck(q) { return q.breakthrough!.stuckSec > 0; },
+  unstick(q) { q.breakthrough!.stuckSec = 0; },
   mods(q) { return breakMods(q.breakthrough!); },
   tick(q, dt, env, ctx) {
     q.counters.sec += dt;

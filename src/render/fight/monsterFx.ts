@@ -13,6 +13,8 @@ export const BURST: Record<MonsterKind, { color: number; style: Style }> = {
   ghost: { color: 0xcfd8ff, style: 'wisp' }, bat: { color: 0x8e5bd0, style: 'puff' },
   zombie: { color: 0x9e8b6a, style: 'puff' }, spider: { color: 0x6d5a7e, style: 'puff' },
   brute: { color: 0x8d7b68, style: 'rocks' }, king: { color: 0xffca28, style: 'royal' },
+  splitter: { color: 0x26c6a6, style: 'goo' }, mini: { color: 0x26c6a6, style: 'goo' },
+  boomBug: { color: 0xe53935, style: 'puff' }, beetle: { color: 0x3f6fd8, style: 'puff' },
 };
 
 /** Extra scale, lift (m, up on screen) and alpha for a sprite this frame. */

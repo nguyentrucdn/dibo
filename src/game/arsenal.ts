@@ -1,10 +1,15 @@
 import type { Vec2 } from '../map/types';
 import { surfaceAt } from '../map/spatial';
-import { SHOTS_AT, cooldownFor } from './battle/battle';
+import type { Abilities } from './abilities';
+import { MONSTERS, SHOTS_AT, cooldownFor } from './battle/battle';
+import type { Web } from './battle/types';
 import type { BShot } from './breakthrough';
-import type { Enemy, EnemyField } from './enemies';
+import { HIT_INVULN_SEC, type Enemy, type EnemyField } from './enemies';
 import { pushFx, type Fx } from './fx';
+import { shieldOf } from './newEnemies';
+import { shootRocket } from './rockets';
 import type { Poof, QuestEnv } from './quests/types';
+import { clonks, hurtStreetMonster, monsterAt, type StreetCtx, type StreetMonster } from './streetMonsters';
 
 /**
  * Survival's arsenal: the vehicle ladder (scooter → car → IFV → MBT), the gun, missiles and bombs, and the
@@ -40,11 +45,15 @@ export type Arsenal = {
   fireCd: number; kills: number; nextId: number; seed: number;
   /** What happened, for effects and sound only. */
   fx: Fx[];
+  /** Monsters in the streets, spiders' webs and how long one still holds you, seconds to the next monster, and their own random numbers. */
+  monsters: StreetMonster[]; webs: Web[]; stuckSec: number; monsterIn: number; monsterSeed: number;
   /** An upgrade or drop-back message; a new object each time, cleared after BANNER_SEC. */
   banner: { text: string; sec: number } | null;
 };
 
 export const BOOST_SEC = 10, UPGRADE_AFTER_SEC = 75, AMMO_CAP = 9, AMMO_PER_ITEM = 3, GUN_MAX = 4;
+/** Survival's monsters: the first comes after a while, then one every few seconds. */
+export const MONSTER_FIRST_SEC = 45, MONSTER_EVERY_SEC = 8;
 export const SPEED_BOOST = 1.4, BANNER_SEC = 1.5, STREET_ITEM_SEC = 20;
 
 export const DROP_WEIGHTS: [ArsItemKind, number][] = [
@@ -66,6 +75,7 @@ export const newArsenal = (seed: number): Arsenal => ({
   boosts: { armour: 0, speed: 0, rapid: 0 }, tierSec: 0, streetIn: STREET_ITEM_SEC,
   items: [], shots: [], missileList: [], bombList: [], poofs: [],
   fireCd: 0, kills: 0, nextId: 1, seed: seed >>> 0 || 1, fx: [], banner: null,
+  monsters: [], webs: [], stuckSec: 0, monsterIn: MONSTER_FIRST_SEC, monsterSeed: (seed ^ 0x5f356495) >>> 0 || 1,
 });
 
 /** Move to `tier` with full hearts and a fresh 75 s clock; the banner says whether it was up or down. */
@@ -117,7 +127,7 @@ const SHOT_SPEED = 40, SHOT_RANGE_M = 60, MUZZLE_M = 3, SPREAD = 0.14, HIT_R = 3
 const MISSILE_SPEED = 50, MISSILE_TURN = 4, MISSILE_RANGE_M = 80;
 
 /** `special`: SPECIAL tapped this frame. `swap`: SPECIAL held long enough to switch the loaded special. */
-export type ArsCtx = { pos: Vec2; heading: number; fire: boolean; special: boolean; swap: boolean };
+export type ArsCtx = { pos: Vec2; heading: number; fire: boolean; special: boolean; swap: boolean; speed?: number; abilities?: Abilities };
 
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 /** The arsenal's own random numbers. */
@@ -132,22 +142,44 @@ export function killShooter(a: Arsenal, f: EnemyField, e: Enemy): void {
   if (arsRnd(a) < DROP_CHANCE) a.items.push({ id: a.nextId++, kind: rollItem(arsRnd(a)), pos: { ...e.pos } });
 }
 
-/** A shooter takes `n` hit points of damage. */
-export function damageShooter(a: Arsenal, f: EnemyField, e: Enemy, n: number) {
+/** A shooter takes `n` hit points of damage, unless a Shield tower protects it. */
+export function damageShooter(a: Arsenal, f: EnemyField, e: Enemy, n: number, shielded = !!shieldOf(f, e)) {
+  if (shielded) { pushFx(a.fx, { k: 'shielded', pos: { ...e.pos } }); return; }
   e.hp = (e.hp ?? 1) - n;
   if (e.hp <= 0) killShooter(a, f, e);
   else pushFx(a.fx, { k: 'ding', pos: { ...e.pos } });
 }
 
+/** What monsters need to know about you, and what happens when one gets you or you get it. */
+export const streetCtx = (a: Arsenal, f: EnemyField, ctx: ArsCtx): StreetCtx => ({
+  pos: ctx.pos, heading: ctx.heading, speed: ctx.speed ?? 0, crushTier: tierDef(a).crushTier, ab: ctx.abilities,
+  // Out of hearts on the scooter: it's over, nothing more to lose.
+  safe: () => f.invulnSec > 0 || a.hearts <= 0,
+  hurtYou: () => {
+    f.invulnSec = HIT_INVULN_SEC;
+    if (a.boosts.armour <= 0) pushFx(a.fx, { k: 'hurt', pos: { ...ctx.pos } });
+    hurtArsenal(a, ctx.pos);
+  },
+  killed: (m, drops) => {
+    a.kills += 1;
+    if (drops && MONSTERS[m.kind].tier >= 2 && arsRnd(a) < DROP_CHANCE) a.items.push({ id: a.nextId++, kind: rollItem(arsRnd(a)), pos: { ...m.pos } });
+  },
+});
+
 /** Everything within `r` of `pos` takes `dmg` (each kill rolls its own drop). */
-function blast(a: Arsenal, f: EnemyField, pos: Vec2, r: number, dmg: number) {
+function blast(a: Arsenal, f: EnemyField, pos: Vec2, r: number, dmg: number, street: StreetCtx) {
   pushFx(a.fx, { k: 'blast', pos: { ...pos }, r });
-  for (const e of f.enemies.filter(x => dist(x.pos, pos) <= r)) damageShooter(a, f, e, dmg);
+  // Who's protected is settled before anyone is hurt: a tower falling in this blast still covered its machines.
+  const hit = f.enemies.filter(x => dist(x.pos, pos) <= r).map(e => ({ e, shielded: !!shieldOf(f, e) }));
+  const soft = a.monsters.filter(m => !m.hop && dist(m.pos, pos) <= r);
+  for (const { e, shielded } of hit) damageShooter(a, f, e, dmg, shielded);
+  // A Boom bug going off may have taken the next one already.
+  for (const m of soft) if (a.monsters.includes(m)) hurtStreetMonster(a, m, dmg, street);
 }
 
-function nearestShooter(f: EnemyField, p: Vec2, maxM: number): Enemy | null {
-  let best: Enemy | null = null, bd = maxM;
-  for (const e of f.enemies) { const d = dist(e.pos, p); if (d <= bd) { bd = d; best = e; } }
+function nearestTarget(a: Arsenal, f: EnemyField, p: Vec2, maxM: number): { pos: Vec2 } | null {
+  let best: { pos: Vec2 } | null = null, bd = maxM;
+  for (const e of [...f.enemies, ...a.monsters]) { const d = dist(e.pos, p); if (d <= bd) { bd = d; best = e; } }
   return best;
 }
 
@@ -167,7 +199,7 @@ function fireSpecial(a: Arsenal, ctx: ArsCtx) {
 /** One step of Survival's fighting: the gun, missiles and bombs, hits, kills and drops. */
 export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv, ctx: ArsCtx): void {
   const solid = (p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
-  const t = tierDef(a);
+  const t = tierDef(a), street = streetCtx(a, f, ctx);
   a.poofs = a.poofs.map(p => ({ ...p, ttl: p.ttl - dt })).filter(p => p.ttl > 0);
   if (ctx.swap && a.missiles > 0 && a.bombs > 0) a.special = a.special === 'missiles' ? 'bombs' : 'missiles';
   if (ctx.special) fireSpecial(a, ctx);
@@ -190,6 +222,9 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
       const st = Math.min(1, travel); travel -= st;
       s.pos = { x: s.pos.x + s.dir.x * st, y: s.pos.y + s.dir.y * st }; s.flownM += st;
       if (s.flownM > CLEAR_M && solid(s.pos)) { pushFx(a.fx, { k: 'splash', pos: { ...s.pos }, dir: Math.atan2(s.dir.y, s.dir.x) }); return false; }
+      if (shootRocket(f, s.pos)) return false;
+      const mon = monsterAt(a, s.pos);
+      if (mon) { if (!clonks(a, mon, s.dir)) hurtStreetMonster(a, mon, s.power, street); return false; }
       const e = f.enemies.find(x => dist(x.pos, s.pos) <= HIT_R);
       if (e) { damageShooter(a, f, e, s.power); return false; }
     }
@@ -197,7 +232,7 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
   });
   // Missiles turn toward the nearest shooter in reach, and go off on contact, on a wall, or at the end of their range.
   a.missileList = a.missileList.filter(m => {
-    const target = nearestShooter(f, m.pos, MISSILE_SEEK_M);
+    const target = nearestTarget(a, f, m.pos, MISSILE_SEEK_M);
     if (target) {
       const want = Math.atan2(target.pos.y - m.pos.y, target.pos.x - m.pos.x), have = Math.atan2(m.dir.y, m.dir.x);
       const diff = Math.atan2(Math.sin(want - have), Math.cos(want - have));
@@ -209,16 +244,16 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
     while (travel > 0) {
       const st = Math.min(1, travel); travel -= st;
       m.pos = { x: m.pos.x + m.dir.x * st, y: m.pos.y + m.dir.y * st };
-      if (solid(m.pos) || f.enemies.some(x => dist(x.pos, m.pos) <= HIT_R)) { blast(a, f, m.pos, MISSILE_R, MISSILE_DMG); return false; }
+      if (solid(m.pos) || f.enemies.some(x => dist(x.pos, m.pos) <= HIT_R) || monsterAt(a, m.pos)) { blast(a, f, m.pos, MISSILE_R, MISSILE_DMG, street); return false; }
     }
-    if (m.leftM <= 0) { blast(a, f, m.pos, MISSILE_R, MISSILE_DMG); return false; }
+    if (m.leftM <= 0) { blast(a, f, m.pos, MISSILE_R, MISSILE_DMG, street); return false; }
     return true;
   });
   // Bombs: off when the fuse runs out or a shooter comes within reach.
   a.bombList = a.bombList.filter(b => {
     b.fuse -= dt;
-    if (b.fuse > 0 && !f.enemies.some(x => dist(x.pos, b.pos) <= BOMB_TOUCH_M)) return true;
-    blast(a, f, b.pos, BOMB_R, BOMB_DMG);
+    if (b.fuse > 0 && !f.enemies.some(x => dist(x.pos, b.pos) <= BOMB_TOUCH_M) && !a.monsters.some(x => !x.hop && dist(x.pos, b.pos) <= BOMB_TOUCH_M)) return true;
+    blast(a, f, b.pos, BOMB_R, BOMB_DMG, street);
     return false;
   });
 }

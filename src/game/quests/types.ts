@@ -8,13 +8,15 @@ import type { Abilities, SkillId } from '../abilities';
 
 export type QuestKind = 'classic' | 'batch' | 'combo' | 'fight' | 'taxi' | 'pup' | 'race' | 'survival' | 'breakthrough';
 
-export type MonsterKind = 'slime' | 'ghost' | 'zombie' | 'brute' | 'king' | 'bat' | 'frog' | 'spider';
+export type MonsterKind = 'slime' | 'ghost' | 'zombie' | 'brute' | 'king' | 'bat' | 'frog' | 'spider' | 'splitter' | 'mini' | 'boomBug' | 'beetle';
 /**
  * `next`: road node it's walking to (−1 = not chosen yet). `cd`: seconds until a frog's next hop or a spider's next web.
  * `stunSec`: stopped by an EMP for this long (solo only).
  * `hop`: a frog in the air, from → to, with `leftSec` to go (it can't be hit or touch anyone until it lands).
  */
-export type Monster = { id: number; kind: MonsterKind; pos: Vec2; hp: number; next: number; cd?: number; stunSec?: number; hop?: { from: Vec2; to: Vec2; leftSec: number } };
+export type Monster = { id: number; kind: MonsterKind; pos: Vec2; hp: number; next: number; cd?: number; stunSec?: number; hop?: { from: Vec2; to: Vec2; leftSec: number };
+  /** A Boom bug's burning fuse (s left), where a Beetle's armour faces (rad), and how long a Splitter's small ones can't hurt you. */
+  fuse?: number; face?: number; harmlessSec?: number };
 /** `by`: id of the player who fired it (their zap if it lands). `high`: it has flown over a rooftop, so only flying monsters can be hit now. */
 export type Shot = { pos: Vec2; dir: Vec2; leftM: number; big?: boolean; power: number; by: string; high?: boolean };
 export type PowerUp = { id: number; pos: Vec2; ttl: number };

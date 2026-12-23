@@ -84,13 +84,14 @@ function emp(q: QuestState, pos: Vec2) {
     for (const e of f.enemies) {
       if (!inside(e.pos)) continue;
       e.frozenSec = Math.max(e.frozenSec ?? 0, freezeSec);
-      e.aim = undefined; e.zap = undefined; e.burst = 0; e.cd = Math.max(e.cd, 1);
+      e.aim = undefined; e.zap = undefined; e.burst = 0; e.ram = undefined; e.cd = Math.max(e.cd, 1);
     }
     f.bullets = f.bullets.filter(b => !inside(b.pos));
     f.melons = f.melons.filter(m => !inside(m.to));
+    f.rockets = f.rockets.filter(r => !inside(r.pos));
   }
-  for (const m of [...(q.breakthrough?.monsters ?? []), ...(q.fight?.monsters ?? [])]) if (inside(m.pos)) m.stunSec = m.kind === 'king' ? bossSec : freezeSec;
-  if (q.fight) q.fight.webs = q.fight.webs.filter(w => !inside(w.pos));
+  for (const m of [...(q.breakthrough?.monsters ?? []), ...(q.arsenal?.monsters ?? []), ...(q.fight?.monsters ?? [])]) if (inside(m.pos)) m.stunSec = m.kind === 'king' ? bossSec : freezeSec;
+  for (const s of [q.fight, q.breakthrough, q.arsenal]) if (s) s.webs = s.webs.filter(w => !inside(w.pos));
 }
 
 /** Deflect stopped something: the first time, the recharge gets shorter. */

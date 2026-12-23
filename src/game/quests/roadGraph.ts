@@ -1,19 +1,25 @@
-import { mapCache } from '../../map/mapCaches';
 import type { MapData, Vec2 } from '../../map/types';
 
 /** Street network: every road point is a node; roads join where they share a point (OSM shared nodes). */
 export type RoadGraph = { nodes: Vec2[]; adj: { to: number; len: number }[][]; grid: Map<string, number[]>; cell: number };
 
 const CELL = 25;
-const graphs = mapCache<MapData, RoadGraph>();
+/** What it takes to carry on where the last build stopped: roads done so far, and each point's node. */
+type Built = { g: RoadGraph; roads: number; ids: Map<string, number> };
+const graphs = new WeakMap<MapData, Built>();
 const d = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 const gkey = (cx: number, cy: number) => `${cx},${cy}`;
 
+/**
+ * The map's street network, worked out once. The endless map only ever adds roads: those join the same network, so a new
+ * piece costs its own size and node numbers stay good. (A new object each time, so whatever was worked out from it is redone.)
+ */
 export function roadGraph(map: MapData): RoadGraph {
   const hit = graphs.get(map);
-  if (hit) return hit;
-  const g: RoadGraph = { nodes: [], adj: [], grid: new Map(), cell: CELL };
-  const ids = new Map<string, number>();
+  if (hit && hit.roads === map.roads.length) return hit.g;
+  const more = hit && hit.roads < map.roads.length ? hit : null;
+  const g: RoadGraph = more ? { ...more.g } : { nodes: [], adj: [], grid: new Map(), cell: CELL };
+  const ids = more?.ids ?? new Map<string, number>();
   const node = (p: Vec2) => {
     const k = `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
     let i = ids.get(k);
@@ -24,13 +30,13 @@ export function roadGraph(map: MapData): RoadGraph {
     }
     return i;
   };
-  for (const r of map.roads) for (let i = 0; i + 1 < r.pts.length; i++) {
+  for (let k = more?.roads ?? 0; k < map.roads.length; k++) for (let r = map.roads[k], i = 0; i + 1 < r.pts.length; i++) {
     const a = node(r.pts[i]), b = node(r.pts[i + 1]);
     if (a === b || g.adj[a].some(e => e.to === b)) continue;
     const len = d(g.nodes[a], g.nodes[b]);
     g.adj[a].push({ to: b, len }); g.adj[b].push({ to: a, len });
   }
-  graphs.set(map, g);
+  graphs.set(map, { g, roads: map.roads.length, ids });
   return g;
 }
 
@@ -54,8 +60,8 @@ export function flowField(g: RoadGraph, target: number): Float64Array {
   return multiField(g, [target]);
 }
 
-/** Road distance from every node to the nearest of `targets`. */
-function multiField(g: RoadGraph, targets: number[]): Float64Array {
+/** Road distance from every node to the nearest of `targets` (left out: nodes farther than `maxM`). */
+function multiField(g: RoadGraph, targets: number[], maxM = Infinity): Float64Array {
   const dist = new Float64Array(g.nodes.length).fill(Infinity);
   const heap: [number, number][] = [];
   const push = (e: [number, number]) => {
@@ -78,6 +84,7 @@ function multiField(g: RoadGraph, targets: number[]): Float64Array {
   for (const t of targets) { dist[t] = 0; push([0, t]); }
   while (heap.length) {
     const [dd, u] = pop();
+    if (dd > maxM) break;
     if (dd > dist[u]) continue;
     for (const e of g.adj[u]) { const nd = dd + e.len; if (nd < dist[e.to]) { dist[e.to] = nd; push([nd, e.to]); } }
   }
@@ -87,11 +94,11 @@ function multiField(g: RoadGraph, targets: number[]): Float64Array {
 // One field serves every monster heading for the same place(s); kept for the last few target sets
 // (the player, the castle's sides), recomputed only when a target set changes.
 const fields: { g: RoadGraph; key: string; field: Float64Array }[] = [];
-export function flowFieldTo(g: RoadGraph, targets: number[]): Float64Array {
-  const key = targets.join(',');
+export function flowFieldTo(g: RoadGraph, targets: number[], maxM = Infinity): Float64Array {
+  const key = `${targets.join(',')}|${maxM}`;
   const hit = fields.find(f => f.g === g && f.key === key);
   if (hit) return hit.field;
-  const field = multiField(g, targets);
+  const field = multiField(g, targets, maxM);
   fields.unshift({ g, key, field });
   if (fields.length > 4) fields.pop();
   return field;
@@ -104,8 +111,8 @@ type Walker = { pos: Vec2; next: number };
  * Walk along the streets toward the nearest of `targets` (node ids); on reaching one, head straight for
  * `final`. At each node the walker takes the neighbour with the shortest road distance to a target.
  */
-export function stepToward(g: RoadGraph, m: Walker, targets: number[], final: Vec2, speed: number, dt: number, directWithinM = 0): void {
-  const field = flowFieldTo(g, targets);
+export function stepToward(g: RoadGraph, m: Walker, targets: number[], final: Vec2, speed: number, dt: number, directWithinM = 0, maxM = Infinity): void {
+  const field = flowFieldTo(g, targets, maxM);
   let budget = speed * dt;
   for (let guard = 0; budget > 1e-9 && guard < 50; guard++) {
     if (m.next < 0) m.next = nearestNode(g, m.pos);
@@ -130,9 +137,11 @@ export function stepToward(g: RoadGraph, m: Walker, targets: number[], final: Ve
   }
 }
 
+/** Whoever chases you is this near by road; farther streets aren't worth working out on a map that keeps growing. */
+export const CHASE_REACH_M = 1000;
 /** Walk the streets toward the player; once at their node (or within 4 m), go straight for them. */
-export function stepOnRoads(g: RoadGraph, m: Walker, player: Vec2, speed: number, dt: number): void {
-  stepToward(g, m, [nearestNode(g, player)], player, speed, dt, FINAL_APPROACH_M);
+export function stepOnRoads(g: RoadGraph, m: Walker, player: Vec2, speed: number, dt: number, maxM = Infinity): void {
+  stepToward(g, m, [nearestNode(g, player)], player, speed, dt, FINAL_APPROACH_M, maxM);
 }
 
 const mains = new WeakMap<RoadGraph, Uint8Array>();

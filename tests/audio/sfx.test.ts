@@ -51,7 +51,7 @@ describe('sound', () => {
   it('every sound can be played', () => {
     const f = fakeCtx(), s = new Sfx(() => f.ctx);
     s.unlock();
-    for (const n of ['turret', 'mortar', 'whistle', 'blast', 'pew', 'railCharge', 'rail', 'zapCharge', 'zap', 'plasma', 'pop', 'boom', 'clank', 'shield', 'ding', 'pickup', 'beep', 'fanfare', 'sad', 'deliver', 'count', 'go', 'woof', 'bump', 'launch', 'dash', 'emp', 'decoy', 'slam'] as const) {
+    for (const n of ['turret', 'mortar', 'whistle', 'blast', 'pew', 'railCharge', 'rail', 'zapCharge', 'zap', 'plasma', 'pop', 'boom', 'clank', 'shield', 'ding', 'pickup', 'beep', 'fanfare', 'sad', 'deliver', 'count', 'go', 'woof', 'bump', 'launch', 'dash', 'emp', 'decoy', 'slam', 'rev', 'hiss', 'hum', 'clonk'] as const) {
       expect(() => s.play(n)).not.toThrow();
     }
   });

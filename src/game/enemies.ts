@@ -4,19 +4,27 @@ import { pushFx, type Fx } from './fx';
 import { bounceBack, dashing, deflecting, hitDecoy, noteStopped, type Abilities } from './abilities';
 import type { MapData, Vec2 } from '../map/types';
 import type { QuestKind } from './quests/types';
+import { NEW, roomFor } from './newEnemies';
+import type { RoadGraph } from './quests/roadGraph';
+import { stepRockets, type Rocket } from './rockets';
+import { stallRammer, stepRammer } from './rammer';
 import { createRng, type Rng } from './rng';
 
 /**
  * Road shooters: cartoon enemies beside the streets that fire at you while you're in range. Plain data, stepped by
  * `stepEnemies`; every random number comes from the field's own seed, so a run plays the same way for the same seed.
  */
-export type EnemyKind = 'turret' | 'catapult' | 'spinner' | 'sniper' | 'zapper';
+export type EnemyKind = 'turret' | 'catapult' | 'spinner' | 'sniper' | 'zapper' | 'rammer' | 'rocketTruck' | 'shieldTower';
 export const ENEMY: Record<EnemyKind, { rangeM: number; everySec: number }> = {
   turret: { rangeM: 60, everySec: 1.6 },
   catapult: { rangeM: 60, everySec: 3 },
   spinner: { rangeM: 45, everySec: 4 },
   sniper: { rangeM: 60, everySec: 4 },
   zapper: { rangeM: 45, everySec: 5 },
+  // The solo fights only (newEnemies.ts).
+  rammer: { rangeM: NEW.rammer.revAtM, everySec: 0 },
+  rocketTruck: { rangeM: NEW.rocketTruck.rangeM, everySec: NEW.rocketTruck.everySec },
+  shieldTower: { rangeM: NEW.shieldTower.rangeM, everySec: 0 },
 };
 export const HIT_INVULN_SEC = 1.5;
 export const BOLT = { speed: 34, r: 2.2 }, PELLET = { speed: 18, r: 1.3 }, SNIPE = { speed: 60, r: 1.2 };
@@ -37,6 +45,8 @@ export type Enemy = {
   zap?: { a: Vec2; b: Vec2; warnSec: number; beamSec: number; /** This beam has already counted against the decoy. */ decoyHit?: boolean; /** Deflect has already flashed for this beam. */ blocked?: boolean };
   /** Breakthrough: shooters can be destroyed (hit points) and frozen (no firing while it lasts). */
   hp?: number; frozenSec?: number;
+  /** Rammer: what it's doing, for how long, and the way its charge goes (`next`: the street corner it's driving to). */
+  ram?: { state: 'drive' | 'rev' | 'charge' | 'stall'; leftSec: number; dir: number; leftM: number; next: number };
 };
 export type BulletKind = 'bolt' | 'pellet' | 'snipe';
 export type Bullet = { kind: BulletKind; pos: Vec2; vel: Vec2; r: number; leftM: number; flownM: number };
@@ -44,10 +54,10 @@ export type Bullet = { kind: BulletKind; pos: Vec2; vel: Vec2; r: number; leftM:
 export type Melon = { from: Vec2; to: Vec2; leftSec: number };
 /** `graceSec`: nobody fires until it runs out (a run's first seconds, so you can get going). */
 /** `fx`: what happened, for effects and sound only. */
-export type EnemyField = { enemies: Enemy[]; bullets: Bullet[]; melons: Melon[]; invulnSec: number; hits: number; nextId: number; seed: number; graceSec: number; fx: Fx[]; keepSec?: number };
+export type EnemyField = { enemies: Enemy[]; bullets: Bullet[]; melons: Melon[]; /** Rockets in flight (solo fights only). */ rockets: Rocket[]; invulnSec: number; hits: number; nextId: number; seed: number; graceSec: number; fx: Fx[]; keepSec?: number };
 export const START_GRACE_SEC = 3;
 
-export const newField = (seed: number, graceSec = 0): EnemyField => ({ enemies: [], bullets: [], melons: [], invulnSec: 0, hits: 0, nextId: 1, seed: seed >>> 0 || 1, graceSec, fx: [] });
+export const newField = (seed: number, graceSec = 0): EnemyField => ({ enemies: [], bullets: [], melons: [], rockets: [], invulnSec: 0, hits: 0, nextId: 1, seed: seed >>> 0 || 1, graceSec, fx: [] });
 /** The field's own random numbers. */
 const rnd = (f: EnemyField) => { f.seed = (Math.imul(f.seed, 1103515245) + 12345) >>> 0; return f.seed / 2 ** 32; };
 
@@ -57,6 +67,7 @@ export function addEnemy(f: EnemyField, kind: EnemyKind, pos: Vec2): Enemy {
   return e;
 }
 
+/** Deliveries' kinds (Breakthrough and Survival add the new machines to these). */
 export const kindsForLevel = (level: number): EnemyKind[] =>
   (['turret', 'catapult', 'spinner', 'sniper', 'zapper'] as const).filter((_, i) => i < 2 || level >= i + 1);
 export const countForLevel = (level: number) => Math.min(12, 3 + Math.floor((Math.max(1, level) - 1) / 2));
@@ -73,11 +84,11 @@ const shoot = (f: EnemyField, kind: BulletKind, from: Vec2, dir: number, spec: {
 
 /**
  * One step: shooters in range fire (each its own way), shots fly (straight through buildings: no hiding behind them),
- * melons land, beams burn. `_solid` (where buildings are) is no longer used by the shots. Returns `hit` once per hit;
+ * melons land, beams burn. `solid` (where buildings and water are) only stops Rammers, which drive on `roads`. Returns `hit` once per hit;
  * after a hit you can't be hit again for HIT_INVULN_SEC. `ab`: a dash lets everything through you, Deflect stops it,
  * and shooters with the decoy in range go for that instead of you.
  */
-export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, _solid: (p: Vec2) => boolean, hull?: Hull, ab?: Abilities): { hit: boolean } {
+export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, solid: (p: Vec2) => boolean, hull?: Hull, ab?: Abilities, roads?: RoadGraph): { hit: boolean } {
   let hit = false;
   /** Something reached you: true if it's spent (it hurt you, or Deflect took it; `shot`: that sends it back). */
   const reach = (shot: Vec2 | null): boolean => {
@@ -87,8 +98,11 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
   };
   f.invulnSec = Math.max(0, f.invulnSec - dt);
   if (f.graceSec > 0) { f.graceSec = Math.max(0, f.graceSec - dt); return { hit: false }; }
+  // Only the two nearest Rammers come at you; the rest wait their turn.
+  const rammers = f.enemies.filter(e => e.kind === 'rammer');
+  const awake = rammers.length <= 2 ? rammers : rammers.map(e => ({ e, d: dist(e.pos, player) })).sort((a, b) => a.d - b.d).slice(0, 2).map(x => x.e);
   for (const e of f.enemies) {
-    if (e.frozenSec && e.frozenSec > 0) { e.frozenSec = Math.max(0, e.frozenSec - dt); continue; }
+    if (e.frozenSec && e.frozenSec > 0) { e.frozenSec = Math.max(0, e.frozenSec - dt); e.ram = undefined; continue; }
     const spec = ENEMY[e.kind], decoy = ab?.decoy;
     const fooled = !!decoy && dist(e.pos, decoy.pos) <= spec.rangeM, target = fooled ? decoy.pos : player, lead = fooled ? 0 : MELON_LEAD_SEC;
     const inRange = dist(e.pos, target) <= spec.rangeM;
@@ -118,6 +132,23 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
         if (e.aim.leftSec > AIM_LOCK_SEC) e.aim.dir = toward(e.pos, target);
         if (e.aim.leftSec <= 0) { shoot(f, 'snipe', e.pos, e.aim.dir, SNIPE, spec.rangeM + 20); fired(e.aim.dir); e.aim = undefined; e.cd = spec.everySec; }
       } else if (ready) e.aim = { dir: toward(e.pos, target), leftSec: AIM_SEC };
+    }
+    if (e.kind === 'rocketTruck' && ready) {
+      const d = toward(e.pos, target);
+      f.rockets.push({ id: f.nextId++, pos: { ...e.pos }, dir: d, leftSec: NEW.rocketTruck.flySec }); e.cd = spec.everySec;
+      pushFx(f.fx, { k: 'rocket', pos: { ...e.pos }, dir: d });
+    }
+    if (e.kind === 'rammer' && roads) {
+      const busy = !!e.ram && e.ram.state !== 'drive';
+      if (!busy && (!awake.includes(e) || dist(e.pos, player) > NEW.nearM)) continue;
+      const was = e.ram?.state, bait = ab?.decoy && dist(e.pos, ab.decoy.pos) <= NEW.nearM ? ab.decoy : null;
+      if (stepRammer(e, dt, { target: bait?.pos ?? player, roads, solid })) pushFx(f.fx, { k: 'crunch', pos: { ...e.pos } });
+      if (e.ram!.state === 'rev' && was !== 'rev') pushFx(f.fx, { k: 'rev', pos: { ...e.pos } });
+      if (e.ram!.state === 'charge') {
+        const touches = (h: Hull) => distToHull(e.pos, h) <= NEW.rammer.touchM;
+        if (bait && touches(hullAt(bait.pos, bait.heading))) { hitDecoy(ab!); stallRammer(e); pushFx(f.fx, { k: 'crunch', pos: { ...e.pos } }); }
+        else if (touches(hull ?? { a: player, b: player, r: 1 }) && reach(null)) { stallRammer(e, deflecting(ab) ? player : undefined); pushFx(f.fx, { k: 'crunch', pos: { ...e.pos } }); }
+      }
     }
     if (e.kind === 'zapper') {
       if (e.zap) {
@@ -154,6 +185,16 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
     }
     return b.leftM > 0;
   });
+  if (f.rockets.length) {
+    const lure = ab?.decoy, fake = lure && hullAt(lure.pos, lure.heading), size = NEW.rocketTruck.size;
+    stepRockets(f.rockets, dt, r => (lure && dist(r.pos, lure.pos) <= NEW.rocketTruck.rangeM ? lure.pos : player));
+    f.rockets = f.rockets.filter(r => {
+      const onYou = (hull ? distToHull(r.pos, hull) : dist(r.pos, player)) <= size;
+      if (onYou && reach(r.pos)) { if (!deflecting(ab)) pushFx(f.fx, { k: 'rocketDown', pos: { ...r.pos } }); return false; }
+      if (fake && ab?.decoy && distToHull(r.pos, fake) <= size) { hitDecoy(ab); pushFx(f.fx, { k: 'rocketDown', pos: { ...r.pos } }); return false; }
+      return true;
+    });
+  }
   f.melons = f.melons.filter(m => {
     m.leftSec -= dt;
     if (m.leftSec > 0) return true;
@@ -237,7 +278,8 @@ export function keepNear(f: EnemyField, map: MapData, me: Vec2, heading: number,
     if (missing <= 0) break;
     const p = spotAhead(me, heading, rng, (c, lo, hi) => roadsideSpot(map, rng, c, lo, hi));
     if (!p) break;
-    e.pos = p; e.cd = Math.max(e.cd, 1); e.burst = 0; missing -= 1;
+    if (!roomFor(f, e.kind, p, e)) continue;
+    e.pos = p; e.cd = Math.max(e.cd, 1); e.burst = 0; e.ram = undefined; missing -= 1;
   }
 }
 

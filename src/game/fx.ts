@@ -22,6 +22,16 @@ export type Fx =
   | { k: 'launch'; pos: Vec2; dir: number }
   /** Your goo hit a building (`dir`: the way it was flying). */
   | { k: 'splash'; pos: Vec2; dir: number }
+  /** A Rammer starts to rev, and hits something (you, a wall). */
+  | { k: 'rev'; pos: Vec2 }
+  | { k: 'crunch'; pos: Vec2 }
+  /** A rocket away, one going off or shot down, and a hit a Shield tower stopped. */
+  | { k: 'rocket'; pos: Vec2; dir: number }
+  | { k: 'rocketDown'; pos: Vec2 }
+  | { k: 'shielded'; pos: Vec2 }
+  /** A shot off a Beetle's armour, and a Boom bug going off. */
+  | { k: 'clonk'; pos: Vec2 }
+  | { k: 'bugBlast'; pos: Vec2 }
   /** Abilities: a dash, a Deflect going up and something it stopped, an EMP (`r`: its reach, m), a decoy dropped and popped. */
   | { k: 'dash'; pos: Vec2; dir: number }
   | { k: 'deflect'; pos: Vec2 }

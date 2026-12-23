@@ -1,0 +1,138 @@
+import { surfaceAt } from '../map/spatial';
+import type { Vec2 } from '../map/types';
+import { ABILITY, chasesDecoy, dashTouch, dashing, deflecting, noteStopped, throwBack, touchDecoy, type Abilities } from './abilities';
+import { LAND_R, MONSTERS, STUCK_SEC, WEB_EVERY_SEC, WEB_HIT_R, WEB_RANGE_M, bodyWithin, flyOn, flyWebs, spit, takeOff, webCaught } from './battle/battle';
+import type { Web } from './battle/types';
+import { pushFx, type Fx } from './fx';
+import { HULL, distToHull, hullAt, monsterTouches } from './hull';
+import { armourStops, chainBlast, splitInto, stepFuse, turnBeetle } from './monsterTricks';
+import { NEW } from './newEnemies';
+import { CHASE_REACH_M, roadGraph, stepOnRoads } from './quests/roadGraph';
+import type { Monster, Poof, QuestEnv } from './quests/types';
+import { CRUSH_SPEED } from './vehicles';
+
+/** A monster in the streets sleeps until you come close (`awake`), and can be slowed by the ice-cream van (`frozenSec`). */
+export type StreetMonster = Monster & { awake: boolean; frozenSec: number };
+/** Breakthrough's stage and Survival's arsenal both hold these. `stuckSec`: how long a web still holds you. */
+export type Street = { monsters: StreetMonster[]; webs: Web[]; stuckSec: number; nextId: number; poofs: Poof[]; fx: Fx[] };
+/** You, and what each mode does when something happens. */
+export type StreetCtx = {
+  pos: Vec2; heading: number; speed: number;
+  /** Monsters up to this tier are flattened at speed (0 = none). */
+  crushTier: number;
+  ab?: Abilities;
+  /** Still in the moment of safety after a hit. */
+  safe(): boolean;
+  /** Lose a heart (and start that moment). */
+  hurtYou(): void;
+  /** One you popped: count it, and maybe leave an item (`drops`). */
+  killed(m: StreetMonster, drops: boolean): void;
+};
+
+export const WAKE_M = 45, CHASE_MUL = 1.3;
+const POOF_SEC = 0.5, MONSTER_HIT_R = 3.2;
+const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
+const solidAt = (env: QuestEnv, p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
+
+/** It's gone, in a puff. */
+function pop(s: Street, m: StreetMonster) {
+  s.monsters = s.monsters.filter(x => x !== m);
+  s.poofs.push({ pos: { ...m.pos }, ttl: POOF_SEC });
+  for (const x of splitInto(m, () => s.nextId++)) s.monsters.push({ ...x, awake: true, frozenSec: 0 });
+}
+
+/** One you popped. */
+function kill(s: Street, m: StreetMonster, c: StreetCtx, drops: boolean) {
+  if (m.kind === 'boomBug') { explode(s, m, c); c.killed(m, drops); return; }
+  pop(s, m);
+  pushFx(s.fx, { k: 'pop', pos: { ...m.pos } });
+  c.killed(m, drops);
+}
+
+/**
+ * A Boom bug goes off, with every other one its blast reaches: the rest of the monsters in reach are hurt (and count for
+ * you), and you lose one heart at most, or none if you're dashing, deflecting or still safe from the last hit.
+ */
+function explode(s: Street, first: StreetMonster, c: StreetCtx) {
+  const { bugs, hurt } = chainBlast(first, s.monsters), { ab } = c;
+  for (const m of bugs) { pop(s, m); pushFx(s.fx, { k: 'bugBlast', pos: { ...m.pos } }); if (m !== first) c.killed(m, true); }
+  for (const { m, n } of hurt) hurtStreetMonster(s, m, n, c);
+  const reaches = (at: Vec2, heading: number) => bugs.some(m => distToHull(m.pos, hullAt(at, heading)) <= NEW.boomBug.blastM - HULL.r);
+  if (ab?.decoy && reaches(ab.decoy.pos, ab.decoy.heading)) touchDecoy(ab);
+  if (!reaches(c.pos, c.heading) || dashing(ab) || c.safe()) return;
+  if (deflecting(ab)) { noteStopped(ab!, first.pos); return; }
+  c.hurtYou();
+}
+
+/** A shot at a Beetle's armour does nothing (but wakes it). */
+export function clonks(s: Street, m: StreetMonster, shotDir: Vec2): boolean {
+  if (!armourStops(m, shotDir)) return false;
+  m.awake = true; pushFx(s.fx, { k: 'clonk', pos: { ...m.pos } });
+  return true;
+}
+
+/** `m` loses `n` hit points (its armour or the shot's way don't matter any more). */
+export function hurtStreetMonster(s: Street, m: StreetMonster, n: number, c: StreetCtx): void {
+  m.hp -= n; m.awake = true;
+  if (m.hp <= 0) kill(s, m, c, true);
+}
+
+/** Deflect throws it away from you, never into a building (bats fly over). */
+function shove(m: StreetMonster, env: QuestEnv, c: StreetCtx) {
+  throwBack(m, c.pos, p => m.kind !== 'bat' && solidAt(env, p)); noteStopped(c.ab!, m.pos);
+}
+
+/** A frog coming down close to you hurts, and is gone. */
+function land(s: Street, m: StreetMonster, env: QuestEnv, c: StreetCtx) {
+  if (c.safe() || !bodyWithin(c, m.pos, LAND_R) || dashing(c.ab)) return;
+  if (deflecting(c.ab)) { shove(m, env, c); return; }
+  pop(s, m); c.hurtYou();
+}
+
+/** The monster a shot at `p` meets, if any (one in the air is missed). */
+export const monsterAt = (s: Street, p: Vec2): StreetMonster | undefined =>
+  s.monsters.find(x => !x.hop && dist(x.pos, p) <= MONSTER_HIT_R * MONSTERS[x.kind].size);
+
+/** One step: monsters wake when you come close, then chase you (bats fly straight); touching one hurts, unless you drive over it. */
+export function stepStreetMonsters(s: Street, dt: number, env: QuestEnv, c: StreetCtx): void {
+  const g = roadGraph(env.map), { ab } = c, body = hullAt(c.pos, c.heading);
+  s.stuckSec = Math.max(0, s.stuckSec - dt);
+  s.webs = flyWebs(s.webs, dt, env, w => webCaught(w, bodyWithin(c, w, WEB_HIT_R) ? c : undefined, ab, () => { s.stuckSec = STUCK_SEC; }));
+  for (const m of [...s.monsters]) {
+    if (!s.monsters.includes(m)) continue;   // a blast got it earlier in this step
+    m.frozenSec = Math.max(0, m.frozenSec - dt);
+    m.stunSec = Math.max(0, (m.stunSec ?? 0) - dt);
+    if (m.harmlessSec) m.harmlessSec = Math.max(0, m.harmlessSec - dt);
+    const { tier, size } = MONSTERS[m.kind], bait = chasesDecoy(ab, m.pos), goal = bait ?? c.pos;
+    if (!m.awake && (bait || dist(m.pos, c.pos) <= WAKE_M)) m.awake = true;
+    if (m.stunSec === 0) turnBeetle(m, goal, dt);
+    if (!m.awake) continue;
+    if (m.stunSec === 0 && stepFuse(m, dt, goal)) { explode(s, m, c); continue; }
+    if (m.stunSec === 0) {
+      if (m.hop) { if (flyOn(m, dt)) land(s, m, env, c); continue; }
+      if (m.kind === 'frog' && takeOff(m, goal, dt, env)) continue;
+      if (m.kind === 'spider') {
+        m.cd = Math.max(0, (m.cd ?? WEB_EVERY_SEC) - dt);
+        if (m.cd === 0 && dist(goal, m.pos) <= WEB_RANGE_M) { spit(s, m.pos, Math.atan2(goal.y - m.pos.y, goal.x - m.pos.x)); m.cd = WEB_EVERY_SEC; }
+      }
+    } else if (m.hop) continue;   // caught in mid-air
+    const speed = MONSTERS[m.kind].speed * CHASE_MUL * (m.frozenSec > 0 ? 0.5 : 1);
+    if (m.stunSec > 0) { /* an EMP has it: it stays where it is */ }
+    else if (m.kind === 'bat') {
+      const dd = dist(m.pos, goal), st = Math.min(dd, speed * dt);
+      if (dd > 1e-9) m.pos = { x: m.pos.x + ((goal.x - m.pos.x) / dd) * st, y: m.pos.y + ((goal.y - m.pos.y) / dd) * st };
+    } else stepOnRoads(g, m, goal, speed, dt, CHASE_REACH_M);
+    if (ab?.decoy && monsterTouches(m.pos, size, hullAt(ab.decoy.pos, ab.decoy.heading))) {
+      if (m.kind === 'boomBug') { explode(s, m, c); continue; }
+      touchDecoy(ab);
+    }
+    if (!monsterTouches(m.pos, size, body)) continue;
+    if (c.crushTier >= tier && Math.abs(c.speed) > CRUSH_SPEED) { kill(s, m, c, false); continue; }
+    if (ab && dashing(ab)) { if (dashTouch(ab, `m${m.id}`)) hurtStreetMonster(s, m, ABILITY.dash.damage, c); continue; }
+    if (ab && deflecting(ab)) { shove(m, env, c); continue; }
+    if (m.kind === 'boomBug') { explode(s, m, c); continue; }
+    if (c.safe() || m.harmlessSec) continue;
+    pop(s, m);
+    c.hurtYou();
+  }
+}

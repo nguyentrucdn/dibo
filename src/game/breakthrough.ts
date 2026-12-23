@@ -1,13 +1,17 @@
-import { distToHull, hullAt, monsterTouches } from './hull';
-import { ABILITY, DASH_REACH_M, chasesDecoy, dashTouch, dashing, deflecting, noteStopped, stepBounces, throwBack, touchDecoy, type Abilities } from './abilities';
+import { distToHull, hullAt } from './hull';
+import { ABILITY, DASH_REACH_M, dashTouch, dashing, stepBounces, type Abilities } from './abilities';
 import { pushFx, type Fx } from './fx';
 import type { MapData, Vec2 } from '../map/types';
 import { MONSTERS, SHOTS_AT, cooldownFor } from './battle/battle';
 import { HIT_INVULN_SEC, KEEP_NEAR_M, LEFT_BEHIND_M, addEnemy, keepNear, kindsForLevel, newField, roadsideSpot, spotAhead, START_GRACE_SEC, type Enemy, type EnemyField, type EnemyKind } from './enemies';
+import { shootRocket } from './rockets';
+import { NEW, roomFor, shieldOf } from './newEnemies';
 import { createRng, type Rng } from './rng';
-import { mainNetwork, nearestMainNode, roadGraph, stepOnRoads, type RoadGraph } from './quests/roadGraph';
-import type { Monster, MonsterKind, Poof, QuestEnv } from './quests/types';
-import { VEHICLES, crushes, type VehicleId } from './vehicles';
+import { mainNetwork, nearestMainNode, roadGraph, type RoadGraph } from './quests/roadGraph';
+import type { MonsterKind, Poof, QuestEnv } from './quests/types';
+import { VEHICLES, type VehicleId } from './vehicles';
+import { clonks, hurtStreetMonster, monsterAt, stepStreetMonsters, type StreetCtx, type StreetMonster } from './streetMonsters';
+import type { Web } from './battle/types';
 import { surfaceAt } from '../map/spatial';
 
 /**
@@ -16,8 +20,7 @@ import { surfaceAt } from '../map/spatial';
  */
 export type ItemKind = 'repair' | 'blaster' | 'engine' | 'shield';
 export type BItem = { id: number; kind: ItemKind; pos: Vec2 };
-/** A monster that sleeps until you come close (`awake`), and can be slowed by the ice-cream van (`frozenSec`). */
-export type BMonster = Monster & { awake: boolean; frozenSec: number };
+export type BMonster = StreetMonster;
 export type BShot = { pos: Vec2; dir: Vec2; leftM: number; power: number; big: boolean; flownM: number };
 
 /** What carries over from one stage to the next. */
@@ -27,22 +30,28 @@ export const newCarry = (vehicle: VehicleId): Carry => ({ vehicle, stage: 1, hea
 export type BreakState = Carry & {
   maxHearts: number; monsters: BMonster[]; shots: BShot[]; items: BItem[]; poofs: Poof[];
   fireCd: number; healIn: number; nextId: number; seed: number;
+  /** Spiders' webs in flight, and how long one still holds you. */
+  webs: Web[]; stuckSec: number;
   /** What happened, for effects and sound only. */
   fx: Fx[];
   /** Countdown to the next 'is it too quiet?' check. */
   keepSec?: number;
 };
 
-export const WAKE_M = 45, CHASE_MUL = 1.3, SAFE_START_M = 60;
-export const SHOOTER_HP: Record<EnemyKind, number> = { turret: 3, catapult: 4, spinner: 4, sniper: 2, zapper: 3 };
+export { WAKE_M, CHASE_MUL } from './streetMonsters';
+export const SAFE_START_M = 60;
+export const SHOOTER_HP: Record<EnemyKind, number> = { turret: 3, catapult: 4, spinner: 4, sniper: 2, zapper: 3, rammer: NEW.rammer.hp, rocketTruck: NEW.rocketTruck.hp, shieldTower: NEW.shieldTower.hp };
 /** Extra hearts over the vehicle's own, and the top gun, engine and shield levels. */
 export const ITEM_CAPS = { hearts: 2, weapon: 4, engine: 4, shield: 4 };
 export const ENGINE_STEP = 0.1, SHIELD_PER_ITEM = 2, PICKUP_R = 5, DROP_CHANCE = 0.4;
-const SHOT_SPEED = 40, SHOT_RANGE_M = 60, MUZZLE_M = 3, SPREAD = 0.14, MONSTER_HIT_R = 3.2, SHOOTER_HIT_R = 3, CLEAR_M = 3;
+const SHOT_SPEED = 40, SHOT_RANGE_M = 60, MUZZLE_M = 3, SPREAD = 0.14, SHOOTER_HIT_R = 3, CLEAR_M = 3;
 const FREEZE_MONSTER_SEC = 3, FREEZE_SHOOTER_SEC = 2, POOF_SEC = 0.5;
 
 export const monsterKindsFor = (stage: number): MonsterKind[] =>
-  [['slime', 'bat'], ['ghost', 'frog'], ['zombie', 'spider'], ['brute']].slice(0, Math.min(4, stage)).flat() as MonsterKind[];
+  [['slime', 'bat'], ['ghost', 'frog', 'splitter'], ['zombie', 'spider', 'boomBug'], ['brute', 'beetle']].slice(0, Math.min(4, stage)).flat() as MonsterKind[];
+/** A stage's machines: the road shooters, then a new one each stage from the second. */
+export const stageMachines = (stage: number): EnemyKind[] =>
+  [...kindsForLevel(stage + 1), ...(['rammer', 'rocketTruck', 'shieldTower'] as const).filter((_, i) => stage >= i + 2)];
 const monsterCount = (stage: number) => Math.min(40, 10 + 4 * stage);
 const shooterCount = (stage: number) => Math.min(24, 5 + 3 * stage);
 const itemCount = (stage: number) => 7 + stage;
@@ -72,7 +81,7 @@ export function startBreakthrough(env: QuestEnv, seed: number, carry: Carry): { 
     return { x: start.x + dx * t - (dy / L) * off, y: start.y + dy * t + (dx / L) * off };
   };
   const state: BreakState = {
-    ...carry, maxHearts: VEHICLES[carry.vehicle].hearts, monsters: [], shots: [], items: [], poofs: [],
+    ...carry, maxHearts: VEHICLES[carry.vehicle].hearts, monsters: [], shots: [], items: [], poofs: [], webs: [], stuckSec: 0,
     fireCd: 0, fx: [], healIn: VEHICLES[carry.vehicle].healEverySec, nextId: 1, seed: (seed ^ 0x3c6ef372) >>> 0 || 1,
   };
   const kinds = monsterKindsFor(s);
@@ -82,11 +91,12 @@ export function startBreakthrough(env: QuestEnv, seed: number, carry: Carry): { 
     const kind = kinds[Math.floor(rng() * kinds.length)];
     state.monsters.push({ id: state.nextId++, kind, pos: p, hp: MONSTERS[kind].hp, next: -1, awake: false, frozenSec: 0 });
   }
-  const field = newField(seed ^ 0x6a09e667, START_GRACE_SEC), sk = kindsForLevel(s + 1);
+  const field = newField(seed ^ 0x6a09e667, START_GRACE_SEC), sk = stageMachines(s);
   for (let tries = 0; field.enemies.length < shooterCount(s) && tries < 400; tries++) {
     const p = roadsideSpot(env.map, rng, along(rng, 40), 0, 120);
     if (!p || dist(p, start) < SAFE_START_M) continue;
-    const e = addEnemy(field, sk[field.enemies.length % sk.length], p);
+    const turn = field.enemies.length, kind = sk.map((_, i) => sk[(turn + i) % sk.length]).find(k => roomFor(field, k, p))!;
+    const e = addEnemy(field, kind, p);
     e.hp = SHOOTER_HP[e.kind];
   }
   for (let i = 0; i < itemCount(s); i++) state.items.push({ id: state.nextId++, kind: ITEMS[Math.floor(rng() * ITEMS.length)], pos: { ...g.nodes[nearestMainNode(g, along(rng, 60))] } });
@@ -156,15 +166,9 @@ function hurt(b: BreakState, pos: Vec2, shot: boolean) {
 
 export type BreakCtx = { pos: Vec2; heading: number; speed: number; fire: boolean; shot: boolean; abilities?: Abilities };
 
-/** A monster takes `n`; at none it pops, counts, and the tougher ones may drop an item. */
-function hurtMonster(b: BreakState, m: BMonster, n: number) {
-  m.hp -= n; m.awake = true;
-  if (m.hp > 0) return;
-  b.monsters = b.monsters.filter(x => x !== m); b.zaps += 1; poof(b, m.pos); pushFx(b.fx, { k: 'pop', pos: { ...m.pos } });
-  if (MONSTERS[m.kind].tier >= 2) maybeDrop(b, m.pos);
-}
-/** The same for a road shooter. */
+/** A road shooter takes `n`; at none it blows up, counts, and may drop an item (unless a Shield tower protects it). */
 function hurtShooter(b: BreakState, f: EnemyField, e: Enemy, n: number) {
+  if (shieldOf(f, e)) { pushFx(b.fx, { k: 'shielded', pos: { ...e.pos } }); return; }
   e.hp = (e.hp ?? 1) - n;
   if (e.hp > 0) { pushFx(b.fx, { k: 'ding', pos: { ...e.pos } }); return; }
   f.enemies = f.enemies.filter(x => x !== e); b.zaps += 1; poof(b, e.pos); maybeDrop(b, e.pos); pushFx(b.fx, { k: 'boom', pos: { ...e.pos } });
@@ -184,6 +188,12 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
     // Up to its starting hearts (repairs picked up beyond that are kept).
     if (b.healIn <= 0) { b.healIn = v.healEverySec; b.hearts = Math.max(b.hearts, Math.min(b.maxHearts, b.hearts + 1)); }
   }
+  const street: StreetCtx = {
+    pos: ctx.pos, heading: ctx.heading, speed: ctx.speed, crushTier: v.crushTier, ab: ctx.abilities,
+    safe: () => f.invulnSec > 0,
+    hurtYou: () => { f.invulnSec = HIT_INVULN_SEC; hurt(b, ctx.pos, false); },
+    killed: (m, drops) => { b.zaps += 1; if (drops && MONSTERS[m.kind].tier >= 2) maybeDrop(b, m.pos); },
+  };
   // Fire.
   b.fireCd = Math.max(0, b.fireCd - dt);
   if (ctx.fire && b.fireCd === 0) {
@@ -203,15 +213,17 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
       const st = Math.min(1, travel); travel -= st;
       s.pos = { x: s.pos.x + s.dir.x * st, y: s.pos.y + s.dir.y * st }; s.flownM += st;
       if (s.flownM > CLEAR_M && solid(s.pos)) { pushFx(b.fx, { k: 'splash', pos: { ...s.pos }, dir: Math.atan2(s.dir.y, s.dir.x) }); return false; }
-      const m = b.monsters.find(x => !x.hop && dist(x.pos, s.pos) <= MONSTER_HIT_R * MONSTERS[x.kind].size);
+      if (shootRocket(f, s.pos)) return false;
+      const m = monsterAt(b, s.pos);
       if (m) {
+        if (clonks(b, m, s.dir)) return false;
         if (v.freeze) m.frozenSec = FREEZE_MONSTER_SEC;
-        hurtMonster(b, m, s.power);
+        hurtStreetMonster(b, m, s.power, street);
         return false;
       }
       const e = f.enemies.find(x => dist(x.pos, s.pos) <= SHOOTER_HIT_R);
       if (e) {
-        if (v.freeze) e.frozenSec = Math.max(e.frozenSec ?? 0, FREEZE_SHOOTER_SEC);
+        if (v.freeze && !shieldOf(f, e)) e.frozenSec = Math.max(e.frozenSec ?? 0, FREEZE_SHOOTER_SEC);
         hurtShooter(b, f, e, s.power);
         return false;
       }
@@ -225,28 +237,7 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
   // No long quiet stretches: shooters and monsters left far behind come round ahead of you again.
   keepNear(f, env.map, ctx.pos, ctx.heading, dt);
   keepMonstersNear(b, g, ctx.pos, ctx.heading, dt);
-  // Monsters wake when you come close, then chase you (bats fly straight); touching one hurts, unless you drive over it.
-  for (const m of [...b.monsters]) {
-    m.frozenSec = Math.max(0, m.frozenSec - dt);
-    m.stunSec = Math.max(0, (m.stunSec ?? 0) - dt);
-    const bait = chasesDecoy(ab, m.pos), goal = bait ?? ctx.pos;
-    if (!m.awake && (bait || dist(m.pos, ctx.pos) <= WAKE_M)) m.awake = true;
-    if (!m.awake) continue;
-    const speed = MONSTERS[m.kind].speed * CHASE_MUL * (m.frozenSec > 0 ? 0.5 : 1);
-    if (m.stunSec > 0) { /* an EMP has it: it stays where it is */ }
-    else if (m.kind === 'bat') {
-      const dd = dist(m.pos, goal), st = Math.min(dd, speed * dt);
-      if (dd > 1e-9) m.pos = { x: m.pos.x + ((goal.x - m.pos.x) / dd) * st, y: m.pos.y + ((goal.y - m.pos.y) / dd) * st };
-    } else stepOnRoads(g, m, goal, speed, dt);
-    if (ab?.decoy && monsterTouches(m.pos, MONSTERS[m.kind].size, hullAt(ab.decoy.pos, ab.decoy.heading))) touchDecoy(ab);
-    if (!monsterTouches(m.pos, MONSTERS[m.kind].size, body)) continue;
-    if (crushes(b.vehicle, MONSTERS[m.kind].tier, ctx.speed)) { b.monsters = b.monsters.filter(x => x !== m); b.zaps += 1; poof(b, m.pos); pushFx(b.fx, { k: 'pop', pos: { ...m.pos } }); continue; }
-    if (ab && dashing(ab)) { if (dashTouch(ab, `m${m.id}`)) hurtMonster(b, m, ABILITY.dash.damage); continue; }
-    if (ab && deflecting(ab)) { throwBack(m, ctx.pos, p => m.kind !== 'bat' && solid(p)); noteStopped(ab, m.pos); continue; }
-    if (f.invulnSec > 0) continue;
-    b.monsters = b.monsters.filter(x => x !== m); poof(b, m.pos);
-    f.invulnSec = HIT_INVULN_SEC; hurt(b, ctx.pos, false);
-  }
+  stepStreetMonsters(b, dt, env, street);
   // Items.
   b.items = b.items.filter(it => {
     if (dist(it.pos, ctx.pos) > PICKUP_R) return true;

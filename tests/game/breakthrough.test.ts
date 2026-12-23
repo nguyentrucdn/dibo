@@ -42,7 +42,7 @@ describe('Breakthrough stage', () => {
     expect(late.state.monsters).toHaveLength(30);     // 10 + 4 × 5
     expect(late.field.enemies).toHaveLength(20);      // 5 + 3 × 5
     expect(monsterKindsFor(1)).toEqual(['slime', 'bat']);
-    expect(monsterKindsFor(4)).toEqual(['slime', 'bat', 'ghost', 'frog', 'zombie', 'spider', 'brute']);
+    expect(monsterKindsFor(4)).toEqual(['slime', 'bat', 'ghost', 'frog', 'splitter', 'zombie', 'spider', 'boomBug', 'brute', 'beetle']);
   });
 
   it('carries hearts, upgrades and zaps over from the last stage', () => {
@@ -61,7 +61,7 @@ describe('Breakthrough stage', () => {
   it('a shooter takes several hits, then goes', () => {
     const { state: b, field } = quiet(newCarry('taxi'));
     field.enemies.push({ id: 1, kind: 'sniper', pos: { x: 20, y: 0 }, cd: 99, burst: 0, waveCd: 0, phase: 0, hp: SHOOTER_HP.sniper });
-    expect(SHOOTER_HP).toEqual({ turret: 3, catapult: 4, spinner: 4, sniper: 2, zapper: 3 });
+    expect(SHOOTER_HP).toMatchObject({ turret: 3, catapult: 4, spinner: 4, sniper: 2, zapper: 3 });
     for (let i = 0; i < 120; i++) step(b, field, { fire: true });
     expect(field.enemies).toHaveLength(0);
     expect(b.zaps).toBe(1);

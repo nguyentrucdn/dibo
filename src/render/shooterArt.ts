@@ -109,12 +109,48 @@ const PYLON_BASE = base(
   '<circle cx="64" cy="64" r="17" fill="#311b92" stroke="#1a0e52" stroke-width="3"/>' +
   '<circle cx="64" cy="64" r="22" fill="url(#cap)" opacity="0.85"/>');
 
+/** Rammer: an armoured buggy seen from above, facing +x, with a spiked bumper. The whole body turns. */
+const RAMMER_BASE = base(
+  linear('body', '#ff8a65', '#d84315', '#8d2507') + linear('steel', '#eceff1', '#90a4ae', '#455a64'),
+  shadow +
+  [[26, 22], [84, 22], [26, 94], [84, 94]].map(([x, y]) => `<rect x="${x}" y="${y}" width="24" height="13" rx="4" fill="#1b1b1b" stroke="#000" stroke-width="2"/>`).join('') +
+  '<path d="M14 40 Q14 32 24 32 L88 32 L104 44 L104 84 L88 96 L24 96 Q14 96 14 88 Z" fill="url(#body)" stroke="#3e1104" stroke-width="3.5"/>' +
+  '<rect x="40" y="42" width="34" height="44" rx="7" fill="#263238" stroke="#0f1518" stroke-width="2.5"/><path d="M66 47 L72 47 L72 81 L66 81 Z" fill="#4fc3f7"/>' +
+  '<path d="M20 58 L38 58 M20 70 L38 70" stroke="#ffc400" stroke-width="5"/>' +
+  '<rect x="102" y="34" width="9" height="60" rx="3" fill="url(#steel)" stroke="#1c262b" stroke-width="2.5"/>' +
+  [40, 56, 72, 88].map(y => `<polygon points="111,${y - 7} 126,${y} 111,${y + 7}" fill="url(#steel)" stroke="#1c262b" stroke-width="2"/>`).join('') +
+  '<circle cx="93" cy="42" r="4.5" fill="#ff1744"/><circle cx="93" cy="86" r="4.5" fill="#ff1744"/>');
+
+/** Rocket truck: a long flatbed, its launcher a turning rack of rockets. */
+const TRUCK_BASE = base(
+  linear('cab', '#a5b48a', '#6b7b4a', '#3c4726'),
+  shadow +
+  [18, 44, 88].flatMap(x => [24, 92].map(y => `<rect x="${x}" y="${y}" width="20" height="12" rx="4" fill="#1b1b1b" stroke="#000" stroke-width="2"/>`)).join('') +
+  '<rect x="10" y="34" width="78" height="60" rx="6" fill="url(#cab)" stroke="#1d2410" stroke-width="3"/>' +
+  '<path d="M88 38 L108 38 Q118 40 118 50 L118 78 Q118 88 108 90 L88 90 Z" fill="url(#cab)" stroke="#1d2410" stroke-width="3"/><rect x="102" y="45" width="9" height="38" rx="3" fill="#4fc3f7" stroke="#1c262b" stroke-width="2"/>' +
+  '<path d="M14 40 L26 34 M14 52 L32 34 M14 94 L26 88 M14 82 L26 94" stroke="#ffc400" stroke-width="3.5"/><circle cx="64" cy="64" r="19" fill="#3e4434" stroke="#16190f" stroke-width="2.5"/>');
+const TRUCK_GUN = gun(
+  linear('rack', '#90a4ae', '#546e7a', '#263238'),
+  '<rect x="4" y="1" width="78" height="30" rx="5" fill="url(#rack)" stroke="#12181b" stroke-width="2.5"/>' +
+  [8.5, 23.5].map(y => `<rect x="14" y="${y - 5}" width="70" height="10" rx="3" fill="#eceff1" stroke="#37474f" stroke-width="1.5"/><path d="M84 ${y - 5} Q100 ${y - 4} 104 ${y} Q100 ${y + 4} 84 ${y + 5} Z" fill="#ff1744" stroke="#7f0000" stroke-width="1.5"/>`).join(''));
+
+/** Shield tower: a round pad with a ring of emitters and a glowing blue coil. */
+const SHIELD_BASE = base(
+  radial('dish', '#b0bec5', '#455a64') + glow('orb', '#40c4ff'),
+  shadow + `<polygon points="${poly(8, 56, Math.PI / 8)}" fill="url(#dish)" stroke="#1c262b" stroke-width="3"/>` +
+  '<circle cx="64" cy="64" r="40" fill="#1a2a3a" stroke="#0b141c" stroke-width="3"/><circle cx="64" cy="64" r="33" fill="none" stroke="#00b0ff" stroke-width="4" stroke-dasharray="14 7"/>' +
+  Array.from({ length: 6 }, (_, i) => { const a = (i * Math.PI) / 3; return `<circle cx="${(64 + Math.cos(a) * 46).toFixed(1)}" cy="${(64 + Math.sin(a) * 46).toFixed(1)}" r="6" fill="#80d8ff" stroke="#01579b" stroke-width="2"/>`; }).join('') +
+  '<circle cx="64" cy="64" r="27" fill="url(#orb)"/><circle cx="64" cy="64" r="12" fill="#e1f5fe" stroke="#0288d1" stroke-width="3"/>');
+
 export const SHOOTER_ART: Record<EnemyKind, { base: string; gun?: string }> = {
   turret: { base: TURRET_BASE, gun: TURRET_GUN },
   catapult: { base: MORTAR_BASE, gun: MORTAR_GUN },
   spinner: { base: DRONE_BASE, gun: DRONE_GUN },
   sniper: { base: SNIPER_BASE, gun: SNIPER_GUN },
   zapper: { base: PYLON_BASE },
+  rammer: { base: RAMMER_BASE },
+  rocketTruck: { base: TRUCK_BASE, gun: TRUCK_GUN },
+  shieldTower: { base: SHIELD_BASE },
 };
 
 export const shooterTexture = (kind: EnemyKind, part: 'base' | 'gun') => `shooter-${kind}-${part}`;

@@ -42,6 +42,15 @@ export const STRINGS = {
   mapCleared: 'Map cleared!',
   overrun: 'The monsters broke into the castle!',
   kingBanner: 'King Slime!',
+  /** Shown once, the first time you meet each one. */
+  enemyTip: {
+    rammer: '🚙 Rammer\nGet off its red path!',
+    rocketTruck: '🚀 Rocket truck\nShoot its rockets down!',
+    shieldTower: '🛡️ Shield tower\nDestroy it first!',
+    splitter: '🟢 Splitter\nPop it, then the three inside!',
+    boomBug: '💣 Boom bug\nPop it from a distance!',
+    beetle: '🪲 Beetle\nHit it from the side or behind!',
+  },
   waveBanner: (n: number, of: number) => (n === of ? 'Boss wave!' : `Wave ${n}!`),
   timesUp: 'Time’s up!',
   fightBadge: (zaps: number, hearts: number, weapon: number) => `💥 ${zaps} · ${'♥'.repeat(Math.max(0, hearts))} · ⚡${weapon}`,
