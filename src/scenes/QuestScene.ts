@@ -3,7 +3,7 @@ import { nextName } from '../game/breakthroughTrip';
 import { loadSave, loadSettings, writeSettings, type QuestChoice } from '../game/save';
 import { STRINGS } from '../strings';
 import { getCtx, safeStorage } from './context';
-import { GROUPS, groupOf, type GroupId } from './menuModel';
+import { GROUPS, groupOf, needsSkill, type GroupId } from './menuModel';
 import { cityNameOf } from './MenuScene';
 import { pickerLayout } from './pickerLayout';
 import { tapGuard } from './tapGuard';
@@ -13,7 +13,7 @@ const GROUP_TITLE: Record<GroupId, string> = { deliveries: `🛵 ${STRINGS.deliv
 
 /**
  * Pick a game from one group (Deliveries, Battle, Challenges), then the city — or, from the results screen
- * (`current`), play it again right here. Breakthrough has its own trip and skips the city.
+ * (`current`), play it again right here. The fighting games ask for a skill first (SkillScene). Breakthrough has its own trip and skips the city.
  */
 export class QuestScene extends Phaser.Scene {
   constructor() { super('quest'); }
@@ -30,6 +30,7 @@ export class QuestScene extends Phaser.Scene {
 
     const go = (choice: QuestChoice) => {
       if (choice === 'breakthrough') { this.scene.stop('run'); this.scene.start('breakthrough', {}); return; }
+      if (needsSkill(choice)) { this.scene.start('skill', { quest: choice, group, target: data.target }); return; }
       writeSettings(storage, { ...loadSettings(storage), quest: choice });
       this.scene.start(current ? 'run' : 'cities');
     };

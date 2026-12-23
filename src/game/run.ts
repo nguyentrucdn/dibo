@@ -8,14 +8,18 @@ import { QUESTS } from './quests';
 import { SEE_M } from './quests/pup';
 import { dist, takeRng } from './quests/common';
 import type { QuestEnv, QuestKind, QuestState, Stop } from './quests/types';
-import { stepVehicle, type DriveInput, type Vehicle } from './vehicle';
+import { MAX_SPEED, stepVehicle, type DriveInput, type Vehicle } from './vehicle';
 import { ENEMY_QUESTS, SHOT_LIVES, SHOT_MOOD, SHOT_WOBBLE_SEC, fieldForRun, keepNear, stepEnemies } from './enemies';
 import { GUST_MAX_SEC, GUST_MIN_SEC, GUST_TURN, GUST_WOBBLE_SEC, WEATHER, weatherState, type Weather, type WeatherKind } from './weather';
 
+import { ABILITY, DEFAULT_SKILL, newAbilities, pressDash, pressSkill, tickAbilities } from './abilities';
+
 export { poiTarget } from './quests/common';
 
-/** `special`/`swap`: Survival's SPECIAL button (tap fires, a long press switches missiles and bombs). */
-export type RunInput = DriveInput & { honk: boolean; special?: boolean; swap?: boolean };
+/** `special`/`swap`: Survival's SPECIAL button (tap fires, a long press switches missiles and bombs). `dash`/`ability`: pressed this frame. */
+export type RunInput = DriveInput & { honk: boolean; special?: boolean; swap?: boolean; dash?: boolean; ability?: boolean };
+/** The solo quests with Dash and a chosen skill. */
+const ABILITY_QUESTS: readonly QuestKind[] = ['fight', 'breakthrough', 'survival'];
 /** Everything that isn't quest-specific: the quest plug-in owns stops, clock and scoring. */
 export type RunState = {
   quest: QuestState;
@@ -55,6 +59,7 @@ export function startRun(env: QuestEnv, fog: Fog, seed: number, kind: QuestKind,
     quest.enemies = fieldForRun(env.map, quest.seed ^ 0x51ed27, env.level, start, quest.stops.map(st => st.target));
     quest.counters.lives = SHOT_LIVES;
   }
+  if (ABILITY_QUESTS.includes(kind)) quest.abilities = newAbilities(env.skill ?? DEFAULT_SKILL);
   return {
     quest,
     vehicle: { pos: { ...start }, heading, speed: 0, wobbleSec: 0 },
@@ -79,6 +84,9 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
   }
   s.elapsedSec += dt;
 
+  const ab = s.quest.abilities;
+  if (ab && input.dash && pressDash(ab, s.vehicle.pos, s.vehicle.heading)) def.unstick?.(s.quest);
+  if (ab && input.ability) pressSkill(ab, s.quest, s.vehicle.pos, s.vehicle.heading);
   // Webbed in place: no driving until it wears off.
   if (def.stuck?.(s.quest)) { input = { ...input, throttle: 0, steer: 0 }; s.vehicle = { ...s.vehicle, speed: 0 }; }
   // Sub-step the vehicle so slow frames don't lose distance while the clock runs at full speed.
@@ -88,7 +96,17 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
   const w = WEATHER[s.weather.kind];
   const qm = def.mods?.(s.quest);
   const mods = { grip: w.grip * (qm?.grip ?? 1), speedMul: w.speedMul * (qm?.speedMul ?? 1) };
+  let dashLeft = ab?.dashSec ?? 0;
   for (let i = 0; i < n; i++) {
+    if (ab && dashLeft > 0) {
+      const h = Math.min(dt / n, dashLeft), d = stepVehicle(s.vehicle, input, h, env.index, { ...mods, dash: ABILITY.dash.speed });
+      s.vehicle = d.v;
+      dashLeft = dashLeft - h <= 1e-6 ? 0 : dashLeft - h;
+      // A wall stops it (never a crash), at the end of this frame; otherwise you drive on at your own top speed.
+      if (d.bumped) { dashLeft = 0; ab.dashSec = Math.min(ab.dashSec, dt); }
+      else if (dashLeft === 0) s.vehicle = { ...s.vehicle, speed: MAX_SPEED * mods.speedMul };
+      continue;
+    }
     const moved = stepVehicle(s.vehicle, input, dt / n, env.index, mods);
     s.vehicle = moved.v;
     bumped ||= moved.impactSpeed >= CRASH_SPEED;
@@ -98,7 +116,7 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
   let shot = false;
   if (s.quest.enemies) {
     const v = s.vehicle, solid = (p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
-    shot = stepEnemies(s.quest.enemies, dt, v.pos, { x: Math.cos(v.heading) * v.speed, y: Math.sin(v.heading) * v.speed }, solid, hullAt(v.pos, v.heading)).hit;
+    shot = stepEnemies(s.quest.enemies, dt, v.pos, { x: Math.cos(v.heading) * v.speed, y: Math.sin(v.heading) * v.speed }, solid, hullAt(v.pos, v.heading), ab).hit;
     if (shot) {
       mood += SHOT_MOOD; s.vehicle = { ...s.vehicle, wobbleSec: SHOT_WOBBLE_SEC };
       // Delivery quests: a heart per hit, knocked out at none (Survival and Breakthrough count their own hearts).
@@ -136,6 +154,7 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
 
   // Space doubles as the fire button in quests that shoot; elsewhere it's the beep.
   def.tick?.(s.quest, dt, env, { pos: s.vehicle.pos, heading: s.vehicle.heading, fire: input.honk, speed: s.vehicle.speed, crashed, shot, special: input.special, swap: input.swap });
+  if (ab) tickAbilities(ab, dt);
   for (const stop of s.quest.stops.slice()) {
     if (s.quest.over !== false) break;
     if (stop.status !== 'active' || dist(s.vehicle.pos, stop.target) > (def.arriveM ?? ARRIVE_M)) continue;

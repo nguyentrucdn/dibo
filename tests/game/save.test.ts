@@ -241,3 +241,12 @@ describe('player name setting', () => {
     expect(loadSettings(st)).toEqual({ view: 'follow', quest: 'classic', name: 'Minh' });
   });
 });
+
+describe('skill setting', () => {
+  it('the last skill you picked is kept; an unknown one is dropped without losing the rest', () => {
+    const st = new MemStorage(); writeSettings(st, { view: 'follow', quest: 'survival', skill: 'emp' });
+    expect(loadSettings(st)).toEqual({ view: 'follow', quest: 'survival', skill: 'emp' });
+    st.setItem(SETTINGS_KEY, JSON.stringify({ view: 'follow', quest: 'survival', skill: 'laser' }));
+    expect(loadSettings(st)).toEqual({ view: 'follow', quest: 'survival' });
+  });
+});

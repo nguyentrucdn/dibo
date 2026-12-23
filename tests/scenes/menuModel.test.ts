@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { GROUPS, groupOf, menuTiles, recordRows } from '../../src/scenes/menuModel';
+import { GROUPS, groupOf, menuTiles, needsSkill, recordRows } from '../../src/scenes/menuModel';
 import { defaultSave } from '../../src/game/save';
 
 const name = (id: string) => ({ 'hanoi-old-quarter': 'Hanoi', 'da-lat': 'Da Lat' } as Record<string, string>)[id] ?? id;
@@ -21,7 +21,7 @@ describe('home menu tiles', () => {
   it('subtitles show what is in progress', () => {
     const s = {
       ...defaultSave(),
-      breakthrough: { vehicle: 'tank' as const, stage: 3, hearts: 4, weapon: 1, engine: 0, shield: 0, zaps: 2, visited: [], next: { city: 'hanoi-old-quarter' } },
+      breakthrough: { vehicle: 'tank' as const, stage: 3, hearts: 4, weapon: 1, engine: 0, shield: 0, zaps: 2, visited: [], next: { city: 'hanoi-old-quarter' }, skill: 'deflect' as const },
       travel: { place: { id: 'w-x', name: 'Kyoto · Gion', lat: 0, lon: 0 }, level: 2, cities: 1, visited: [] },
     };
     const t = Object.fromEntries(menuTiles(s, name).map(x => [x.id, x.sub]));
@@ -58,5 +58,12 @@ describe('records', () => {
     expect(text).toContain('15%');
     expect(rows.some(r => r.header && r.label === 'Da Lat')).toBe(true);
     expect(text).toContain('7');
+  });
+});
+
+describe('which games ask for a skill first', () => {
+  it('Defend the castle and Survival (Breakthrough asks after the vehicle)', () => {
+    const asking = Object.values(GROUPS).flat().filter(needsSkill);
+    expect(asking).toEqual(['fight', 'survival']);
   });
 });

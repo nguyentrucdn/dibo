@@ -1,6 +1,7 @@
 import { mapCache } from '../map/mapCaches';
-import { distToHull, type Hull } from './hull';
+import { distToHull, hullAt, type Hull } from './hull';
 import { pushFx, type Fx } from './fx';
+import { bounceBack, dashing, deflecting, hitDecoy, noteStopped, type Abilities } from './abilities';
 import type { MapData, Vec2 } from '../map/types';
 import type { QuestKind } from './quests/types';
 import { createRng, type Rng } from './rng';
@@ -33,7 +34,7 @@ export type Enemy = {
   /** Sniper: the aiming line's direction (radians) and time to the shot. */
   aim?: { dir: number; leftSec: number };
   /** Zapper: the stripe, its warning time left, then the beam's. */
-  zap?: { a: Vec2; b: Vec2; warnSec: number; beamSec: number };
+  zap?: { a: Vec2; b: Vec2; warnSec: number; beamSec: number; /** This beam has already counted against the decoy. */ decoyHit?: boolean; /** Deflect has already flashed for this beam. */ blocked?: boolean };
   /** Breakthrough: shooters can be destroyed (hit points) and frozen (no firing while it lasts). */
   hp?: number; frozenSec?: number;
 };
@@ -73,22 +74,31 @@ const shoot = (f: EnemyField, kind: BulletKind, from: Vec2, dir: number, spec: {
 /**
  * One step: shooters in range fire (each its own way), shots fly (straight through buildings: no hiding behind them),
  * melons land, beams burn. `_solid` (where buildings are) is no longer used by the shots. Returns `hit` once per hit;
- * after a hit you can't be hit again for HIT_INVULN_SEC.
+ * after a hit you can't be hit again for HIT_INVULN_SEC. `ab`: a dash lets everything through you, Deflect stops it,
+ * and shooters with the decoy in range go for that instead of you.
  */
-export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, _solid: (p: Vec2) => boolean, hull?: Hull): { hit: boolean } {
+export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, _solid: (p: Vec2) => boolean, hull?: Hull, ab?: Abilities): { hit: boolean } {
   let hit = false;
+  /** Something reached you: true if it's spent (it hurt you, or Deflect took it; `shot`: that sends it back). */
+  const reach = (shot: Vec2 | null): boolean => {
+    if (dashing(ab)) return false;
+    if (deflecting(ab)) { noteStopped(ab!, player); if (shot) bounceBack(ab!, f, shot); } else hit = true;
+    return true;
+  };
   f.invulnSec = Math.max(0, f.invulnSec - dt);
   if (f.graceSec > 0) { f.graceSec = Math.max(0, f.graceSec - dt); return { hit: false }; }
   for (const e of f.enemies) {
     if (e.frozenSec && e.frozenSec > 0) { e.frozenSec = Math.max(0, e.frozenSec - dt); continue; }
-    const spec = ENEMY[e.kind], inRange = dist(e.pos, player) <= spec.rangeM;
+    const spec = ENEMY[e.kind], decoy = ab?.decoy;
+    const fooled = !!decoy && dist(e.pos, decoy.pos) <= spec.rangeM, target = fooled ? decoy.pos : player, lead = fooled ? 0 : MELON_LEAD_SEC;
+    const inRange = dist(e.pos, target) <= spec.rangeM;
     e.cd = Math.max(0, e.cd - dt);
     const ready = e.cd === 0 && inRange;
     const fired = (dir: number) => pushFx(f.fx, { k: 'fire', kind: e.kind, pos: { ...e.pos }, dir });
-    if (e.kind === 'turret' && ready) { const d = toward(e.pos, player); shoot(f, 'bolt', e.pos, d, BOLT, spec.rangeM + 15); fired(d); e.cd = spec.everySec; }
+    if (e.kind === 'turret' && ready) { const d = toward(e.pos, target); shoot(f, 'bolt', e.pos, d, BOLT, spec.rangeM + 15); fired(d); e.cd = spec.everySec; }
     if (e.kind === 'catapult' && ready) {
-      f.melons.push({ from: { ...e.pos }, to: { x: player.x + vel.x * MELON_LEAD_SEC, y: player.y + vel.y * MELON_LEAD_SEC }, leftSec: MELON_SEC });
-      fired(toward(e.pos, player));
+      f.melons.push({ from: { ...e.pos }, to: { x: target.x + vel.x * lead, y: target.y + vel.y * lead }, leftSec: MELON_SEC });
+      fired(toward(e.pos, target));
       e.cd = spec.everySec;
     }
     if (e.kind === 'spinner') {
@@ -105,9 +115,9 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
     if (e.kind === 'sniper') {
       if (e.aim) {
         e.aim.leftSec -= dt;
-        if (e.aim.leftSec > AIM_LOCK_SEC) e.aim.dir = toward(e.pos, player);
+        if (e.aim.leftSec > AIM_LOCK_SEC) e.aim.dir = toward(e.pos, target);
         if (e.aim.leftSec <= 0) { shoot(f, 'snipe', e.pos, e.aim.dir, SNIPE, spec.rangeM + 20); fired(e.aim.dir); e.aim = undefined; e.cd = spec.everySec; }
-      } else if (ready) e.aim = { dir: toward(e.pos, player), leftSec: AIM_SEC };
+      } else if (ready) e.aim = { dir: toward(e.pos, target), leftSec: AIM_SEC };
     }
     if (e.kind === 'zapper') {
       if (e.zap) {
@@ -116,12 +126,16 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
         else {
           // Against a body: its front, middle or back in the beam counts.
           const parts = hull ? [hull.a, player, hull.b] : [player];
-          if (parts.some(p => distToSeg(p, z.a, z.b) <= ZAP_HALF_W + (hull?.r ?? 0))) hit = true;
+          if (parts.some(p => distToSeg(p, z.a, z.b) <= ZAP_HALF_W + (hull?.r ?? 0))) {
+            // A beam burns for many frames: one flash is enough.
+            if (!deflecting(ab)) reach(null); else if (!z.blocked) { z.blocked = true; reach(null); }
+          }
+          if (decoy && !z.decoyHit && distToSeg(decoy.pos, z.a, z.b) <= ZAP_HALF_W + (hull?.r ?? 0)) { z.decoyHit = true; hitDecoy(ab!); }
           z.beamSec -= dt;
           if (z.beamSec <= 0) { e.zap = undefined; e.cd = spec.everySec; }
         }
       } else if (ready) {
-        const d = toward(e.pos, player);
+        const d = toward(e.pos, target);
         e.zap = { a: { ...e.pos }, b: { x: e.pos.x + Math.cos(d) * ZAP_LEN_M, y: e.pos.y + Math.sin(d) * ZAP_LEN_M }, warnSec: ZAP_WARN_SEC, beamSec: ZAP_BEAM_SEC };
       }
     }
@@ -135,7 +149,8 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
       const st = Math.min(1, travel); travel -= st;
       b.pos = { x: b.pos.x + (b.vel.x / speed) * st, y: b.pos.y + (b.vel.y / speed) * st };
       b.flownM += st;
-      if (hull ? distToHull(b.pos, hull) <= SHOT_SIZE[b.kind] : dist(b.pos, player) <= b.r) { hit = true; return false; }
+      if (hull ? distToHull(b.pos, hull) <= SHOT_SIZE[b.kind] : dist(b.pos, player) <= b.r) { if (reach(b.pos)) return false; }
+      else if (ab?.decoy && distToHull(b.pos, hullAt(ab.decoy.pos, ab.decoy.heading)) <= SHOT_SIZE[b.kind]) { hitDecoy(ab); return false; }
     }
     return b.leftM > 0;
   });
@@ -143,7 +158,8 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
     m.leftSec -= dt;
     if (m.leftSec > 0) return true;
     pushFx(f.fx, { k: 'land', pos: { ...m.to } });
-    if ((hull ? distToHull(m.to, hull) : dist(m.to, player)) <= MELON_R) hit = true;
+    if ((hull ? distToHull(m.to, hull) : dist(m.to, player)) <= MELON_R) reach(m.to);
+    if (ab?.decoy && dist(m.to, ab.decoy.pos) <= MELON_R) hitDecoy(ab);
     return false;
   });
   if (!hit || f.invulnSec > 0) return { hit: false };

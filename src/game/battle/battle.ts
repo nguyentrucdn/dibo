@@ -1,4 +1,5 @@
 import { distToHull, HULL, hullAt, monsterTouches } from '../hull';
+import { ABILITY, chasesDecoy, dashTouch, dashing, deflecting, hitDecoy, noteStopped, throwBack, touchDecoy, type Abilities } from '../abilities';
 
 import { nearestRoadPoint, surfaceAt } from '../../map/spatial';
 import type { Vec2 } from '../../map/types';
@@ -283,7 +284,7 @@ function spit(b: Battle, from: Vec2, heading: number) {
 }
 
 /** Webs fly in ≤ 1 m steps; a building or water stops one, a tank in play it reaches is stuck. */
-function tickWebs(b: Battle, dt: number, env: QuestEnv) {
+function tickWebs(b: Battle, dt: number, env: QuestEnv, ab?: Abilities) {
   b.webs = b.webs.filter(w => {
     let travel = Math.min(WEB_SPEED * dt, w.leftM);
     w.leftM -= travel;
@@ -292,7 +293,10 @@ function tickWebs(b: Battle, dt: number, env: QuestEnv) {
       w.pos = { x: w.pos.x + w.dir.x * st, y: w.pos.y + w.dir.y * st };
       if (solid(env, w.pos)) return false;
       const hit = activeDefenders(b).find(p => onTank(p, w.pos, WEB_HIT_R));
-      if (hit) { hit.stuckSec = STUCK_SEC; return false; }
+      // Solo: a dash slips through, Deflect stops it, and the decoy can catch it.
+      if (hit && deflecting(ab)) { noteStopped(ab!, hit.pos); return false; }
+      if (hit && !dashing(ab)) { hit.stuckSec = STUCK_SEC; return false; }
+      if (ab?.decoy && distToHull(w.pos, hullAt(ab.decoy.pos, ab.decoy.heading)) <= WEB_HIT_R - HULL.r) { hitDecoy(ab); return false; }
     }
     return w.leftM > 0;
   });
@@ -408,14 +412,16 @@ function tickShots(b: Battle, dt: number, env: QuestEnv) {
 /**
  * Each monster chases the nearest tank within CHASE_M, otherwise heads for the castle's nearest side, then the wall.
  * Bats fly straight there over anything; frogs hop every few seconds; spiders spit webs at tanks in range.
+ * Solo: a decoy in reach beats any tank, and monsters an EMP caught don't move.
  */
-function moveMonsters(b: Battle, dt: number, env: QuestEnv) {
+function moveMonsters(b: Battle, dt: number, env: QuestEnv, ab?: Abilities) {
   const g = roadGraph(env.map), c = b.castle, tanks = activeDefenders(b);
   for (const m of [...b.monsters]) {
-    const speed = MONSTERS[m.kind].speed;
-    let prey: BattlePlayer | null = null;
-    for (const p of tanks) if (dist(m.pos, p.pos) <= CHASE_M && (!prey || dist(m.pos, p.pos) < dist(m.pos, prey.pos))) prey = p;
-    if (m.hop) { flyHop(b, m, dt); continue; }
+    if (m.stunSec) { m.stunSec = Math.max(0, m.stunSec - dt); continue; }
+    const speed = MONSTERS[m.kind].speed, bait = chasesDecoy(ab, m.pos);
+    let prey: { pos: Vec2 } | null = bait && { pos: bait };
+    if (!bait) for (const p of tanks) if (dist(m.pos, p.pos) <= CHASE_M && (!prey || dist(m.pos, p.pos) < dist(m.pos, prey.pos))) prey = p;
+    if (m.hop) { flyHop(b, m, dt, env, ab); continue; }
     if (m.kind === 'bat') { flyStraight(m, prey ? prey.pos : c.pos, speed * dt); continue; }
     if (m.kind === 'frog') {
       m.cd = (m.cd ?? HOP_EVERY_SEC) - dt;
@@ -428,7 +434,7 @@ function moveMonsters(b: Battle, dt: number, env: QuestEnv) {
     }
     if (m.kind === 'spider') {
       m.cd = Math.max(0, (m.cd ?? WEB_EVERY_SEC) - dt);
-      const near = tanks.filter(p => dist(p.pos, m.pos) <= WEB_RANGE_M).sort((a, z) => dist(a.pos, m.pos) - dist(z.pos, m.pos))[0];
+      const near = bait ? { pos: bait } : tanks.filter(p => dist(p.pos, m.pos) <= WEB_RANGE_M).sort((a, z) => dist(a.pos, m.pos) - dist(z.pos, m.pos))[0];
       if (m.cd === 0 && near) { spit(b, m.pos, Math.atan2(near.pos.y - m.pos.y, near.pos.x - m.pos.x)); m.cd = WEB_EVERY_SEC; }
     }
     if (prey) stepOnRoads(g, m, prey.pos, speed, dt);
@@ -444,7 +450,7 @@ function flyStraight(m: Monster, goal: Vec2, step: number) {
 }
 
 /** A frog in the air moves along its hop; on landing within LAND_R of a tank it hurts the tank and poofs. */
-function flyHop(b: Battle, m: Monster, dt: number) {
+function flyHop(b: Battle, m: Monster, dt: number, env: QuestEnv, ab?: Abilities) {
   const h = m.hop!;
   h.leftSec -= dt;
   const k = Math.min(1, 1 - h.leftSec / JUMP_SEC);
@@ -452,7 +458,8 @@ function flyHop(b: Battle, m: Monster, dt: number) {
   if (h.leftSec > 0) return;
   m.pos = { ...h.to }; m.hop = undefined; m.next = -1;
   const victim = activeDefenders(b).find(p => p.invulnSec === 0 && onTank(p, m.pos, LAND_R));
-  if (!victim) return;
+  if (!victim || dashing(ab)) return;
+  if (deflecting(ab)) { shove(b, env, ab!, m, victim.pos); return; }
   b.monsters = b.monsters.filter(x => x !== m);
   b.poofs.push({ pos: { ...m.pos }, ttl: POOF_SEC });
   hurtDefender(b, victim);
@@ -464,8 +471,34 @@ function flyHop(b: Battle, m: Monster, dt: number) {
  */
 const onTank = (p: BattlePlayer, x: Vec2, reach: number) => distToHull(x, hullAt(p.pos, p.heading)) <= Math.max(0.5, reach - HULL.r);
 
+/** Within this of the wall, Deflect never throws a monster any closer to the castle. */
+const SHOVE_CARE_M = 25;
+
+/** Solo: Deflect throws a monster away from `from`, never into a building (bats fly over) or toward a castle close by. */
+function shove(b: Battle, env: QuestEnv, ab: Abilities, m: Monster, from: Vec2) {
+  const c = b.castle.pos, start = dist(m.pos, c), care = start < b.castle.r + WALL_M + SHOVE_CARE_M;
+  throwBack(m, from, p => (m.kind !== 'bat' && solid(env, p)) || (care && dist(p, c) < start));
+  noteStopped(ab, m.pos);
+}
+
+/** Solo: what a dash or Deflect does to the monsters touching the tank (true: they can't hurt it), and the decoy's bumps. */
+function abilityTouches(b: Battle, env: QuestEnv, ab: Abilities): boolean {
+  const me = b.players[0], touches = (m: Monster, pos: Vec2, heading: number) => !airborne(m) && monsterTouches(m.pos, MONSTERS[m.kind].size, hullAt(pos, heading));
+  const { decoy } = ab;
+  if (decoy && b.monsters.some(m => touches(m, decoy.pos, decoy.heading))) touchDecoy(ab);
+  if (!dashing(ab) && !deflecting(ab)) return false;
+  for (const m of b.monsters.filter(x => touches(x, me.pos, me.heading))) {
+    if (!dashing(ab)) { shove(b, env, ab, m, me.pos); continue; }
+    if (!dashTouch(ab, `m${m.id}`)) continue;
+    m.hp -= ABILITY.dash.damage;   // however tough it is
+    if (m.hp <= 0) zap(b, m, me.id);
+  }
+  return true;
+}
+
 /** A monster touching a tank poofs; the tank loses a heart and a blaster level. Out of hearts: solo ends, co-op knocks the tank out. */
-function touchTanks(b: Battle) {
+function touchTanks(b: Battle, env: QuestEnv, ab?: Abilities) {
+  if (ab && abilityTouches(b, env, ab)) return;
   for (const p of activeDefenders(b)) {
     // Anywhere on the tank's body, like a shot.
     const body = hullAt(p.pos, p.heading);
@@ -543,8 +576,11 @@ function tickWaves(b: Battle, dt: number, env: QuestEnv) {
   }
 }
 
-/** One step of the battle for everyone. Players without an input this step keep their last pose. */
-export function stepBattle(b: Battle, dt: number, env: QuestEnv, inputs: Record<string, PlayerInput>): void {
+/**
+ * One step of the battle for everyone. Players without an input this step keep their last pose.
+ * `ab`: the solo player's dash and skill; matches never pass it, so nothing about them changes.
+ */
+export function stepBattle(b: Battle, dt: number, env: QuestEnv, inputs: Record<string, PlayerInput>, ab?: Abilities): void {
   if (b.over !== false) return;
   applyInputs(b, inputs);
   const wereLeaping = new Set(b.players.filter(leaping));
@@ -555,15 +591,15 @@ export function stepBattle(b: Battle, dt: number, env: QuestEnv, inputs: Record<
   tickItems(b, dt, env);
   for (const p of activeDefenders(b)) if (inputs[p.id]?.fire && p.cooldownSec === 0 && p.stunSec === 0) fire(b, p);
   tickShots(b, dt, env);
-  tickWebs(b, dt, env);
-  moveMonsters(b, dt, env);
+  tickWebs(b, dt, env, ab);
+  moveMonsters(b, dt, env, ab);
   if (b.over !== false) return;
   if (b.mode === 'versus') {
     squashTanks(b);
     checkBreakIns(b);
   } else if (b.monsters.some(m => dist(m.pos, b.castle.pos) <= b.castle.r + WALL_M)) { b.over = 'overrun'; return; }
   if (b.over !== false) return;
-  touchTanks(b);
+  touchTanks(b, env, ab);
   if (b.over !== false) return;
   tickWaves(b, dt, env);
   if (b.over !== false || b.mode === 'solo') return;   // solo: the run loop owns the clock

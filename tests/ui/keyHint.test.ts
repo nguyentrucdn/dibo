@@ -11,9 +11,16 @@ describe('keyboard hint', () => {
       expect(h).not.toContain('beep');
     }
   });
-  it('fights and Breakthrough keep the plasma hint; deliveries keep the beep hint', () => {
-    expect(keyHint('fight', 'map')).toBe(STRINGS.fightHint);
-    expect(keyHint('breakthrough', 'follow')).toBe(STRINGS.fightFollowHint);
+  it('the solo fighting games name Space to fire, Z for the dash and C for the skill', () => {
+    for (const kind of ['fight', 'breakthrough', 'survival'] as const) for (const view of ['map', 'follow'] as const) {
+      expect(keyHint(kind, view), `${kind} ${view}`).toContain('Space to fire');
+      expect(keyHint(kind, view), `${kind} ${view}`).toContain('Z = dash · C = skill');
+    }
+  });
+  it('matches with friends have neither, so their hints don’t name them', () => {
+    for (const h of [STRINGS.fightHint, STRINGS.fightFollowHint, STRINGS.mpAttackHint]) expect(h).not.toContain('Z = dash');
+  });
+  it('deliveries keep the beep hint', () => {
     expect(keyHint('classic', 'map')).toBe(STRINGS.honkHint);
     expect(keyHint('pup', 'follow')).toBe(STRINGS.followHint);
   });

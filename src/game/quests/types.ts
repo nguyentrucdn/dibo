@@ -4,15 +4,17 @@ import type { Battle } from '../battle/types';
 import type { EnemyField } from '../enemies';
 import type { BreakState, Carry } from '../breakthrough';
 import type { Arsenal } from '../arsenal';
+import type { Abilities, SkillId } from '../abilities';
 
 export type QuestKind = 'classic' | 'batch' | 'combo' | 'fight' | 'taxi' | 'pup' | 'race' | 'survival' | 'breakthrough';
 
 export type MonsterKind = 'slime' | 'ghost' | 'zombie' | 'brute' | 'king' | 'bat' | 'frog' | 'spider';
 /**
  * `next`: road node it's walking to (−1 = not chosen yet). `cd`: seconds until a frog's next hop or a spider's next web.
+ * `stunSec`: stopped by an EMP for this long (solo only).
  * `hop`: a frog in the air, from → to, with `leftSec` to go (it can't be hit or touch anyone until it lands).
  */
-export type Monster = { id: number; kind: MonsterKind; pos: Vec2; hp: number; next: number; cd?: number; hop?: { from: Vec2; to: Vec2; leftSec: number } };
+export type Monster = { id: number; kind: MonsterKind; pos: Vec2; hp: number; next: number; cd?: number; stunSec?: number; hop?: { from: Vec2; to: Vec2; leftSec: number } };
 /** `by`: id of the player who fired it (their zap if it lands). `high`: it has flown over a rooftop, so only flying monsters can be hit now. */
 export type Shot = { pos: Vec2; dir: Vec2; leftM: number; big?: boolean; power: number; by: string; high?: boolean };
 export type PowerUp = { id: number; pos: Vec2; ttl: number };
@@ -84,10 +86,12 @@ export type QuestState = {
   arsenal?: Arsenal;
   /** Road shooters (solo quests and Survival). */
   enemies?: EnemyField;
+  /** Dash and the chosen skill (Defend the castle, Breakthrough and Survival only). */
+  abilities?: Abilities;
 };
 
-/** `carry`: Breakthrough's vehicle and upgrades, brought in from the last stage. */
-export type QuestEnv = { map: MapData; index: SpatialIndex; featured: ReadonlySet<string>; level: number; carry?: Carry };
+/** `carry`: Breakthrough's vehicle and upgrades, brought in from the last stage. `skill`: the chosen skill for the fighting quests. */
+export type QuestEnv = { map: MapData; index: SpatialIndex; featured: ReadonlySet<string>; level: number; carry?: Carry; skill?: SkillId };
 export type ArriveEffect = { resetMood?: boolean; newChaosWindowSec?: number };
 export type QuestResult = { success: boolean; stars: 0 | 1 | 2 | 3; coins: number; lines: string[]; factPoiId?: string; chain?: number };
 
@@ -109,6 +113,8 @@ export interface QuestDef {
   holding?(q: QuestState): boolean;
   /** The vehicle is held in place (a webbed tank) while everything else runs. */
   stuck?(q: QuestState): boolean;
+  /** Dashing breaks you free of whatever held you. */
+  unstick?(q: QuestState): void;
   /** Crashes and chaos cost no seconds (races time real driving). */
   noTimePenalties?: boolean;
   /** Driving changes for this quest (multiplied with the weather's). */

@@ -99,3 +99,19 @@ describe('retrying a stage after a knock-out', () => {
     expect(retryRun({ ...t, hearts: 6 }).hearts).toBe(6);
   });
 });
+
+describe('the skill you picked for the trip', () => {
+  const trip = () => startBtTrip('taxi', createRng(1), CITY_IDS, 'decoy');
+  it('stays from stage to stage and through a retry', () => {
+    const t = trip(), won = afterStage(t, { ...newCarry('taxi'), stage: 1 }, true, createRng(2), CITY_IDS);
+    expect(t.skill).toBe('decoy');
+    expect(won.trip!.skill).toBe('decoy');
+    expect(retryRun(t).skill).toBe('decoy');
+    expect(cleanBtSave(t, CITY_IDS)!.skill).toBe('decoy');
+  });
+  it('a run saved before skills (or with an unknown one) goes on with Deflect', () => {
+    const { skill: _s, ...old } = trip();
+    expect(cleanBtSave(old, CITY_IDS)).toEqual({ ...old, skill: 'deflect' });
+    expect(cleanBtSave({ ...old, skill: 'laser' }, CITY_IDS)!.skill).toBe('deflect');
+  });
+});

@@ -1,6 +1,6 @@
 import { music } from '../audio/music';
 import Phaser from 'phaser';
-import { cityInstead, pickNextStop, nextName, startBtTrip, type BtSave } from '../game/breakthroughTrip';
+import { cityInstead, pickNextStop, nextName, type BtSave } from '../game/breakthroughTrip';
 import { createRng, type Rng } from '../game/rng';
 import { loadSave, writeSave } from '../game/save';
 import { stageFits } from '../game/breakthrough';
@@ -23,7 +23,7 @@ const cityName = (id: string) => CITIES.find(c => c.id === id)?.name ?? id;
 export const speedDots = (speed: number) => Math.max(1, Math.min(5, Math.round((speed - 0.55) / 0.18)));
 
 /**
- * Breakthrough: pick a vehicle (a new run), then "Flying to …" while the stage's city loads.
+ * Breakthrough: pick a vehicle (a new run) and a skill, then "Flying to …" while the stage's city loads.
  * `pick`: show the vehicle picker even if a run is saved (after a game over).
  */
 export class BreakthroughScene extends Phaser.Scene {
@@ -54,12 +54,8 @@ export class BreakthroughScene extends Phaser.Scene {
     this.add.text(cx, y, `🚩 ${STRINGS.btPick}`, { fontFamily: FONT, fontSize: '26px', color: '#ff7a1a', fontStyle: 'bold' }).setOrigin(0.5, 0).setStroke('#7a3200', 5);
     if (best) this.add.text(cx, y + 38, STRINGS.btBest(best.stages, best.zaps), { fontFamily: FONT, fontSize: '14px', color: '#5d4037' }).setOrigin(0.5, 0);
     y += headH;
-    const rng = createRng((Date.now() ^ (Math.random() * 1e9)) >>> 0);
-    const go = (v: VehicleId) => {
-      const storage = safeStorage(), trip = startBtTrip(v, rng, CITY_IDS);
-      writeSave(storage, { ...loadSave(storage), breakthrough: trip });
-      this.scene.restart({});
-    };
+    // Then the skill; picking that starts the trip (SkillScene).
+    const go = (v: VehicleId) => this.scene.start('skill', { vehicle: v });
     for (const id of VEHICLE_IDS) {
       const v = VEHICLES[id], left = cx - panelW / 2;
       const card = this.add.rectangle(cx, y + cardH / 2, panelW, cardH, 0xffffff, 0.97).setStrokeStyle(2, 0xd7c4a3).setInteractive({ useHandCursor: true });

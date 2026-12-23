@@ -1,8 +1,9 @@
-import { hullAt, monsterTouches } from './hull';
+import { distToHull, hullAt, monsterTouches } from './hull';
+import { ABILITY, DASH_REACH_M, chasesDecoy, dashTouch, dashing, deflecting, noteStopped, stepBounces, throwBack, touchDecoy, type Abilities } from './abilities';
 import { pushFx, type Fx } from './fx';
 import type { MapData, Vec2 } from '../map/types';
 import { MONSTERS, SHOTS_AT, cooldownFor } from './battle/battle';
-import { HIT_INVULN_SEC, KEEP_NEAR_M, LEFT_BEHIND_M, addEnemy, keepNear, kindsForLevel, newField, roadsideSpot, spotAhead, START_GRACE_SEC, type EnemyField, type EnemyKind } from './enemies';
+import { HIT_INVULN_SEC, KEEP_NEAR_M, LEFT_BEHIND_M, addEnemy, keepNear, kindsForLevel, newField, roadsideSpot, spotAhead, START_GRACE_SEC, type Enemy, type EnemyField, type EnemyKind } from './enemies';
 import { createRng, type Rng } from './rng';
 import { mainNetwork, nearestMainNode, roadGraph, stepOnRoads, type RoadGraph } from './quests/roadGraph';
 import type { Monster, MonsterKind, Poof, QuestEnv } from './quests/types';
@@ -153,7 +154,21 @@ function hurt(b: BreakState, pos: Vec2, shot: boolean) {
   if (!shot) pushFx(b.fx, { k: 'hurt', pos: { ...pos } });
 }
 
-export type BreakCtx = { pos: Vec2; heading: number; speed: number; fire: boolean; shot: boolean };
+export type BreakCtx = { pos: Vec2; heading: number; speed: number; fire: boolean; shot: boolean; abilities?: Abilities };
+
+/** A monster takes `n`; at none it pops, counts, and the tougher ones may drop an item. */
+function hurtMonster(b: BreakState, m: BMonster, n: number) {
+  m.hp -= n; m.awake = true;
+  if (m.hp > 0) return;
+  b.monsters = b.monsters.filter(x => x !== m); b.zaps += 1; poof(b, m.pos); pushFx(b.fx, { k: 'pop', pos: { ...m.pos } });
+  if (MONSTERS[m.kind].tier >= 2) maybeDrop(b, m.pos);
+}
+/** The same for a road shooter. */
+function hurtShooter(b: BreakState, f: EnemyField, e: Enemy, n: number) {
+  e.hp = (e.hp ?? 1) - n;
+  if (e.hp > 0) { pushFx(b.fx, { k: 'ding', pos: { ...e.pos } }); return; }
+  f.enemies = f.enemies.filter(x => x !== e); b.zaps += 1; poof(b, e.pos); maybeDrop(b, e.pos); pushFx(b.fx, { k: 'boom', pos: { ...e.pos } });
+}
 
 /** One step of a stage. `ctx.shot`: a road shooter hit you this frame (the field has already applied its invulnerability). */
 export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: QuestEnv, ctx: BreakCtx): { dead: boolean } {
@@ -190,37 +205,44 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
       if (s.flownM > CLEAR_M && solid(s.pos)) return false;
       const m = b.monsters.find(x => !x.hop && dist(x.pos, s.pos) <= MONSTER_HIT_R * MONSTERS[x.kind].size);
       if (m) {
-        m.hp -= s.power; m.awake = true;
         if (v.freeze) m.frozenSec = FREEZE_MONSTER_SEC;
-        if (m.hp <= 0) { b.monsters = b.monsters.filter(x => x !== m); b.zaps += 1; poof(b, m.pos); pushFx(b.fx, { k: 'pop', pos: { ...m.pos } }); if (MONSTERS[m.kind].tier >= 2) maybeDrop(b, m.pos); }
+        hurtMonster(b, m, s.power);
         return false;
       }
       const e = f.enemies.find(x => dist(x.pos, s.pos) <= SHOOTER_HIT_R);
       if (e) {
-        e.hp = (e.hp ?? 1) - s.power;
-        if (v.freeze) e.frozenSec = FREEZE_SHOOTER_SEC;
-        if (e.hp <= 0) { f.enemies = f.enemies.filter(x => x !== e); b.zaps += 1; poof(b, e.pos); maybeDrop(b, e.pos); pushFx(b.fx, { k: 'boom', pos: { ...e.pos } }); }
-        else pushFx(b.fx, { k: 'ding', pos: { ...e.pos } });
+        if (v.freeze) e.frozenSec = Math.max(e.frozenSec ?? 0, FREEZE_SHOOTER_SEC);
+        hurtShooter(b, f, e, s.power);
         return false;
       }
     }
     return s.leftM > 0;
   });
+  // A dash runs shooters over; shots Deflect sent back reach theirs.
+  const ab = ctx.abilities;
+  if (ab && dashing(ab)) for (const e of [...f.enemies]) if (distToHull(e.pos, body) <= DASH_REACH_M && dashTouch(ab, `e${e.id}`)) hurtShooter(b, f, e, ABILITY.dash.damage);
+  if (ab) for (const e of stepBounces(ab, f, dt)) if (f.enemies.includes(e)) hurtShooter(b, f, e, ABILITY.deflect.damage);
   // No long quiet stretches: shooters and monsters left far behind come round ahead of you again.
   keepNear(f, env.map, ctx.pos, ctx.heading, dt);
   keepMonstersNear(b, g, ctx.pos, ctx.heading, dt);
   // Monsters wake when you come close, then chase you (bats fly straight); touching one hurts, unless you drive over it.
   for (const m of [...b.monsters]) {
     m.frozenSec = Math.max(0, m.frozenSec - dt);
-    if (!m.awake && dist(m.pos, ctx.pos) <= WAKE_M) m.awake = true;
+    m.stunSec = Math.max(0, (m.stunSec ?? 0) - dt);
+    const bait = chasesDecoy(ab, m.pos), goal = bait ?? ctx.pos;
+    if (!m.awake && (bait || dist(m.pos, ctx.pos) <= WAKE_M)) m.awake = true;
     if (!m.awake) continue;
     const speed = MONSTERS[m.kind].speed * CHASE_MUL * (m.frozenSec > 0 ? 0.5 : 1);
-    if (m.kind === 'bat') {
-      const dd = dist(m.pos, ctx.pos), st = Math.min(dd, speed * dt);
-      if (dd > 1e-9) m.pos = { x: m.pos.x + ((ctx.pos.x - m.pos.x) / dd) * st, y: m.pos.y + ((ctx.pos.y - m.pos.y) / dd) * st };
-    } else stepOnRoads(g, m, ctx.pos, speed, dt);
+    if (m.stunSec > 0) { /* an EMP has it: it stays where it is */ }
+    else if (m.kind === 'bat') {
+      const dd = dist(m.pos, goal), st = Math.min(dd, speed * dt);
+      if (dd > 1e-9) m.pos = { x: m.pos.x + ((goal.x - m.pos.x) / dd) * st, y: m.pos.y + ((goal.y - m.pos.y) / dd) * st };
+    } else stepOnRoads(g, m, goal, speed, dt);
+    if (ab?.decoy && monsterTouches(m.pos, MONSTERS[m.kind].size, hullAt(ab.decoy.pos, ab.decoy.heading))) touchDecoy(ab);
     if (!monsterTouches(m.pos, MONSTERS[m.kind].size, body)) continue;
     if (crushes(b.vehicle, MONSTERS[m.kind].tier, ctx.speed)) { b.monsters = b.monsters.filter(x => x !== m); b.zaps += 1; poof(b, m.pos); pushFx(b.fx, { k: 'pop', pos: { ...m.pos } }); continue; }
+    if (ab && dashing(ab)) { if (dashTouch(ab, `m${m.id}`)) hurtMonster(b, m, ABILITY.dash.damage); continue; }
+    if (ab && deflecting(ab)) { throwBack(m, ctx.pos, p => m.kind !== 'bat' && solid(p)); noteStopped(ab, m.pos); continue; }
     if (f.invulnSec > 0) continue;
     b.monsters = b.monsters.filter(x => x !== m); poof(b, m.pos);
     f.invulnSec = HIT_INVULN_SEC; hurt(b, ctx.pos, false);

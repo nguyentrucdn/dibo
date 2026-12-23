@@ -28,7 +28,7 @@ export const breakthrough: QuestDef = {
   mods(q) { return breakMods(q.breakthrough!); },
   tick(q, dt, env, ctx) {
     q.counters.sec += dt;
-    const r = stepBreakthrough(q.breakthrough!, q.enemies!, dt, env, { pos: ctx.pos, heading: ctx.heading, speed: ctx.speed, fire: ctx.fire, shot: !!ctx.shot });
+    const r = stepBreakthrough(q.breakthrough!, q.enemies!, dt, env, { pos: ctx.pos, heading: ctx.heading, speed: ctx.speed, fire: ctx.fire, shot: !!ctx.shot, abilities: q.abilities });
     if (r.dead) q.over = 'defeated';
   },
   result(q) {

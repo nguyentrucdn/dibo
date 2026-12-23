@@ -1,3 +1,4 @@
+import { DEFAULT_SKILL, isSkill, type SkillId } from './abilities';
 import { ITEM_CAPS, newCarry, type Carry } from './breakthrough';
 import { CITIES } from '../map/cities';
 import type { Rng } from './rng';
@@ -10,7 +11,7 @@ import { VEHICLES, VEHICLE_IDS, type VehicleId } from './vehicles';
  * world place, half and half, never one you've had until you've had them all.
  */
 export type BtNext = { city: string } | { place: SavedPlace };
-export type BtSave = Carry & { visited: string[]; next: BtNext };
+export type BtSave = Carry & { visited: string[]; next: BtNext; /** Picked with the vehicle; it stays for the whole trip. */ skill: SkillId };
 
 const idOf = (n: BtNext) => ('city' in n ? n.city : n.place.id);
 
@@ -22,8 +23,8 @@ export function pickNextStop(visited: readonly string[], rng: Rng, cityIds: read
   return useCity ? { city: cities[Math.floor(rng() * cities.length)] } : { place: places[Math.floor(rng() * places.length)] };
 }
 
-export const startBtTrip = (vehicle: VehicleId, rng: Rng, cityIds: readonly string[]): BtSave =>
-  ({ ...newCarry(vehicle), visited: [], next: pickNextStop([], rng, cityIds) });
+export const startBtTrip = (vehicle: VehicleId, rng: Rng, cityIds: readonly string[], skill: SkillId = DEFAULT_SKILL): BtSave =>
+  ({ ...newCarry(vehicle), skill, visited: [], next: pickNextStop([], rng, cityIds) });
 
 export type StageOutcome = { over: false; trip: BtSave } | { over: true; trip: undefined; reached: number; zaps: number };
 
@@ -34,7 +35,7 @@ export function afterStage(t: BtSave, now: Carry, won: boolean, rng: Rng, cityId
   let visited = [...t.visited, idOf(t.next)];
   if (all.every(id => visited.includes(id))) visited = [idOf(t.next)];
   const { vehicle, hearts, weapon, engine, shield, zaps } = now;
-  return { over: false, trip: { vehicle, hearts, weapon, engine, shield, zaps, stage: now.stage + 1, visited, next: pickNextStop(visited, rng, cityIds) } };
+  return { over: false, trip: { vehicle, hearts, weapon, engine, shield, zaps, skill: t.skill, stage: now.stage + 1, visited, next: pickNextStop(visited, rng, cityIds) } };
 }
 
 /** Keep the best run: most stages cleared, then most zapped. */
@@ -66,7 +67,7 @@ export function cleanBtSave(v: unknown, cityIds: readonly string[] = CITIES.map(
   const r = v as BtSave;
   const next: BtNext = 'city' in r.next && !cityIds.includes(r.next.city) ? { city: cityIds.find(id => !r.visited.includes(id)) ?? cityIds[0] } : r.next;
   return {
-    ...r, next,
+    ...r, next, skill: isSkill(t.skill) ? t.skill : DEFAULT_SKILL,
     stage: Math.min(MAX_STAGE, r.stage), hearts: Math.min(VEHICLES[r.vehicle].hearts + ITEM_CAPS.hearts, r.hearts),
     weapon: Math.min(ITEM_CAPS.weapon, r.weapon), engine: Math.min(ITEM_CAPS.engine, r.engine), shield: Math.min(ITEM_CAPS.shield, r.shield),
   };

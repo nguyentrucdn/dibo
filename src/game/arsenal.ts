@@ -132,7 +132,8 @@ export function killShooter(a: Arsenal, f: EnemyField, e: Enemy): void {
   if (arsRnd(a) < DROP_CHANCE) a.items.push({ id: a.nextId++, kind: rollItem(arsRnd(a)), pos: { ...e.pos } });
 }
 
-function damage(a: Arsenal, f: EnemyField, e: Enemy, n: number) {
+/** A shooter takes `n` hit points of damage. */
+export function damageShooter(a: Arsenal, f: EnemyField, e: Enemy, n: number) {
   e.hp = (e.hp ?? 1) - n;
   if (e.hp <= 0) killShooter(a, f, e);
   else pushFx(a.fx, { k: 'ding', pos: { ...e.pos } });
@@ -141,7 +142,7 @@ function damage(a: Arsenal, f: EnemyField, e: Enemy, n: number) {
 /** Everything within `r` of `pos` takes `dmg` (each kill rolls its own drop). */
 function blast(a: Arsenal, f: EnemyField, pos: Vec2, r: number, dmg: number) {
   pushFx(a.fx, { k: 'blast', pos: { ...pos }, r });
-  for (const e of f.enemies.filter(x => dist(x.pos, pos) <= r)) damage(a, f, e, dmg);
+  for (const e of f.enemies.filter(x => dist(x.pos, pos) <= r)) damageShooter(a, f, e, dmg);
 }
 
 function nearestShooter(f: EnemyField, p: Vec2, maxM: number): Enemy | null {
@@ -190,7 +191,7 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
       s.pos = { x: s.pos.x + s.dir.x * st, y: s.pos.y + s.dir.y * st }; s.flownM += st;
       if (s.flownM > CLEAR_M && solid(s.pos)) return false;
       const e = f.enemies.find(x => dist(x.pos, s.pos) <= HIT_R);
-      if (e) { damage(a, f, e, s.power); return false; }
+      if (e) { damageShooter(a, f, e, s.power); return false; }
     }
     return s.leftM > 0;
   });

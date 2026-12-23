@@ -19,7 +19,14 @@ export type Fx =
   | { k: 'pickup'; pos: Vec2 }
   /** Survival: a missile or bomb went off (`r`: blast radius, m), and a missile was launched. */
   | { k: 'blast'; pos: Vec2; r: number }
-  | { k: 'launch'; pos: Vec2; dir: number };
+  | { k: 'launch'; pos: Vec2; dir: number }
+  /** Abilities: a dash, a Deflect going up and something it stopped, an EMP (`r`: its reach, m), a decoy dropped and popped. */
+  | { k: 'dash'; pos: Vec2; dir: number }
+  | { k: 'deflect'; pos: Vec2 }
+  | { k: 'bounce'; pos: Vec2 }
+  | { k: 'emp'; pos: Vec2; r: number }
+  | { k: 'decoy'; pos: Vec2 }
+  | { k: 'decoyPop'; pos: Vec2 };
 
 /** At most this many are kept (if nobody drains the list, it doesn't grow). */
 export const FX_CAP = 64;

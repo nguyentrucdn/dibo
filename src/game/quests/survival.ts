@@ -1,9 +1,10 @@
 import type { Vec2 } from '../../map/types';
 import { START_GRACE_SEC, addEnemy, newField, roadsideSpot, type EnemyField, type EnemyKind } from '../enemies';
 import {
-  STREET_ITEM_SEC, TIERS, UPGRADE_AFTER_SEC, arsRnd, arsenalMods, hurtArsenal, killShooter, newArsenal, pickUp, rollItem,
+  STREET_ITEM_SEC, TIERS, UPGRADE_AFTER_SEC, arsRnd, arsenalMods, damageShooter, hurtArsenal, killShooter, newArsenal, pickUp, rollItem,
   stepCombat, tickBoosts, tierDef, type Arsenal, type ArsItemKind,
 } from '../arsenal';
+import { ABILITY, DASH_REACH_M, dashTouch, dashing, stepBounces } from '../abilities';
 import { PICKUP_R, SHOOTER_HP } from '../breakthrough';
 import { distToHull, hullAt } from '../hull';
 import { CRUSH_SPEED } from '../vehicles';
@@ -89,6 +90,13 @@ export const survival: QuestDef = {
       if (hit === 'dead') { q.over = 'defeated'; return; }
     }
     stepCombat(a, f, dt, env, { pos: ctx.pos, heading: ctx.heading, fire: ctx.fire, special: !!ctx.special, swap: !!ctx.swap });
+    // A dash hurts the shooters it runs into; shots Deflect sent back reach theirs.
+    const ab = q.abilities;
+    if (ab && dashing(ab)) {
+      const hull = hullAt(ctx.pos, ctx.heading);
+      for (const e of [...f.enemies]) if (distToHull(e.pos, hull) <= DASH_REACH_M && dashTouch(ab, `e${e.id}`)) damageShooter(a, f, e, ABILITY.dash.damage);
+    }
+    if (ab) for (const e of stepBounces(ab, f, dt)) if (f.enemies.includes(e)) damageShooter(a, f, e, ABILITY.deflect.damage);
     // The MBT drives over shooters it touches at speed.
     if (tierDef(a).crushTier >= 1 && Math.abs(ctx.speed) > CRUSH_SPEED) {
       const hull = hullAt(ctx.pos, ctx.heading);

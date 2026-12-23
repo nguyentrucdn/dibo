@@ -13,7 +13,7 @@ import { SEE_M } from '../game/quests/pup';
 import type { RiderKind } from '../game/quests/types';
 import { BARREL_SVG, HULL_SVG, PX_PER_UNIT, TURRET_SVG, recoilAt, svgDataUri } from '../render/tankArt';
 import { MONSTERS, WALL_M } from '../game/quests/fight';
-import { AIM_LOCK_SEC, MELON_R, MELON_SEC, ZAP_HALF_W, type EnemyField, type EnemyKind } from '../game/enemies';
+import { AIM_LOCK_SEC, ENEMY, MELON_R, MELON_SEC, ZAP_HALF_W, type EnemyField, type EnemyKind } from '../game/enemies';
 import { SHOOTER_ART, shooterTexture } from '../render/shooterArt';
 import { Effects } from '../render/effects';
 import { distanceGain, sfx } from '../audio/sfx';
@@ -45,7 +45,9 @@ import type { DrawnBattle } from '../net/protocol';
 import { AIR_SCALE, PUDDLE_R, ROAR_M, SKILL_CUE_SEC, SKILL_OF, VANISH_ALPHA, WAVES, airborne, leaping, vanished } from '../game/battle/battle';
 import type { BattlePlayer, Puddle, Web } from '../game/battle/types';
 import { getCtx } from './context';
-import { carryOn, type BreakState } from '../game/breakthrough';
+import { dashing, rechargeShare, type Decoy } from '../game/abilities';
+import { drawAbilities } from '../render/abilityArt';
+import { carryOn, type BMonster, type BreakState } from '../game/breakthrough';
 import { afterStage, nextName, recordBreakthrough, retryRun } from '../game/breakthroughTrip';
 import { CITIES } from '../map/cities';
 import { IFV_TEXTURE, VEHICLE_TEXTURE, loadVehicleArt } from './vehicleTextures';
@@ -118,6 +120,8 @@ export class RunScene extends Phaser.Scene {
   /** The vehicle art layers, and Survival's tier they show (−1 = not set) and the last banner shown. */
   private rideParts: { body: Phaser.GameObjects.GameObject & { setVisible(v: boolean): unknown }; tank: Phaser.GameObjects.Container; cab: Phaser.GameObjects.Image; other: Phaser.GameObjects.Image } | null = null;
   private rideTier = -1;
+  /** The fake of your vehicle (Decoy), and whose it is. */
+  private decoyImg: { of: Decoy; img: Phaser.GameObjects.Container } | null = null;
   private lastBanner: Arsenal['banner'] = null;
   /** Missile smoke: puffs left behind, fading. */
   private trail: { x: number; y: number; ttl: number }[] = [];
@@ -172,6 +176,7 @@ export class RunScene extends Phaser.Scene {
     const bt = ctx.breakthrough ? ctx.save.breakthrough : undefined;
     this.env = { map: ctx.map, index: ctx.index, featured: new Set(Object.keys(ctx.facts)), level: trip ? travelEnvLevel(trip) : bt ? bt.stage : ctx.save.level };
     if (bt) this.env.carry = { vehicle: bt.vehicle, stage: bt.stage, hearts: bt.hearts, weapon: bt.weapon, engine: bt.engine, shield: bt.shield, zaps: bt.zaps };
+    this.env.skill = bt ? bt.skill : loadSettings(ctx.storage).skill;
     // A match with friends is handed over once: a later solo run never sees it.
     const mctx = getMatch();
     clearMatch();
@@ -206,7 +211,7 @@ export class RunScene extends Phaser.Scene {
     const tankArt = tankParts(this);
     this.barrels = tankArt.barrels;
     const tank = this.add.container(0, 0, tankArt.parts);
-    this.lastCooldown = 0; this.sinceFire = 1;
+    this.lastCooldown = 0; this.sinceFire = 1; this.decoyImg = null;
     // An attacker in a match drives a monster instead (drawn upright like the others, outside the turning container).
     const look = this.match?.role === 'attacker' ? this.match.look : null;
     this.meMonster = look ? this.add.image(0, 0, monsterTexture(look)).setOrigin(0.5, 0.62).setDepth(6) : null;
@@ -341,6 +346,8 @@ export class RunScene extends Phaser.Scene {
     if (this.endless) this.growMap(v.pos, v.heading);
     this.poseBarrels(deltaMs / 1000);
     if (this.state.quest.arsenal) this.syncArsenal(this.state.quest.arsenal);
+    const ab = this.state.quest.abilities;
+    this.hud.controls.setAbilities(ab ? { icon: STRINGS.skillIcon[ab.skill], ...rechargeShare(ab) } : null);
     // Just shot: blink while you can't be hit again.
     const hitBlink = (this.state.quest.enemies?.invulnSec ?? 0) > 0 && Math.floor(this.time.now / 100) % 2 === 0;
     this.scooter.setPosition(v.pos.x, v.pos.y).setRotation(v.heading + (v.wobbleSec > 0 ? Math.sin(v.wobbleSec * 40) * 0.25 : 0)).setAlpha(hitBlink ? 0.35 : 1);
@@ -429,8 +436,11 @@ export class RunScene extends Phaser.Scene {
     } else {
       // Lead the camera in the direction of travel so you see the turn before you reach it.
       const k = 1 - Math.exp(-deltaMs / 400);
-      this.look.x += (Math.cos(v.heading) * v.speed * LOOK_AHEAD_S - this.look.x) * k;
-      this.look.y += (Math.sin(v.heading) * v.speed * LOOK_AHEAD_S - this.look.y) * k;
+      // A dash is over too fast to lead by its speed: that would push you to the screen's edge.
+      if (!dashing(this.state.quest.abilities)) {
+        this.look.x += (Math.cos(v.heading) * v.speed * LOOK_AHEAD_S - this.look.x) * k;
+        this.look.y += (Math.sin(v.heading) * v.speed * LOOK_AHEAD_S - this.look.y) * k;
+      }
       cam.setFollowOffset(-this.look.x, -this.look.y);
     }
     this.keepLabelsUpright(this.camRot);
@@ -512,6 +522,19 @@ export class RunScene extends Phaser.Scene {
     this.hud.setBoosts((['armour', 'speed', 'rapid'] as const).filter(k => a.boosts[k] > 0).map(k => ({ icon: ITEM_ICON[k], sec: a.boosts[k] })));
   }
 
+  /** The decoy: a see-through copy of what you're driving, flickering in its last second. */
+  private syncDecoy(d: Decoy | null, t: number) {
+    if (this.decoyImg && this.decoyImg.of !== d) { this.decoyImg.img.destroy(); this.decoyImg = null; }
+    if (!d) return;
+    if (!this.decoyImg) {
+      const q = this.state.quest, ride = q.breakthrough?.vehicle, tier = q.arsenal ? TIERS[q.arsenal.tier] : null, size = 128 / PX_PER_UNIT;
+      const texture = tier === 'car' ? VEHICLE_TEXTURE.sports : tier === 'ifv' ? IFV_TEXTURE : ride ? VEHICLE_TEXTURE[ride] : 'scooter';
+      const parts = q.fight || ride === 'tank' || tier === 'mbt' ? tankParts(this).parts : [this.add.image(0, 0, texture).setDisplaySize(size, size)];
+      this.decoyImg = { of: d, img: this.add.container(d.pos.x, d.pos.y, parts).setScale(SCOOTER_SCALE).setRotation(d.heading).setDepth(5.2) };
+    }
+    this.decoyImg.img.setAlpha(d.leftSec < 1 && Math.floor(t * 10) % 2 ? 0.2 : 0.65);
+  }
+
   /** Survival: the visible art for a tier (scooter, the sports car, the IFV, the tank). */
   private setRide(tier: number) {
     const p = this.rideParts;
@@ -579,6 +602,10 @@ export class RunScene extends Phaser.Scene {
     }
     if (s.quest.breakthrough) this.drawBreakthrough(g, t, s.quest.breakthrough);
     if (s.quest.arsenal) this.drawArsenal(g, t, s.quest.arsenal);
+    if (s.quest.abilities) {
+      drawAbilities(this.shooterG, t, s.quest.abilities, s.vehicle);
+      this.syncDecoy(s.quest.abilities.decoy, t);
+    }
     this.drawTaxi(t);
     this.drawPup(t);
     this.drawGhost();
@@ -676,7 +703,10 @@ export class RunScene extends Phaser.Scene {
       sp.img.setPosition(m.pos.x + up.x * pose.dy, m.pos.y + up.y * pose.dy)
         .setScale(D * pose.sx * (sp.flip ? -1 : 1), D * pose.sy)
         .setRotation(-this.camRot + pose.rot).setAlpha(pose.alpha);
-      if (sp.flash > 0) sp.img.setTintFill(0xffffff); else sp.img.clearTint();
+      // Frozen (an EMP, or the ice-cream van's shots): a cold tint.
+      const cold = (m.stunSec ?? 0) > 0 || ((m as Partial<BMonster>).frozenSec ?? 0) > 0;
+      if (sp.flash > 0) sp.img.setTintFill(0xffffff); else if (cold) sp.img.setTint(0x9be7ff); else sp.img.clearTint();
+      if (cold) this.dyn.fillStyle(0xb3e5fc, 0.35).fillCircle(m.pos.x, m.pos.y, 5 * MONSTERS[m.kind].size).lineStyle(0.6, 0x81d4fa, 0.95).strokeCircle(m.pos.x, m.pos.y, 5 * MONSTERS[m.kind].size);
     }
     for (const [id, sp] of this.monsterSprites) if (!live.has(id)) { sp.img.destroy(); this.monsterSprites.delete(id); }
   }
@@ -738,12 +768,6 @@ export class RunScene extends Phaser.Scene {
       }
     }
     this.syncMonsterSprites(b.monsters, t);
-    // Frozen by the ice-cream van: an icy ring, and a cold tint.
-    for (const m of b.monsters) {
-      if (m.frozenSec <= 0) continue;
-      this.monsterSprites.get(m.id)?.img.setTint(0x9be7ff);
-      g.fillStyle(0xb3e5fc, 0.35).fillCircle(m.pos.x, m.pos.y, 5).lineStyle(0.6, 0x81d4fa, 0.95).strokeCircle(m.pos.x, m.pos.y, 5);
-    }
     this.drawShotsAndPoofs(g, b.shots, b.poofs);
   }
 
@@ -847,7 +871,9 @@ export class RunScene extends Phaser.Scene {
       sp.flash = Math.max(0, sp.flash - dt);
       sp.kick = Math.max(0, sp.kick - dt * 6);
       const shake = sp.flash > 0 ? (Math.random() - 0.5) * 0.8 : 0;
-      const face = Math.atan2(me.y - e.pos.y, me.x - e.pos.x);
+      // Guns follow what they're shooting at: you, or the decoy if it's in range.
+      const decoy = this.state.quest.abilities?.decoy, at = decoy && Math.hypot(decoy.pos.x - e.pos.x, decoy.pos.y - e.pos.y) <= ENEMY[e.kind].rangeM ? decoy.pos : me;
+      const face = Math.atan2(at.y - e.pos.y, at.x - e.pos.x);
       const aim = e.kind === 'sniper' && e.aim ? e.aim.dir : e.kind === 'spinner' ? t * 3 + e.phase : face;
       const hover = e.kind === 'spinner' ? 1 + 0.04 * Math.sin(t * 5 + e.id) : 1;
       sp.base.setPosition(e.pos.x + shake, e.pos.y).setDisplaySize(D * hover, D * hover)
@@ -873,10 +899,11 @@ export class RunScene extends Phaser.Scene {
   /** Turn what happened this frame into effects and sounds; then forget it. */
   private playFx(dt: number) {
     const q = this.state.quest, me = this.state.vehicle.pos;
-    const list = [...(q.enemies?.fx ?? []), ...(q.breakthrough?.fx ?? []), ...(q.arsenal?.fx ?? [])];
+    const list = [...(q.enemies?.fx ?? []), ...(q.breakthrough?.fx ?? []), ...(q.arsenal?.fx ?? []), ...(q.abilities?.fx ?? [])];
     if (q.enemies) q.enemies.fx.length = 0;
     if (q.breakthrough) q.breakthrough.fx.length = 0;
     if (q.arsenal) q.arsenal.fx.length = 0;
+    if (q.abilities) q.abilities.fx.length = 0;
     const near = (p: { x: number; y: number }) => distanceGain(Math.hypot(p.x - me.x, p.y - me.y));
     const blocked = list.some(e => e.k === 'block');
     // Poofs that a pickup or a big boom already shows and sounds don't also pop.
@@ -915,6 +942,12 @@ export class RunScene extends Phaser.Scene {
           sfx.play('boom', near(e.pos)); this.fx.shake(e.r >= 10 ? 12 : 8, 280);
           break;
         case 'launch': this.fx.muzzle(e.pos, e.dir, 0xffab40); this.fx.smokeAt(e.pos); sfx.play('launch'); break;
+        case 'dash': this.fx.sparks(e.pos, 0x80d8ff, 10); this.fx.smokeAt(e.pos); sfx.play('dash'); break;
+        case 'deflect': this.fx.shockwave(e.pos, 9, 0x40c4ff, 1.6); sfx.play('shield'); break;
+        case 'bounce': this.fx.shockwave(e.pos, 11, 0x00b0ff, 2.4); this.fx.sparks(e.pos, 0xe1f5fe, 12); sfx.play('shield'); break;
+        case 'emp': this.fx.shockwave(e.pos, e.r, 0x2979ff, 4); this.fx.shockwave(e.pos, e.r * 0.7, 0x80d8ff, 2); sfx.play('emp'); this.fx.shake(5, 160); break;
+        case 'decoy': this.fx.shockwave(e.pos, 7, 0xffd54f, 1.6); sfx.play('decoy'); break;
+        case 'decoyPop': this.fx.smokeAt(e.pos); this.fx.smokeAt(e.pos); this.fx.sparks(e.pos, 0xffd54f, 12); sfx.play('pop'); break;
       }
     }
     // Charging up: the railgun's whine and the pylon's hum start with their warnings.

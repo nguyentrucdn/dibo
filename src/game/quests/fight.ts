@@ -25,11 +25,12 @@ export const fight: QuestDef = {
   },
   onArrive() { return {}; },
   stuck(q) { return (q.fight?.players[0]?.stuckSec ?? 0) > 0; },
+  unstick(q) { const me = q.fight?.players[0]; if (me) me.stuckSec = 0; },
   tick(q, dt, env, { pos, heading, fire }) {
     const b = q.fight!, me = b.players[0];
     // The counters are the solo player's own numbers: copy them in, step, copy them back.
     me.hearts = q.counters.hearts; me.zaps = q.counters.zaps; me.weapon = q.counters.weapon;
-    stepBattle(b, dt, env, { [me.id]: { pos, heading, fire } });
+    stepBattle(b, dt, env, { [me.id]: { pos, heading, fire } }, q.abilities);
     q.counters.hearts = me.hearts; q.counters.zaps = me.zaps; q.counters.weapon = me.weapon;
     if (b.over === 'complete' || b.over === 'overrun' || b.over === 'defeated') q.over = b.over;
   },

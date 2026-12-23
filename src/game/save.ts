@@ -1,6 +1,7 @@
 import type { QuestKind } from './quests/types';
 import type { Rng } from './rng';
 import { cleanTravel, type TravelSave } from './travel';
+import { isSkill, type SkillId } from './abilities';
 import { cleanBtSave, type BtSave } from './breakthroughTrip';
 export type SaveData = {
   version: 1; coins: number; level: number; runs: number; fog: Record<string, string[]>;
@@ -127,8 +128,8 @@ export function addRecentPlace(s: SaveData, place: SavedPlace): SaveData {
 
 /** Preferences live apart from progress, so New game doesn't reset them. */
 export type QuestChoice = QuestKind | 'surprise';
-/** `name` is the player name for games with friends (1–12 characters, trimmed); unset until first asked. `sound`: false = muted (unset = on). `music`: false = no background music (unset = on). */
-export type Settings = { view: 'map' | 'follow'; quest: QuestChoice; name?: string; sound?: boolean; music?: boolean };
+/** `name` is the player name for games with friends (1–12 characters, trimmed); unset until first asked. `sound`: false = muted (unset = on). `music`: false = no background music (unset = on). `skill`: the last one picked for a fighting game. */
+export type Settings = { view: 'map' | 'follow'; quest: QuestChoice; name?: string; sound?: boolean; music?: boolean; skill?: SkillId };
 export const NAME_MAX = 12;
 
 /** A usable player name (trimmed, 1–12 characters), or undefined. */
@@ -155,6 +156,7 @@ export function loadSettings(storage: Storage): Settings {
     ...(name ? { name } : {}),
     ...(v.sound === false ? { sound: false } : {}),
     ...(v.music === false ? { music: false } : {}),
+    ...(isSkill(v.skill) ? { skill: v.skill } : {}),
   };
 }
 

@@ -3,8 +3,11 @@ import { insideWorld, roadAt, surfaceAt, type SpatialIndex } from '../map/spatia
 
 export type Vehicle = { pos: Vec2; heading: number; speed: number; wobbleSec: number };
 export type DriveInput = { throttle: number; steer: number };
-/** `fly`: pass over buildings and water (a bat monster in flight). */
-export type Modifiers = { grip: number; speedMul: number; fly?: boolean };
+/**
+ * `fly`: pass over buildings and water (a bat monster in flight). `dash`: go straight ahead at exactly this speed (m/s),
+ * whatever the surface or the stick; a wall stops it dead, without a wobble.
+ */
+export type Modifiers = { grip: number; speedMul: number; fly?: boolean; dash?: number };
 
 export const MAX_SPEED = 20;        // m/s on road (~72 km/h)
 export const OFFROAD_MUL = 0.4;
@@ -33,7 +36,8 @@ const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index: SpatialIndex, mods: Modifiers = NORMAL): { v: Vehicle; bumped: boolean; impactSpeed: number } {
   const dt = clamp(dtSec, 0, MAX_DT);
   const throttle = clamp(input.throttle, -1, 1) * (v.wobbleSec > 0 ? 0.5 : 1);
-  const steer = clamp(input.steer, -1, 1);
+  const dash = mods.dash;
+  const steer = dash ? 0 : clamp(input.steer, -1, 1);
   let { speed, heading } = v;
   const pos = { ...v.pos };
 
@@ -55,12 +59,13 @@ export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index:
   else speed -= Math.sign(speed) * Math.min(Math.abs(speed), DRAG * dt);
   if (speed > cap) speed = Math.max(cap, speed - OVERSPEED_DECEL * dt);
   speed = clamp(speed, -MAX_REVERSE, Math.max(cap, speed));
+  if (dash) speed = dash;
 
   const turnScale = speed < 0 ? -Math.max(PIVOT, Math.min(1, -speed / TURN_FULL_AT)) : Math.max(PIVOT, Math.min(1, speed / TURN_FULL_AT));
   heading += steer * TURN_RATE * mods.grip * turnScale * dt;
 
   // Street assist: when the player isn't steering, ease the heading onto the street's direction.
-  if (Math.abs(steer) < 0.1 && Math.abs(speed) > 1) {
+  if (!dash && Math.abs(steer) < 0.1 && Math.abs(speed) > 1) {
     const r = roadAt(index, pos);
     if (r) {
       const along = Math.atan2(r.dir.y, r.dir.x);
@@ -96,8 +101,8 @@ export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index:
   return {
     v: {
       pos, heading,
-      speed: bumped ? speed * BOUNCE : scraped ? speed * SLIDE_KEEP : speed,
-      wobbleSec: bumped && Math.abs(speed) >= WOBBLE_FROM ? WOBBLE_SEC : Math.max(0, v.wobbleSec - dt),
+      speed: bumped ? (dash ? 0 : speed * BOUNCE) : scraped ? speed * SLIDE_KEEP : speed,
+      wobbleSec: bumped && !dash && Math.abs(speed) >= WOBBLE_FROM ? WOBBLE_SEC : Math.max(0, v.wobbleSec - dt),
     },
     bumped,
     impactSpeed: bumped ? Math.abs(speed) : 0,
