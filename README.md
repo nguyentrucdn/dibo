@@ -1,0 +1,99 @@
+# Dibo
+
+A casual browser game: deliver food, race and fight cartoon monsters on the real streets of real cities. It works on computers and phones.
+
+**Play: https://nguyentrucdn.github.io/dibo/**
+
+## Game modes
+
+**Deliveries**
+- **Classic**: one pickup, one drop.
+- **Batch run**: grab 3 orders at once and deliver them in any order.
+- **Combo chain**: orders keep coming, and each one on time raises your multiplier.
+- **Taxi!**: drive passengers the way they like for big tips.
+- **Surprise me**: a different quest each run.
+
+**Battle**
+- **Defend the castle**: keep 4 waves of monsters off the walls.
+- **Survival**: start on a scooter, collect weapons, skills and better rides, and last as long as you can.
+- **Breakthrough**: fight your way across the city to the flag, then on to the next city.
+- **Destroy the HQ**: take out the outposts, then blow up the headquarters.
+
+**Challenges**
+- **Street race**: race through the gates and beat your own ghost.
+- **Runaway pup**: follow the woofs and catch three pups.
+
+**Travel the world**: beat 5 levels in a city, then fly on to the next.
+
+**Play with friends**: create a game and send the invite link or code.
+- *Defend together* and *Defenders vs attackers*: 2–8 players
+- *Destroy the HQ*: 2–4 players, all on the same team
+
+You can play in one of the built-in cities, or choose **Anywhere** to search for any town or use your location.
+
+## Controls
+
+### Driving
+
+| Key | What it does |
+|---|---|
+| Arrows or W A S D | Drive. Map view: press the direction you want to go. Follow view: up = go, down = brake, left/right = steer. |
+| Space | Beep |
+| V | Switch between map view and follow view |
+| M | Sound on/off |
+| B | Music on/off |
+| Esc | Back to the menu |
+
+Hold a drive key longer to go faster.
+
+### Fighting
+
+| Key | What it does | Where |
+|---|---|---|
+| Space (hold) | Fire | All battle modes |
+| Z | Dash | All battle modes, except castle matches with friends |
+| C | Use your skill | Same as Z |
+| X (tap) | Fire a missile or drop a bomb | Survival, Destroy the HQ |
+| X (hold) | Switch between missiles and bombs | Survival, Destroy the HQ |
+
+When you play as an attacker in *Defenders vs attackers*, Space uses your skill.
+
+### Phone
+
+Drag on the left side of the screen to drive. Tap the round buttons to beep or fire, dash, use your skill, and fire missiles or bombs.
+
+## Development
+
+You need Node.js 22.
+
+```sh
+npm ci            # install
+npm run dev       # start a local server
+npm test          # run the tests
+npm run build     # type check and build into dist/
+```
+
+To download a built-in city's map again, use its id from `src/map/cities.ts`:
+
+```sh
+npm run build-city <cityId>
+```
+
+Every push to `main` runs the tests, builds the game and publishes it to GitHub Pages.
+
+| Folder | What's in it |
+|---|---|
+| `src/game` | Game rules, with no drawing code |
+| `src/map` | Loading and preparing maps |
+| `src/net` | Playing with friends |
+| `src/render`, `src/ui`, `src/scenes` | Drawing, on-screen display and screens |
+| `src/input`, `src/audio` | Controls and sound |
+| `public/cities` | Maps of the built-in cities |
+| `tests` | Tests |
+| `docs/superpowers` | Designs and plans |
+
+Built with [Phaser](https://phaser.io), TypeScript and Vite. Friends' games connect through [PeerJS](https://peerjs.com).
+
+## Credits
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
