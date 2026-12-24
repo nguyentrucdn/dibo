@@ -152,6 +152,27 @@ export function stepToward(g: RoadGraph, m: Walker, targets: number[], final: Ve
   }
 }
 
+/** Walk the streets away from `from`, corner by corner, and wait at the one that's farthest. */
+export function stepAway(g: RoadGraph, m: Walker, from: Vec2, speed: number, dt: number): void {
+  const far = (i: number) => d(g.nodes[i], from);
+  let budget = speed * dt;
+  for (let guard = 0; budget > 1e-9 && guard < 20; guard++) {
+    if (m.next < 0) m.next = nearestNode(g, m.pos);
+    if (m.next < 0) return;
+    // Heading towards `from` in the middle of a street: turn round.
+    if (d(m.pos, g.nodes[m.next]) > 0.05 && far(m.next) < d(m.pos, from)) {
+      const back = g.adj[m.next].find(e => far(e.to) > d(m.pos, from) && d(g.nodes[e.to], m.pos) + d(m.pos, g.nodes[m.next]) < e.len + 0.1);
+      if (back) m.next = back.to;
+    }
+    const goal = g.nodes[m.next], dd = d(m.pos, goal);
+    if (dd > budget) { m.pos = { x: m.pos.x + ((goal.x - m.pos.x) / dd) * budget, y: m.pos.y + ((goal.y - m.pos.y) / dd) * budget }; return; }
+    m.pos = { ...goal }; budget -= dd;
+    const best = g.adj[m.next].reduce((a, e) => (far(e.to) > far(a) ? e.to : a), m.next);
+    if (best === m.next) return;
+    m.next = best;
+  }
+}
+
 /** Whoever chases you is this near by road; farther streets aren't worth working out on a map that keeps growing. */
 export const CHASE_REACH_M = 1000;
 /** Walk the streets toward the player; once at their node (or within 4 m), go straight for them. */

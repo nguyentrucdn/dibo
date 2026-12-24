@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
 import { LAND_R, JUMP_SEC, MONSTERS } from '../../game/battle/battle';
 import type { EnemyField } from '../../game/enemies';
+import type { Heli } from '../../game/helicopter';
 import { NEW, shieldOf } from '../../game/newEnemies';
 import type { Monster } from '../../game/quests/types';
 import type { Vec2 } from '../../map/types';
@@ -20,6 +21,7 @@ const ring = (g: G, p: Vec2, r: number) => arc(g, p, r, 0, Math.PI * 2, r > 12 ?
 export function drawNewEnemies(g: G, t: number, f: EnemyField, up: Vec2): void {
   for (const e of f.enemies) {
     if (e.kind === 'rammer' && e.ram) drawRam(g, t, e.pos, e.ram, up);
+    if (e.heli && (e.heli.state === 'mark' || e.heli.state === 'run')) drawStrip(g, t, e.heli);
     if (e.kind === 'rocketTruck' && e.cd < NEW.rocketTruck.windSec && !((e.frozenSec ?? 0) > 0)) {
       // About to fire: a red ring closing on the launcher.
       const k = 1 - e.cd / NEW.rocketTruck.windSec;
@@ -41,6 +43,15 @@ export function drawNewEnemies(g: G, t: number, f: EnemyField, up: Vec2): void {
       ring(g.lineStyle(0.5, 0xb3e5fc, 0.95), e.pos, 5.6);
     }
   }
+  for (const m of f.mines) {
+    // Amber and blinking until it's live, then red with its reach round it; it fades in its last two seconds.
+    const { x, y } = m.pos, live = m.armSec <= 0, on = live ? Math.sin(t * 5 + m.id) > -0.3 : Math.floor(t * 8) % 2 === 0, a = Math.min(1, m.leftSec / 2), color = live ? RED : 0xffab00;
+    if (live) disc(g.fillStyle(RED, (on ? 0.22 : 0.12) * a), x, y, NEW.minelayer.touchM + 1.4);
+    g.lineStyle(0.7, 0x14191c, a);
+    for (let i = 0; i < 4; i++) { const p = ahead(m.pos, (i * Math.PI) / 4, 1.9), q = ahead(m.pos, (i * Math.PI) / 4 + Math.PI, 1.9); g.lineBetween(p.x, p.y, q.x, q.y); }
+    disc(disc(g.fillStyle(0x14191c, a), x, y, 1.5).fillStyle(0x546e7a, a), x, y, 1.15);
+    disc(g.fillStyle(on ? color : 0x4a1010, a), x, y, 0.55);
+  }
   for (const r of f.rockets) {
     const at = (m: number, side = 0) => ahead(r.pos, r.dir, m, side), len = 3.4 + Math.sin(t * 45);
     for (const [k, color] of [[1, 0xff6d00], [0.6, 0xffeb3b], [0.3, 0xffffff]] as const) g.fillStyle(color, 0.95).fillPoints([at(-1.4, 0.8 * k), at(-1.4, -0.8 * k), at(-1.4 - len * k)], true);
@@ -52,6 +63,18 @@ export function drawNewEnemies(g: G, t: number, f: EnemyField, up: Vec2): void {
     // It has you in its sights: a blinking ring, so it stands out from your own missiles.
     if (Math.floor(t * 6) % 2 === 0) ring(g.lineStyle(0.35, RED, 0.9), r.pos, 3.6);
   }
+}
+
+/** Where a Helicopter is about to fire: fills up while it's marked, then what's left of it as the fire comes along. */
+function drawStrip(g: G, t: number, h: Heli) {
+  const { stripM, halfW, markSec } = NEW.helicopter, mark = h.state === 'mark', at = (m: number, s: number) => ahead(h.a, h.dir, m, s), strip = (from: number, to: number) => [at(from, halfW), at(to, halfW), at(to, -halfW), at(from, -halfW)];
+  const from = mark ? 0 : h.firedM;
+  if (stripM - from < 0.1) return;
+  g.fillStyle(RED, 0.18 + 0.08 * Math.sin(t * 16)).fillPoints(strip(from, stripM), true);
+  if (mark) g.fillStyle(RED, 0.25).fillPoints(strip(0, stripM * (1 - h.leftSec / markSec)), true);
+  g.lineStyle(0.45, RED, 0.95).strokePoints(strip(from, stripM), true);
+  g.lineStyle(0.7, 0xffffff, 0.85);
+  for (let m = from + ((t * 20) % 6); m < stripM - 1.5; m += 6) g.strokePoints([at(m, halfW * 0.55), at(m + 1.3, 0), at(m, -halfW * 0.55)], false);
 }
 
 function drawRam(g: G, t: number, p: Vec2, ram: NonNullable<EnemyField['enemies'][number]['ram']>, up: Vec2) {
@@ -73,6 +96,25 @@ function drawRam(g: G, t: number, p: Vec2, ram: NonNullable<EnemyField['enemies'
   }
 }
 
+/** A Mole: a moving mound of earth, then the shaking ring it will burst out of, then stars over its dizzy head. */
+function drawMole(g: G, t: number, m: Monster, up: Vec2) {
+  const { x, y } = m.pos, state = m.dig?.state ?? 'under', N = NEW.mole;
+  if (state === 'up') {
+    const c = { x: x + up.x * 6.5, y: y + up.y * 6.5 };
+    for (let i = 0; i < 3; i++) { const a = t * 5 + (i / 3) * Math.PI * 2; disc(g.fillStyle(0xffeb3b, 1), c.x + Math.cos(a) * 3, c.y + Math.sin(a) * 1.2, 0.6); }
+    return;
+  }
+  const rise = state === 'rise', k = rise ? m.dig!.sec / N.riseSec : 0, shake = rise ? 0.35 : 0.12, sx = x + Math.sin(t * 47) * shake, sy = y + Math.cos(t * 53) * shake;
+  if (rise) {
+    disc(g.fillStyle(RED, 0.14 + 0.2 * k), x, y, N.burstM);
+    disc(g.fillStyle(RED, 0.2), x, y, N.burstM * k);
+    ring(g.lineStyle(0.5, RED, 0.95), m.pos, N.burstM);
+  }
+  disc(g.fillStyle(0x3e2723, 0.9), sx, sy, 2.3 + k);
+  disc(g.fillStyle(0x795548, 1), sx + up.x * 0.4, sy + up.y * 0.4, 1.8 + k);
+  for (let i = 0; i < 5; i++) { const p = ahead({ x: sx, y: sy }, i * 1.26 + Math.floor(t * 6) * 0.7, 2.1 + k); disc(g.fillStyle(i % 2 ? 0x8d6e63 : 0x5d4037, 1), p.x, p.y, 0.55); }
+}
+
 /** A Boom bug's burning fuse and how far its blast will reach, a Beetle's armour, and where a frog comes down. */
 export function drawMonsterTricks(g: G, t: number, monsters: readonly Monster[], up: Vec2): void {
   for (const m of monsters) {
@@ -90,6 +132,16 @@ export function drawMonsterTricks(g: G, t: number, monsters: readonly Monster[],
       const half = NEW.beetle.armour / 2, r = 6.1 * MONSTERS.beetle.size;
       arc(g.lineStyle(1.5, 0x0d1538, 0.9), m.pos, r, m.face - half, m.face + half, 10);
       arc(g.lineStyle(0.8, 0x82b1ff, 1), m.pos, r, m.face - half, m.face + half, 10);
+    }
+    if (m.kind === 'mole') drawMole(g, t, m, up);
+    if (m.brew) {
+      // A green line to where the monster will stand again, and a ring filling up there.
+      const { pos: p, leftSec } = m.brew, k = 1 - leftSec / NEW.witch.brewSec, pot = { x: m.pos.x + up.x * 1.5, y: m.pos.y + up.y * 1.5 };
+      g.lineStyle(1.5, 0x33691e, 0.55).lineBetween(pot.x, pot.y, p.x, p.y);
+      g.lineStyle(0.6, 0xc6ff00, 0.7 + 0.3 * Math.sin(t * 14)).lineBetween(pot.x, pot.y, p.x, p.y);
+      disc(g.fillStyle(0x76ff03, 0.12 + 0.3 * k), p.x, p.y, 4.5 * k + 0.5);
+      ring(g.lineStyle(0.6, 0x64dd17, 0.95), p, 4.5);
+      for (let i = 0; i < 4; i++) { const u = (t * 0.9 + i / 4) % 1, q = ahead(p, i * 2.4, 2.6); disc(g.fillStyle(0xc6ff00, 0.9 * (1 - u)), q.x + up.x * u * 5, q.y + up.y * u * 5, 0.7); }
     }
     if (m.hop) {
       const k = 1 - m.hop.leftSec / JUMP_SEC, { x, y } = m.hop.to;

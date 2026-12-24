@@ -29,6 +29,12 @@ export type Fx =
   | { k: 'rocket'; pos: Vec2; dir: number }
   | { k: 'rocketDown'; pos: Vec2 }
   | { k: 'shielded'; pos: Vec2 }
+  /** The ground shakes over a Mole, it bursts out, and a Swamp witch brings a monster back. */
+  | { k: 'rumble'; pos: Vec2 }
+  | { k: 'burstOut'; pos: Vec2 }
+  | { k: 'brewed'; pos: Vec2 }
+  /** A Minelayer drops a mine. */
+  | { k: 'mineDown'; pos: Vec2 }
   /** A shot off a Beetle's armour, and a Boom bug going off. */
   | { k: 'clonk'; pos: Vec2 }
   | { k: 'bugBlast'; pos: Vec2 }

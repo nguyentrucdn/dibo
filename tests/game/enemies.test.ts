@@ -26,7 +26,7 @@ const run = (f: EnemyField, secs: number, pos: (t: number) => Vec2, vel: Vec2 = 
 
 describe('road shooters', () => {
   it('has the five kinds with their numbers', () => {
-    expect(Object.keys(ENEMY)).toEqual(['turret', 'catapult', 'spinner', 'sniper', 'zapper', 'rammer', 'rocketTruck', 'shieldTower', 'fortress', 'airship']);
+    expect(Object.keys(ENEMY)).toEqual(['turret', 'catapult', 'spinner', 'sniper', 'zapper', 'rammer', 'rocketTruck', 'shieldTower', 'helicopter', 'minelayer', 'fortress', 'airship']);
     expect(ENEMY.turret).toMatchObject({ rangeM: 60, everySec: 1.6 });
     expect(ENEMY.catapult).toMatchObject({ rangeM: 60, everySec: 3 });
     expect(ENEMY.spinner).toMatchObject({ rangeM: 45, everySec: 4 });

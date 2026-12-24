@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { revealedKeys, percentRevealed } from '../game/fog';
 import { goalArrows, isOver, startRun, stepRun, type RunState } from '../game/run';
 import { QUESTS, type QuestEnv } from '../game/quests';
-import type { Castle, Monster, MonsterKind } from '../game/quests/types';
+import type { Castle, Monster, MonsterKind, QuestKind } from '../game/quests/types';
 import { lookOf, skinOf, type Skin } from '../game/looks';
 import { paintMachine } from '../render/recolor';
 import { monsterColor, monsterDataUri, monsterPose, monsterTexture } from '../render/monsterArt';
@@ -44,14 +44,14 @@ import { clearMatch, getMatch } from '../net/matchContext';
 import { matchSaveEffect } from '../net/match';
 import { matchClock, matchHud, rankLines, resultTitle, skillButton } from '../net/matchView';
 import type { DrawnBattle } from '../net/protocol';
-import { AIR_SCALE, PUDDLE_R, ROAR_M, SKILL_CUE_SEC, SKILL_OF, VANISH_ALPHA, WAVES, airborne, leaping, vanished } from '../game/battle/battle';
+import { AIR_SCALE, PUDDLE_R, ROAR_M, SKILL_CUE_SEC, SKILL_OF, VANISH_ALPHA, WAVES, leaping, vanished } from '../game/battle/battle';
 import type { BattlePlayer, Puddle, Web } from '../game/battle/types';
 import { getCtx } from './context';
 import { dashing, rechargeShare, type Decoy } from '../game/abilities';
 import { Blasts } from '../render/fight/blasts';
 import { disc } from '../render/fight/disc';
 import { drawBigWarnings } from '../render/fight/bossArt';
-import { BIG, isBig } from '../game/bosses';
+import { BIG, flies, isBig } from '../game/bosses';
 import { drawMonsterTricks, drawNewEnemies } from '../render/fight/enemyArt';
 import { FrameDiff } from '../render/fight/frameDiff';
 import { FpsGuard, KingEntrance, Streak, TimeWarp, menuNow } from '../render/fight/fxRules';
@@ -91,7 +91,7 @@ const BANNER_HOLD_SEC = 1.5;
 /** Machines whose body never turns (their gun may). */
 const FIXED_BASE: ReadonlySet<EnemyKind> = new Set(['turret', 'zapper', 'rocketTruck', 'shieldTower', 'fortress']);
 /** How big a machine is drawn (m). */
-const machineSize = (e: { kind: EnemyKind; giant?: true }) => (e.kind === 'fortress' ? 27 : e.kind === 'airship' ? 30 : SHOOTER_SIZE_M * (e.giant ? BIG.giant.size : 1));
+const machineSize = (e: { kind: EnemyKind; giant?: true }) => (e.kind === 'fortress' ? 27 : e.kind === 'airship' ? 30 : e.kind === 'helicopter' ? 17 : SHOOTER_SIZE_M * (e.giant ? BIG.giant.size : 1));
 /** The last moments of a fight before the results screen. */
 const ENDING_SEC = 0.9;
 const LOOK_AHEAD_S = 1.6;           // camera leads the scooter by this many seconds of travel
@@ -244,7 +244,8 @@ export class RunScene extends Phaser.Scene {
     else {
       const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
       // Surprise me is resolved per run, so Next run can bring a different quest.
-      const kind = bt ? 'breakthrough' : trip ? travelQuest(trip) : resolveQuest(loadSettings(ctx.storage).quest, createRng(seed ^ 0x9e3779b9));
+      const kind = bt ? 'breakthrough' : trip ? travelQuest(trip) : resolveQuest(loadSettings(ctx.storage).quest, createRng(seed ^ 0x9e3779b9), this.lastKind);
+      this.lastKind = kind;
       // Weather gets wilder as you level up (or travel on); races stay sunny so ghost times are fair.
       const weather = kind === 'race' || kind === 'breakthrough' ? 'sunny' : pickWeather(createRng(seed ^ 0x5bd1e995), trip ? travelSeverity(trip) : ctx.save.level - 1);
       if (kind === 'survival') this.startEndless(ctx.map);
@@ -471,9 +472,9 @@ export class RunScene extends Phaser.Scene {
     const d = this.seenMonsters.step(monsters);
     for (const m of d.arrived) {
       // The King is announced wherever he is; his fall waits until you can see it.
-      if (m.kind === 'king') { this.king.arrive(m.id); this.hud.showBanner(STRINGS.kingBanner); this.bannerSec = BANNER_HOLD_SEC; }
+      if (m.kind === 'king') { this.king.arrive(m.id); this.hud.showBanner(STRINGS.kingBanner); this.bannerSec = BANNER_HOLD_SEC; this.tipCut(); }
       // A Splitter's small ones come out of it, not out of a portal.
-      else if (m.kind !== 'mini' && this.inView(m.pos)) this.monsterFx.arrive(`m${m.id}`, m.kind, m.pos);
+      else if (m.kind !== 'mini' && m.kind !== 'mole' && !monsters.find(x => x.id === m.id)?.back && this.inView(m.pos)) this.monsterFx.arrive(`m${m.id}`, m.kind, m.pos);
     }
     const kings = monsters.filter(m => m.kind === 'king').map(m => ({ id: m.id, pos: m.pos, onScreen: this.onScreen(m.pos) }));
     for (const id of this.king.step(kings)) this.monsterFx.arrive(`m${id}`, 'king', kings.find(k => k.id === id)!.pos);
@@ -483,6 +484,8 @@ export class RunScene extends Phaser.Scene {
     return d;
   }
   private humIn = 0;
+  /** The game played before this one (Surprise me picks another). */
+  private lastKind: QuestKind | undefined;
   private meetings = new Meetings([]);
   /** Seconds another banner is still up. */
   private bannerSec = 0;
@@ -505,7 +508,7 @@ export class RunScene extends Phaser.Scene {
     }
     // Someone new: a tip, once ever.
     this.bannerSec = Math.max(0, this.bannerSec - dt);
-    if (q.arsenal?.banner) this.bannerSec = BANNER_HOLD_SEC;
+    if (q.arsenal?.banner) { this.bannerSec = BANNER_HOLD_SEC; this.tipCut(); }
     const shown = [...(q.enemies?.enemies ?? []), ...(f?.monsters ?? b?.monsters ?? q.arsenal?.monsters ?? [])].filter(x => isTipKind(x.kind) && !this.meetings.met.includes(x.kind) && this.onScreen(x.pos)).map(x => x.kind);
     const tip = this.meetings.step(dt, shown, this.bannerSec > 0 || (f?.bannerSec ?? 0) > 0);
     if (tip) {
@@ -517,6 +520,13 @@ export class RunScene extends Phaser.Scene {
     // The wave's last monster is gone (the game moves on to the next wave at once).
     if (f && m.gone.length && (f.wave !== this.lastWave || q.over === 'complete')) this.warp.slow();
     this.lastWave = f?.wave ?? 0;
+  }
+
+  /** Another banner took a tip's place: if you hadn't had time to read it, it comes again. */
+  private tipCut() {
+    if (!this.meetings.cutShort()) return;
+    const { storage } = getCtx();
+    writeSettings(storage, { ...loadSettings(storage), met: this.meetings.met });
   }
 
   /** A round with friends: drive, talk to the others (MatchRun), draw everyone, and finish when it's over. */
@@ -858,8 +868,8 @@ export class RunScene extends Phaser.Scene {
       sp.lastHp = m.hp;
       sp.flash = Math.max(0, sp.flash - dt);
       // A frog in the air is drawn bigger (closer to the camera), lifted off its shadow.
-      const pose = monsterPose(m.kind, t, m.id * 1.7), D = 11 * MONSTERS[m.kind].size * sp.scale / 256 * (airborne(m) ? AIR_SCALE : 1);
-      if (airborne(m)) pose.dy += 3;
+      const pose = monsterPose(m.kind, t, m.id * 1.7), D = 11 * MONSTERS[m.kind].size * sp.scale / 256 * (m.hop ? AIR_SCALE : 1);
+      if (m.hop) pose.dy += 3;
       const extra = this.monsterFx.pose(`m${m.id}`);
       pose.dy += extra.lift; pose.sx *= extra.sx; pose.sy *= extra.sy; pose.alpha *= this.king.waiting(m.id) ? 0 : extra.alpha;
       const up = { x: -Math.sin(this.camRot), y: -Math.cos(this.camRot) };
@@ -867,7 +877,9 @@ export class RunScene extends Phaser.Scene {
         .setScale(D * pose.sx * (sp.flip ? -1 : 1), D * pose.sy)
         .setRotation(-this.camRot + pose.rot).setAlpha(pose.alpha);
       // Frozen (an EMP, or the ice-cream van's shots): a cold tint.
-      if (m.golden) {
+      const under = m.kind === 'mole' && m.dig?.state !== 'up';
+      if (under) sp.img.setAlpha(0);
+      if (m.golden && !under) {
         const p = m.pos, r = 5.4 * MONSTERS[m.kind].size;
         // Rays turning behind it, so it stands out on any map.
         this.dyn.fillStyle(0xff9800, 0.75);
@@ -1043,8 +1055,8 @@ export class RunScene extends Phaser.Scene {
       let sp = this.shooterSprites.get(e.id);
       if (!sp) {
         const paint = lookOf(e.id).skin, skin = !e.boss && SOLO_FIGHTS.includes(this.state.quest.kind) && this.textures.exists(shooterTexture(e.kind, 'base', paint)) ? paint : 0;
-        const base = this.add.image(e.pos.x, e.pos.y, shooterTexture(e.kind, 'base', skin)).setDepth(e.kind === 'airship' ? 5.4 : 5.3).setDisplaySize(D, D);
-        const gun = SHOOTER_ART[e.kind].gun ? this.add.image(e.pos.x, e.pos.y, shooterTexture(e.kind, 'gun', skin)).setDepth(5.31).setOrigin(16 / 128, 0.5).setDisplaySize(D, D / 4) : null;
+        const base = this.add.image(e.pos.x, e.pos.y, shooterTexture(e.kind, 'base', skin)).setDepth(flies(e) ? 5.4 : 5.3).setDisplaySize(D, D);
+        const gun = SHOOTER_ART[e.kind].gun ? this.add.image(e.pos.x, e.pos.y, shooterTexture(e.kind, 'gun', skin)).setDepth(flies(e) ? 5.41 : 5.31).setOrigin(e.kind === 'helicopter' ? 0.5 : 16 / 128, 0.5).setDisplaySize(D, D / 4) : null;
         sp = { base, gun, kick: 0, flash: 0, lastHp: e.hp ?? 0, maxHp: e.hp ?? 0, smoke: 0 };
         this.shooterSprites.set(e.id, sp);
       }
@@ -1056,11 +1068,11 @@ export class RunScene extends Phaser.Scene {
       // Guns follow what they're shooting at: you, or the decoy if it's in range.
       const decoy = this.state.quest.abilities?.decoy, at = decoy && Math.hypot(decoy.pos.x - e.pos.x, decoy.pos.y - e.pos.y) <= ENEMY[e.kind].rangeM ? decoy.pos : me;
       const face = Math.atan2(at.y - e.pos.y, at.x - e.pos.x);
-      const aim = e.kind === 'sniper' && e.aim ? e.aim.dir : e.kind === 'spinner' ? t * 3 + e.phase : face;
+      const aim = e.kind === 'sniper' && e.aim ? e.aim.dir : e.kind === 'helicopter' ? ((e.frozenSec ?? 0) > 0 ? e.id : t * 27) : e.kind === 'spinner' ? t * 3 + e.phase : face;
       const hover = e.kind === 'spinner' ? 1 + 0.04 * Math.sin(t * 5 + e.id) : 1;
       const drop = this.monsterFx.pose(`s${e.id}`), ox = this.fx.up.x * drop.lift, oy = this.fx.up.y * drop.lift;
       sp.base.setPosition(e.pos.x + shake + ox, e.pos.y + oy).setAlpha(drop.alpha).setDisplaySize(D * hover, D * hover)
-        .setRotation(e.kind === 'spinner' ? t * 0.6 : e.kind === 'airship' ? e.boss?.heading ?? 0 : e.kind === 'rammer' ? smoothAngle(sp.base.rotation, e.ram?.dir ?? 0, dt * 14) : FIXED_BASE.has(e.kind) ? 0 : face);
+        .setRotation(e.kind === 'spinner' ? t * 0.6 : e.kind === 'airship' ? e.boss?.heading ?? 0 : e.kind === 'helicopter' ? e.heli?.heading ?? face : e.kind === 'rammer' || e.kind === 'minelayer' ? smoothAngle(sp.base.rotation, e.ram?.dir ?? e.lay?.dir ?? 0, dt * 14) : FIXED_BASE.has(e.kind) ? 0 : face);
       if (e.boss) this.lastBossRot = sp.base.rotation;
       const frozen = (e.frozenSec ?? 0) > 0;
       // A charging pylon glows.
@@ -1073,6 +1085,7 @@ export class RunScene extends Phaser.Scene {
       }
       // The Airship's shadow, and a boss on its last legs burning.
       if (e.kind === 'airship') this.dyn.fillStyle(0x000000, 0.22).fillEllipse(e.pos.x - this.fx.up.x * 5, e.pos.y - this.fx.up.y * 5, 26, 14);
+      if (e.kind === 'helicopter') disc(this.dyn.fillStyle(0x000000, 0.22), e.pos.x - this.fx.up.x * 5, e.pos.y - this.fx.up.y * 5, 5);
       if (e.boss && e.boss.phase > 1) { this.blasts.flicker(e.pos, dt, e.boss.phase === 3 ? 3 : 1); if (Math.random() < dt * (e.boss.phase === 3 ? 14 : 5)) this.fx.smokeAt({ x: e.pos.x + (Math.random() - 0.5) * 12, y: e.pos.y + (Math.random() - 0.5) * 8 }); }
       // Down to its last hit: smoking and sparking.
       if (sp.maxHp > 1 && e.hp === 1 && (sp.smoke -= dt) <= 0) { sp.smoke = 0.12; this.fx.smokeAt(e.pos); }
@@ -1082,7 +1095,7 @@ export class RunScene extends Phaser.Scene {
   }
 
   /** How far a shooter's gun reaches from its centre, as a share of its size (for the muzzle flash). */
-  private static readonly MUZZLE: Record<EnemyKind, number> = { turret: 0.8, catapult: 0.6, spinner: 0.82, sniper: 0.85, zapper: 0, rammer: 0, rocketTruck: 0.6, shieldTower: 0, fortress: 0, airship: 0 };
+  private static readonly MUZZLE: Record<EnemyKind, number> = { turret: 0.8, catapult: 0.6, spinner: 0.82, sniper: 0.85, zapper: 0, rammer: 0, rocketTruck: 0.6, shieldTower: 0, helicopter: 0, minelayer: 0, fortress: 0, airship: 0 };
 
   /** Turn what happened this frame into effects and sounds; then forget it. */
   private playFx(dt: number) {
@@ -1106,6 +1119,8 @@ export class RunScene extends Phaser.Scene {
           if (e.kind === 'turret') { this.fx.muzzle(tip, e.dir, 0xffab40); sfx.play('turret', near(e.pos)); }
           if (e.kind === 'catapult') { this.fx.muzzle(tip, e.dir, 0xffe082); this.fx.smokeAt(tip); this.fx.smokeAt(tip); sfx.play('mortar', near(e.pos)); sfx.play('whistle', near(e.pos)); }
           if (e.kind === 'spinner') { this.fx.shockwave(e.pos, 6, 0x18ffff, 0.8); sfx.play('pew', near(e.pos)); }
+          // A Helicopter's fire: `pos` is where it hits the ground.
+          if (e.kind === 'helicopter') { this.fx.sparks(e.pos, 0xffab40, 7); this.fx.smokeAt(e.pos); sfx.play('turret', near(e.pos) * 0.7); }
           if (e.kind === 'sniper') { this.fx.muzzle(tip, e.dir, 0x80d8ff); sfx.play('rail', near(e.pos)); }
           break;
         }
@@ -1134,7 +1149,7 @@ export class RunScene extends Phaser.Scene {
           break;
         case 'launch': this.fx.muzzle(e.pos, e.dir, 0xffab40); this.fx.smokeAt(e.pos); sfx.play('launch'); break;
         case 'bigIn':
-          this.hud.showBanner(e.kind === 'fortress' || e.kind === 'airship' ? STRINGS.bossName[e.kind] : STRINGS.giantName(e.kind)); this.bannerSec = BANNER_HOLD_SEC;
+          this.hud.showBanner(e.kind === 'fortress' || e.kind === 'airship' ? STRINGS.bossName[e.kind] : STRINGS.giantName(e.kind)); this.bannerSec = BANNER_HOLD_SEC; this.tipCut();
           sfx.play('slam', 0.8); this.fx.shake(8, 350);
           break;
         case 'bossPhase':
@@ -1150,6 +1165,10 @@ export class RunScene extends Phaser.Scene {
           break;
         }
         case 'rocketDown': this.blasts.small(e.pos); sfx.play('blast', near(e.pos) * 0.7); break;
+        case 'rumble': this.fx.smokeAt(e.pos); sfx.play('bump', near(e.pos) * 0.8); if (near(e.pos) === 1) this.fx.shake(3, 500); break;
+        case 'burstOut': for (let i = 0; i < 4; i++) this.fx.smokeAt(e.pos); this.fx.sparks(e.pos, 0x8d6e63, 14); this.fx.shockwave(e.pos, 7, 0xbcaaa4, 1.6); sfx.play('blast', near(e.pos) * 0.7); break;
+        case 'brewed': this.fx.shockwave(e.pos, 7, 0x76ff03, 1.8); this.fx.sparks(e.pos, 0xc6ff00, 14); sfx.play('decoy', near(e.pos)); break;
+        case 'mineDown': this.fx.smokeAt(e.pos); sfx.play('clonk', near(e.pos) * 0.5); break;
         case 'shielded': this.fx.shockwave(e.pos, 7, BLUE_FLASH, 2); this.fx.sparks(e.pos, 0x80d8ff, 6); sfx.play('shield', near(e.pos) * 0.6); break;
         case 'clonk': this.fx.sparks(e.pos, 0xbbd2ff, 8); sfx.play('clonk', near(e.pos)); break;
         case 'bugBlast':
@@ -1168,7 +1187,7 @@ export class RunScene extends Phaser.Scene {
     const ids = new Set((q.enemies?.enemies ?? []).map(x => x.id));
     for (const id of this.charging.keys()) if (!ids.has(id)) this.charging.delete(id);
     for (const x of q.enemies?.enemies ?? []) {
-      const was = this.charging.get(x.id) ?? 0, now = x.aim ? 1 : x.zap && x.zap.warnSec > 0 ? 2 : 0;
+      const was = this.charging.get(x.id) ?? 0, now = x.aim || x.heli?.state === 'mark' ? 1 : x.zap && x.zap.warnSec > 0 ? 2 : 0;
       if (now && now !== was) sfx.play(now === 1 ? 'railCharge' : 'zapCharge', near(x.pos));
       this.charging.set(x.id, now);
     }
@@ -1200,7 +1219,7 @@ export class RunScene extends Phaser.Scene {
     const end = (q: { x: number; y: number }) => { this.blasts.huge(q, boss ? 24 : 15); this.blasts.wreck(q, boss ? 18 : 10); this.blasts.burn(q); this.fx.scorch(q, boss ? 30 : 18); this.fx.shake(boss ? 18 : 12, boss ? 600 : 350); sfx.play('boom'); };
     this.warp.slow();
     if (!boss) { end(p); return; }
-    this.hud.showBanner(STRINGS.bossDown(STRINGS.bossName[kind as 'fortress' | 'airship'])); this.bannerSec = BANNER_HOLD_SEC; sfx.play('fanfare');
+    this.hud.showBanner(STRINGS.bossDown(STRINGS.bossName[kind as 'fortress' | 'airship'])); this.bannerSec = BANNER_HOLD_SEC; this.tipCut(); sfx.play('fanfare');
     const size = machineSize({ kind }), img = this.add.image(p.x, p.y, shooterTexture(kind, 'base')).setDepth(5.4).setDisplaySize(size, size).setRotation(this.lastBossRot);
     const k0 = img.scaleX;
     this.tweens.addCounter({

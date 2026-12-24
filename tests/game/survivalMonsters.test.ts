@@ -34,9 +34,9 @@ describe('when they come', () => {
     expect(add(45)).toEqual(['slime', 'bat']);
     expect(add(90)).toEqual(['slime', 'bat', 'frog', 'ghost']);
     expect(add(120)).toEqual([...add(90), 'splitter']);
-    expect(add(150)).toEqual([...add(120), 'zombie', 'spider']);
+    expect(add(150)).toEqual([...add(120), 'mole', 'zombie', 'spider']);
     expect(add(180)).toEqual([...add(150), 'boomBug']);
-    expect(add(240)).toEqual([...add(180), 'beetle']);
+    expect(add(240)).toEqual([...add(180), 'witch', 'beetle']);
     expect(add(300)).toEqual([...add(240), 'brute']);
   });
   it('none before 45 s, then one every 8 s, never more than 6, or 8 from the IFV up; placed 80–140 m away', () => {

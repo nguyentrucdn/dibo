@@ -23,6 +23,7 @@ export class MenuScene extends Phaser.Scene {
 
   create() {
     music.play('city');
+    sfx.hush();
     const storage = safeStorage();
     const save = loadSave(storage);
     const W = this.scale.width, H = this.scale.height, cx = W / 2;

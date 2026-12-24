@@ -20,9 +20,9 @@ const fight = (skill: SkillId = 'emp', weapon = 2) => {
 };
 
 describe('waves', () => {
-  it('solo adds the Splitter in wave 2, the Boom bug and Beetle in wave 3; sizes stay', () => {
+  it('solo adds the Splitter in wave 2, the Boom bug, Beetle and Mole in wave 3, the Swamp witch in wave 4; sizes stay', () => {
     const solo = wavesFor('solo');
-    expect(solo.map(w => w.kinds)).toEqual([WAVES[0].kinds, [...WAVES[1].kinds, 'splitter'], [...WAVES[2].kinds, 'boomBug', 'beetle'], WAVES[3].kinds]);
+    expect(solo.map(w => w.kinds)).toEqual([WAVES[0].kinds, [...WAVES[1].kinds, 'splitter'], [...WAVES[2].kinds, 'boomBug', 'beetle', 'mole'], [...WAVES[3].kinds, 'witch']]);
     expect(solo.map(w => [w.count, w.boss])).toEqual(WAVES.map(w => [w.count, w.boss]));
     expect(wavesFor('coop')).toBe(WAVES); expect(wavesFor('versus')).toBe(WAVES);
   });
@@ -71,6 +71,13 @@ describe('fighting them', () => {
     const f = fight(); for (let i = 0; i < 5; i++) f.mon('boomBug', { x: 4, y: i });
     f.run(0.3); expect(f.hearts()).toBe(2); expect(f.kinds()).toEqual([]);
     const g = fight(); g.q.counters.hearts = 1; g.mon('boomBug', { x: 4, y: 0 }); g.step(); expect(g.q.over).toBe('defeated');
+  });
+  it('whatever a bug’s blast pops counts for you, also when it goes off by itself or against you', () => {
+    for (const set of [{ x: 14, fuse: 0.01 }, { x: 4 }]) {
+      const f = fight(), m = f.mon('boomBug', { x: set.x, y: 0 }); if (set.fuse) m.fuse = set.fuse;
+      f.mon('slime', { x: set.x + 2, y: 3 }); f.mon('slime', { x: set.x + 2, y: -3 }); f.run(0.1);
+      expect(f.kinds()).toEqual([]); expect(f.q.fight!.players[0].zaps).toBe(2);
+    }
   });
   it('the fuse burns 2.5 s, and an EMP stops it', () => {
     const f = fight(), m = f.mon('boomBug', { x: 14, y: 0 }); m.fuse = 1; m.stunSec = ABILITY.emp.freezeSec;

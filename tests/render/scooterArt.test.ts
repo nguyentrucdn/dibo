@@ -29,13 +29,13 @@ describe('shooter art', () => {
       expect(art.base.endsWith('</svg>')).toBe(true);
       expect(/^[\x20-\x7e]*$/.test(art.base)).toBe(true);
       expect(atob(svgDataUri(art.base).split(',')[1])).toBe(art.base);
-      if (['zapper', 'rammer', 'shieldTower', 'fortress', 'airship'].includes(kind)) expect(art.gun).toBeUndefined();
+      if (['zapper', 'rammer', 'minelayer', 'shieldTower', 'fortress', 'airship'].includes(kind)) expect(art.gun).toBeUndefined();
       else {
         expect(art.gun).toMatch(/^<svg [^>]*viewBox="0 0 128 32"/);
         expect(/^[\x20-\x7e]*$/.test(art.gun!)).toBe(true);
       }
     }
-    expect(Object.keys(SHOOTER_ART).sort()).toEqual(['airship', 'catapult', 'fortress', 'rammer', 'rocketTruck', 'shieldTower', 'sniper', 'spinner', 'turret', 'zapper']);
+    expect(Object.keys(SHOOTER_ART).sort()).toEqual(['airship', 'catapult', 'fortress', 'helicopter', 'minelayer', 'rammer', 'rocketTruck', 'shieldTower', 'sniper', 'spinner', 'turret', 'zapper']);
     expect(shooterTexture('sniper', 'gun')).toBe('shooter-sniper-gun');
   });
 });

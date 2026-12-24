@@ -9,7 +9,9 @@ import { PICKUP_R, SHOOTER_HP } from '../breakthrough';
 import { distToHull, hullAt } from '../hull';
 import { CRUSH_SPEED } from '../vehicles';
 import { pushFx } from '../fx';
-import { AIRSHIP_AFTER_SEC, GIANTS, GIANT_AFTER_SEC, isBig, makeBoss, makeGiant, takeGift } from '../bosses';
+import { roomForMonster } from '../monsterTricks';
+import { calmHeli } from '../helicopter';
+import { AIRSHIP_AFTER_SEC, GIANTS, GIANT_AFTER_SEC, flies, isBig, makeBoss, makeGiant, takeGift } from '../bosses';
 import { goldenAt } from '../looks';
 import { roomFor, shieldOf } from '../newEnemies';
 import { createRng } from '../rng';
@@ -45,13 +47,13 @@ const CAP_PER_TIER = 3;
 export const survivalKinds = (sec: number): EnemyKind[] =>
   (['turret', 'catapult', 'spinner', 'sniper', 'zapper'] as const).filter((_, i) => i < 2 || sec >= (i - 1) * 45);
 
-/** The same, plus the new machines a minute apart. */
+/** The same, plus the new machines, each from its own time. */
 export const survivalMachines = (sec: number): EnemyKind[] =>
-  [...survivalKinds(sec), ...(['rammer', 'rocketTruck', 'shieldTower'] as const).filter((_, i) => sec >= (i + 1) * 60)];
+  [...survivalKinds(sec), ...([[60, 'rammer'], [90, 'minelayer'], [120, 'rocketTruck'], [150, 'helicopter'], [180, 'shieldTower']] as const).flatMap(([from, k]) => (sec >= from ? [k] : []))];
 
 /** Which monsters can turn up after `sec` seconds: none at first, then easy ones, and so on. */
 export const survivalMonsters = (sec: number): MonsterKind[] =>
-  ([[45, 'slime', 'bat'], [90, 'frog', 'ghost'], [120, 'splitter'], [150, 'zombie', 'spider'], [180, 'boomBug'], [240, 'beetle'], [300, 'brute']] as [number, ...MonsterKind[]][])
+  ([[45, 'slime', 'bat'], [90, 'frog', 'ghost'], [120, 'splitter'], [135, 'mole'], [150, 'zombie', 'spider'], [180, 'boomBug'], [210, 'witch'], [240, 'beetle'], [300, 'brute']] as [number, ...MonsterKind[]][])
     .flatMap(([from, ...kinds]) => (sec >= from ? kinds : []));
 /** At most this many monsters at once, and in the IFV and MBT. */
 const MAX_MONSTERS = 6, MAX_MONSTERS_ARMOURED = 8;
@@ -67,7 +69,7 @@ function streetSpot(g: RoadGraph, rng: () => number, you: Vec2, at: Vec2, minM: 
 const monsterRng = (a: Arsenal) => () => { a.monsterSeed = (Math.imul(a.monsterSeed, 1103515245) + 12345) >>> 0; return a.monsterSeed / 2 ** 32; };
 
 function spawnMonster(a: Arsenal, g: RoadGraph, at: Vec2, sec: number) {
-  const kinds = survivalMonsters(sec), rng = monsterRng(a);
+  const kinds = survivalMonsters(sec).filter(k => roomForMonster(a.monsters, k, at)), rng = monsterRng(a);
   if (!kinds.length || a.monsters.length >= (a.tier >= 2 ? MAX_MONSTERS_ARMOURED : MAX_MONSTERS)) return;
   const kind = pick(kinds, rng()), pos = streetSpot(g, rng, at, at, SPAWN_MIN_M, SPAWN_MAX_M);
   if (!pos) return;
@@ -174,7 +176,7 @@ export const survival: QuestDef = {
     // The MBT drives over shooters it touches at speed.
     if (tierDef(a).crushTier >= 1 && Math.abs(ctx.speed) > CRUSH_SPEED) {
       const hull = hullAt(ctx.pos, ctx.heading);
-      for (const e of f.enemies.filter(x => distToHull(x.pos, hull) <= CRUSH_REACH_M && !isBig(x) && !shieldOf(f, x))) killShooter(a, f, e);
+      for (const e of f.enemies.filter(x => distToHull(x.pos, hull) <= CRUSH_REACH_M && !isBig(x) && !flies(x) && !shieldOf(f, x))) killShooter(a, f, e);
     }
     a.items = a.items.filter(it => {
       if (dist(it.pos, ctx.pos) > PICKUP_R) return true;
@@ -219,14 +221,14 @@ export const survival: QuestDef = {
     for (const m of a.monsters) {
       if (m.hop || dist(m.pos, ctx.pos) <= LEFT_BEHIND_M) continue;
       const g = roadGraph(env.map), rng = monsterRng(a), spot = streetSpot(g, rng, ctx.pos, ahead, 0, 40) ?? streetSpot(g, rng, ctx.pos, ctx.pos, SPAWN_MIN_M, SPAWN_MAX_M);
-      if (spot) { m.pos = spot; m.next = -1; m.fuse = undefined; m.cd = undefined; }
+      if (spot) { m.pos = spot; m.next = -1; m.fuse = undefined; m.cd = undefined; m.dig = undefined; m.brew = undefined; }
     }
     for (const e of f.enemies) {
       if (dist(e.pos, ctx.pos) <= LEFT_BEHIND_M) continue;
       const rng = createRng(takeRng(q)() * 2 ** 31);
       if (e.boss) { e.pos = { ...ahead }; continue; }
       const spot = roadsideSpot(env.map, rng, ahead, 0, 40) ?? roadsideSpot(env.map, rng, ctx.pos, SPAWN_MIN_M, SPAWN_MAX_M);
-      if (spot && roomFor(f, e.kind, spot, e)) { e.pos = spot; e.aim = undefined; e.zap = undefined; e.burst = 0; e.ram = undefined; e.wind = undefined; }
+      if (spot && roomFor(f, e.kind, spot, e)) { e.pos = spot; e.aim = undefined; e.zap = undefined; e.burst = 0; e.ram = undefined; e.wind = undefined; calmHeli(e); e.lay = undefined; }
     }
   },
   result(q) {

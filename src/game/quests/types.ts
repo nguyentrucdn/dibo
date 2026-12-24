@@ -8,15 +8,21 @@ import type { Abilities, SkillId } from '../abilities';
 
 export type QuestKind = 'classic' | 'batch' | 'combo' | 'fight' | 'taxi' | 'pup' | 'race' | 'survival' | 'breakthrough';
 
-export type MonsterKind = 'slime' | 'ghost' | 'zombie' | 'brute' | 'king' | 'bat' | 'frog' | 'spider' | 'splitter' | 'mini' | 'boomBug' | 'beetle';
+export type MonsterKind = 'slime' | 'ghost' | 'zombie' | 'brute' | 'king' | 'bat' | 'frog' | 'spider' | 'splitter' | 'mini' | 'boomBug' | 'beetle' | 'mole' | 'witch';
 /**
  * `next`: road node it's walking to (−1 = not chosen yet). `cd`: seconds until a frog's next hop or a spider's next web.
  * `stunSec`: stopped by an EMP for this long (solo only).
  * `hop`: a frog in the air, from → to, with `leftSec` to go (it can't be hit or touch anyone until it lands).
  */
 export type Monster = { id: number; kind: MonsterKind; pos: Vec2; hp: number; next: number; cd?: number; stunSec?: number; hop?: { from: Vec2; to: Vec2; leftSec: number };
+  /** A frog's last leap: what it was after, and how far that left it (m). */
+  leapt?: { goal: Vec2; leftM: number };
   /** A Boom bug's burning fuse (s left), where a Beetle's armour faces (rad), and how long a Splitter's small ones can't hurt you. */
   fuse?: number; face?: number; harmlessSec?: number;
+  /** What a Mole is doing, and for how long it has (`last`: it has come up its last time before the castle). */
+  dig?: { state: 'under' | 'rise' | 'up'; sec: number; last?: boolean };
+  /** What a Swamp witch is bringing back, and whether a monster is one it brought back. */
+  brew?: { leftSec: number; kind: MonsterKind; pos: Vec2; skin: 0 | 1 | 2 }; back?: true;
   /** Solo fights: always drops an item. `skin`: its colour, when it isn't the one its number gives (a Splitter's small ones). */
   golden?: true; skin?: 0 | 1 | 2 };
 /** `by`: id of the player who fired it (their zap if it lands). `high`: it has flown over a rooftop, so only flying monsters can be hit now. */

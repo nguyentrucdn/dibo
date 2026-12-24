@@ -42,7 +42,7 @@ describe('Breakthrough stage', () => {
     expect(late.state.monsters).toHaveLength(30);     // 10 + 4 × 5
     expect(late.field.enemies).toHaveLength(20);      // 5 + 3 × 5
     expect(monsterKindsFor(1)).toEqual(['slime', 'bat']);
-    expect(monsterKindsFor(4)).toEqual(['slime', 'bat', 'ghost', 'frog', 'splitter', 'zombie', 'spider', 'boomBug', 'brute', 'beetle']);
+    expect(monsterKindsFor(4)).toEqual(['slime', 'bat', 'ghost', 'frog', 'splitter', 'zombie', 'spider', 'boomBug', 'brute', 'beetle', 'mole']);
   });
 
   it('carries hearts, upgrades and zaps over from the last stage', () => {

@@ -27,7 +27,8 @@ const defaultCtx = (): Ctx | null => {
 export class Sfx {
   muted = false;
   private ctx: Ctx | null = null;
-  private out: AudioNode | null = null;
+  private out: GainNode | null = null;
+  private comp: AudioNode | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private unlocked = false;
   private voices = new Map<SfxName, number[]>();
@@ -39,11 +40,9 @@ export class Sfx {
     if (!this.ctx) {
       this.ctx = this.make();
       if (!this.ctx) return;
-      const master = this.ctx.createGain();
-      master.gain.value = MASTER;
-      const comp = this.ctx.createDynamicsCompressor();
-      master.connect(comp); comp.connect(this.ctx.destination);
-      this.out = master;
+      this.comp = this.ctx.createDynamicsCompressor();
+      this.comp.connect(this.ctx.destination);
+      this.out = this.master(this.ctx);
       const n = Math.floor(this.ctx.sampleRate * 1.5);
       this.noiseBuf = this.ctx.createBuffer(1, n, this.ctx.sampleRate);
       const data = this.noiseBuf.getChannelData(0);
@@ -51,6 +50,22 @@ export class Sfx {
     }
     this.unlocked = true;
     this.wake();
+  }
+
+  private master(ctx: Ctx): GainNode {
+    const g = ctx.createGain();
+    g.gain.value = MASTER;
+    g.connect(this.comp!);
+    return g;
+  }
+
+  /** You left the game: whatever is still ringing (a blast, a whine) dies away at once instead of sounding over the menu. */
+  hush(): void {
+    const { ctx, out: old } = this;
+    if (!ctx || !old) return;
+    this.out = this.master(ctx); this.voices.clear();
+    try { old.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.03); } catch { /* no audio */ }
+    setTimeout(() => { try { old.disconnect(); } catch { /* gone */ } }, 300);
   }
 
   setMuted(m: boolean): void { this.muted = m; }

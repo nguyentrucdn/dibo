@@ -121,7 +121,7 @@ describe('fight quest (Monster mayhem)', () => {
   it('monster levels: slime/ghost/bat 1, zombie/frog/spider 2, brute 3, King Slime 4', () => {
     expect(Object.fromEntries(Object.entries(MONSTERS).map(([k, v]) => [k, [v.tier, v.hp]]))).toEqual({
       slime: [1, 1], ghost: [1, 1], zombie: [2, 3], brute: [3, 6], king: [4, 25], bat: [1, 1], frog: [2, 2], spider: [2, 3],
-      splitter: [1, 2], mini: [1, 1], boomBug: [2, 2], beetle: [2, 4],
+      splitter: [1, 2], mini: [1, 1], boomBug: [2, 2], beetle: [2, 4], mole: [2, 3], witch: [2, 3],
     });
   });
   it('4 waves, ending with the King Slime', () => {

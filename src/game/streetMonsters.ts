@@ -5,9 +5,9 @@ import { LAND_R, MONSTERS, STUCK_SEC, WEB_EVERY_SEC, WEB_HIT_R, WEB_RANGE_M, bod
 import type { Web } from './battle/types';
 import { pushFx, type Fx } from './fx';
 import { HULL, distToHull, hullAt, monsterTouches } from './hull';
-import { armourStops, chainBlast, splitInto, stepFuse, turnBeetle } from './monsterTricks';
+import { armourStops, chainBlast, mourn, outOfReach, splitInto, stepBrew, stepFuse, stepMole, stunned, turnBeetle } from './monsterTricks';
 import { NEW } from './newEnemies';
-import { CHASE_REACH_M, roadGraph, stepOnRoads } from './quests/roadGraph';
+import { CHASE_REACH_M, roadGraph, stepAway, stepOnRoads } from './quests/roadGraph';
 import type { Monster, Poof, QuestEnv } from './quests/types';
 import { CRUSH_SPEED } from './vehicles';
 
@@ -38,6 +38,7 @@ const solidAt = (env: QuestEnv, p: Vec2) => { const t = surfaceAt(env.index, p);
 function pop(s: Street, m: StreetMonster) {
   s.monsters = s.monsters.filter(x => x !== m);
   s.poofs.push({ pos: { ...m.pos }, ttl: POOF_SEC });
+  mourn(s.monsters, m);
   for (const x of splitInto(m, () => s.nextId++)) s.monsters.push({ ...x, awake: true, frozenSec: 0 });
 }
 
@@ -46,7 +47,8 @@ function kill(s: Street, m: StreetMonster, c: StreetCtx, drops: boolean) {
   if (m.kind === 'boomBug') { explode(s, m, c); c.killed(m, drops); return; }
   pop(s, m);
   pushFx(s.fx, { k: 'pop', pos: { ...m.pos } });
-  c.killed(m, drops);
+  // One a Swamp witch brought back has already counted.
+  if (!m.back) c.killed(m, drops);
 }
 
 /**
@@ -73,7 +75,7 @@ export function clonks(s: Street, m: StreetMonster, shotDir: Vec2): boolean {
 
 /** `m` loses `n` hit points (its armour or the shot's way don't matter any more). */
 export function hurtStreetMonster(s: Street, m: StreetMonster, n: number, c: StreetCtx): void {
-  m.hp -= n; m.awake = true;
+  m.hp -= n; m.awake = true; m.brew = undefined;
   if (m.hp <= 0) kill(s, m, c, true);
 }
 
@@ -89,9 +91,22 @@ function land(s: Street, m: StreetMonster, env: QuestEnv, c: StreetCtx) {
   pop(s, m); c.hurtYou();
 }
 
-/** The monster a shot at `p` meets, if any (one in the air is missed). */
+/** A Mole on its way to you (or the decoy): where you're going, not where you are. Coming up right by you hurts. */
+function digs(s: Street, m: StreetMonster, dt: number, env: QuestEnv, c: StreetCtx, bait: Vec2 | null) {
+  const N = NEW.mole, lead = Math.max(-N.leadM, Math.min(N.leadM, c.speed * N.leadSec));
+  const aim = bait ?? { x: c.pos.x + Math.cos(c.heading) * lead, y: c.pos.y + Math.sin(c.heading) * lead };
+  const was = m.dig?.state, out = stepMole(m, dt, aim, MONSTERS.mole.speed * CHASE_MUL * (m.frozenSec > 0 ? 0.5 : 1), p => !solidAt(env, p));
+  if (m.dig!.state === 'rise' && was !== 'rise') pushFx(s.fx, { k: 'rumble', pos: { ...m.pos } });
+  if (!out) return;
+  pushFx(s.fx, { k: 'burstOut', pos: { ...m.pos } });
+  if (c.ab?.decoy && bodyWithin(c.ab.decoy, m.pos, N.burstM)) touchDecoy(c.ab);
+  if (c.safe() || dashing(c.ab) || !bodyWithin(c, m.pos, N.burstM)) return;
+  if (deflecting(c.ab)) shove(m, env, c); else c.hurtYou();
+}
+
+/** The monster a shot at `p` meets, if any (one in the air or under the ground is missed). */
 export const monsterAt = (s: Street, p: Vec2): StreetMonster | undefined =>
-  s.monsters.find(x => !x.hop && dist(x.pos, p) <= MONSTER_HIT_R * MONSTERS[x.kind].size);
+  s.monsters.find(x => !outOfReach(x) && dist(x.pos, p) <= MONSTER_HIT_R * MONSTERS[x.kind].size);
 
 /** One step: monsters wake when you come close, then chase you (bats fly straight); touching one hurts, unless you drive over it. */
 export function stepStreetMonsters(s: Street, dt: number, env: QuestEnv, c: StreetCtx): void {
@@ -108,9 +123,14 @@ export function stepStreetMonsters(s: Street, dt: number, env: QuestEnv, c: Stre
     if (m.stunSec === 0) turnBeetle(m, goal, dt);
     if (!m.awake) continue;
     if (m.stunSec === 0 && stepFuse(m, dt, goal)) { explode(s, m, c); continue; }
+    if (m.stunSec > 0) stunned(m, p => !solidAt(env, p));
+    else if (m.kind === 'mole') digs(s, m, dt, env, c, bait);
+    if (outOfReach(m) && m.kind === 'mole') continue;
+    const again = stepBrew(m, dt, () => s.nextId++);
+    if (again) { s.monsters.push({ ...again, awake: true, frozenSec: 0 }); pushFx(s.fx, { k: 'brewed', pos: { ...again.pos } }); }
     if (m.stunSec === 0) {
       if (m.hop) { if (flyOn(m, dt)) land(s, m, env, c); continue; }
-      if (m.kind === 'frog' && takeOff(m, goal, dt, env)) continue;
+      if (m.kind === 'frog' && takeOff(m, goal, dt, env, true)) continue;
       if (m.kind === 'spider') {
         m.cd = Math.max(0, (m.cd ?? WEB_EVERY_SEC) - dt);
         if (m.cd === 0 && dist(goal, m.pos) <= WEB_RANGE_M) { spit(s, m.pos, Math.atan2(goal.y - m.pos.y, goal.x - m.pos.x)); m.cd = WEB_EVERY_SEC; }
@@ -118,6 +138,11 @@ export function stepStreetMonsters(s: Street, dt: number, env: QuestEnv, c: Stre
     } else if (m.hop) continue;   // caught in mid-air
     const speed = MONSTERS[m.kind].speed * CHASE_MUL * (m.frozenSec > 0 ? 0.5 : 1);
     if (m.stunSec > 0) { /* an EMP has it: it stays where it is */ }
+    else if (m.kind === 'mole' || m.brew) { /* dazed, or stirring its pot */ }
+    else if (m.kind === 'witch') {
+      const away = dist(m.pos, c.pos), { keepM, slackM } = NEW.witch;
+      if (away > keepM + slackM) stepOnRoads(g, m, c.pos, speed, dt, CHASE_REACH_M); else if (away < keepM - slackM) stepAway(g, m, c.pos, speed, dt);
+    }
     else if (m.kind === 'bat') {
       const dd = dist(m.pos, goal), st = Math.min(dd, speed * dt);
       if (dd > 1e-9) m.pos = { x: m.pos.x + ((goal.x - m.pos.x) / dd) * st, y: m.pos.y + ((goal.y - m.pos.y) / dd) * st };
@@ -131,7 +156,8 @@ export function stepStreetMonsters(s: Street, dt: number, env: QuestEnv, c: Stre
     if (ab && dashing(ab)) { if (dashTouch(ab, `m${m.id}`)) hurtStreetMonster(s, m, ABILITY.dash.damage, c); continue; }
     if (ab && deflecting(ab)) { shove(m, env, c); continue; }
     if (m.kind === 'boomBug') { explode(s, m, c); continue; }
-    if (c.safe() || m.harmlessSec) continue;
+    // A dazed Mole and a Swamp witch do you no harm.
+    if (c.safe() || m.harmlessSec || m.kind === 'mole' || m.kind === 'witch') continue;
     pop(s, m);
     c.hurtYou();
   }

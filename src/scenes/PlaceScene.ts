@@ -23,7 +23,7 @@ export class PlaceScene extends Phaser.Scene {
     const panel = el('div', css.panel);
     root.append(panel);
     document.body.append(root);
-    this.events.once('shutdown', () => { root.remove(); this.root = null; });
+    this.events.once('shutdown', () => { root.remove(); if (this.root === root) this.root = null; });
 
     // A place was already chosen (quest picker, Continue): just load it, don't show the search again.
     if (data?.place) { this.showLoading(panel, data.place); return; }
@@ -72,7 +72,7 @@ export class PlaceScene extends Phaser.Scene {
       navigator.geolocation.getCurrentPosition(
         pos => {
           const { latitude: lat, longitude: lon } = pos.coords;
-          this.toQuest({ id: placeId(lat, lon), name: STRINGS.myLocation, lat, lon });
+          if (this.root === root) this.toQuest({ id: placeId(lat, lon), name: STRINGS.myLocation, lat, lon });
         },
         () => { status.textContent = STRINGS.locateFailed; },
         { enableHighAccuracy: false, timeout: 15000 },
@@ -115,8 +115,9 @@ export class PlaceScene extends Phaser.Scene {
   private async play(place: SavedPlace, status: HTMLElement, setBar: (pct?: number) => void, onFail: () => void = () => {}) {
     if (this.busy) return;
     this.busy = true;
+    const root = this.root;
     const done = (msg: string) => {
-      if (!this.root) return;
+      if (this.root !== root) return;
       status.textContent = msg;
       setBar();
       this.busy = false;
@@ -124,7 +125,7 @@ export class PlaceScene extends Phaser.Scene {
     };
     status.textContent = STRINGS.downloading(place.name);
     const loaded = await loadPlace(place, (m, pct) => { status.textContent = m; setBar(pct); });
-    if (!this.root) return;                                     // left the screen while waiting
+    if (this.root !== root) return;                             // left the screen while waiting (or came back for another place)
     if ('fail' in loaded) return done(loaded.fail);
     const storage = safeStorage();
     writeSave(storage, addRecentPlace(loadSave(storage), place));

@@ -142,6 +142,29 @@ const SHIELD_BASE = base(
   Array.from({ length: 6 }, (_, i) => { const a = (i * Math.PI) / 3; return `<circle cx="${(64 + Math.cos(a) * 46).toFixed(1)}" cy="${(64 + Math.sin(a) * 46).toFixed(1)}" r="6" fill="#80d8ff" stroke="#01579b" stroke-width="2"/>`; }).join('') +
   '<circle cx="64" cy="64" r="27" fill="url(#orb)"/><circle cx="64" cy="64" r="12" fill="#e1f5fe" stroke="#0288d1" stroke-width="3"/>');
 
+/** Helicopter: a gunship seen from above, facing +x; its "gun" is the rotor, which spins about its middle. */
+const HELI_BASE = base(
+  linear('hull', '#a5b48a', '#5f7042', '#333d20') + linear('tail', '#8a9a6c', '#55643c', '#333d20'),
+  '<path d="M46 58 L10 61 L10 67 L46 70 Z" fill="url(#tail)" stroke="#1d2410" stroke-width="3" stroke-linejoin="round"/>' +
+  '<path d="M4 50 L14 50 L18 78 L8 78 Z" fill="#5f7042" stroke="#1d2410" stroke-width="2.5" stroke-linejoin="round"/><path d="M2 58 L24 58" stroke="#ffc400" stroke-width="4"/>' +
+  [38, 90].map(y => `<path d="M62 ${y} L62 64" stroke="#3c4726" stroke-width="9"/><rect x="48" y="${y - 7}" width="34" height="14" rx="6" fill="#455a64" stroke="#14191c" stroke-width="2.5"/><rect x="80" y="${y - 3}" width="12" height="6" rx="2" fill="#14191c"/><circle cx="54" cy="${y}" r="3.5" fill="#ff1744"/>`).join('') +
+  '<path d="M38 64 Q40 44 66 43 L92 46 Q116 52 118 64 Q116 76 92 82 L66 85 Q40 84 38 64 Z" fill="url(#hull)" stroke="#1d2410" stroke-width="3.5"/>' +
+  '<path d="M88 50 Q108 54 111 64 Q108 74 88 78 Q93 64 88 50 Z" fill="#4fc3f7" stroke="#14191c" stroke-width="2.5"/><path d="M94 55 Q103 58 105 63" fill="none" stroke="#e1f5fe" stroke-width="2.5" stroke-linecap="round"/>' +
+  '<circle cx="64" cy="64" r="9" fill="#263238" stroke="#0f1518" stroke-width="2.5"/>');
+const HELI_ROTOR = gun(
+  linear('blade', '#90a4ae', '#455a64', '#263238'),
+  '<rect x="1" y="12" width="126" height="8" rx="4" fill="url(#blade)" stroke="#14191c" stroke-width="1.5" opacity="0.9"/><path d="M4 16 L16 16 M112 16 L124 16" stroke="#ffc400" stroke-width="5"/><circle cx="64" cy="16" r="6" fill="#cfd8dc" stroke="#14191c" stroke-width="2"/>');
+
+/** Minelayer: a small yellow-and-black truck seen from above, facing +x, with mines racked on its bed and a chute behind. */
+const LAYER_BASE = base(
+  linear('cab', '#ffe082', '#f9a825', '#b26a00') + radial('mine', '#78909c', '#263238'),
+  shadow +
+  [[24, 24], [84, 24], [24, 92], [84, 92]].map(([x, y]) => `<rect x="${x}" y="${y}" width="22" height="12" rx="4" fill="#1b1b1b" stroke="#000" stroke-width="2"/>`).join('') +
+  '<rect x="6" y="50" width="16" height="28" rx="3" fill="#455a64" stroke="#14191c" stroke-width="2.5"/>' +
+  '<rect x="16" y="34" width="64" height="60" rx="6" fill="#37474f" stroke="#14191c" stroke-width="3"/><path d="M18 42 L30 34 M18 58 L42 34 M18 86 L30 94 M18 70 L42 94" stroke="#ffc400" stroke-width="4"/>' +
+  '<path d="M80 36 L102 36 Q116 40 116 52 L116 76 Q116 88 102 92 L80 92 Z" fill="url(#cab)" stroke="#5d3a00" stroke-width="3"/><rect x="98" y="44" width="9" height="40" rx="3" fill="#4fc3f7" stroke="#14191c" stroke-width="2"/><circle cx="87" cy="64" r="6" fill="#ff6d00" stroke="#5d3a00" stroke-width="2"/>' +
+  [[36, 52], [36, 76], [60, 52], [60, 76]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="10" fill="url(#mine)" stroke="#0f1518" stroke-width="2.5"/><circle cx="${x}" cy="${y}" r="3.5" fill="#ff1744"/>`).join(''));
+
 /** Fortress: a star-shaped bunker with a gun dome at each corner, round an armoured core. */
 const FORTRESS_BASE = base(
   radial('wall', '#a7adb0', '#565e63') + radial('dome', '#8d9a78', '#3c4630') + glow('core', '#ff5252'),
@@ -172,6 +195,8 @@ export const SHOOTER_ART: Record<EnemyKind, { base: string; gun?: string }> = {
   rammer: { base: RAMMER_BASE },
   rocketTruck: { base: TRUCK_BASE, gun: TRUCK_GUN },
   shieldTower: { base: SHIELD_BASE },
+  helicopter: { base: HELI_BASE, gun: HELI_ROTOR },
+  minelayer: { base: LAYER_BASE },
   fortress: { base: FORTRESS_BASE },
   airship: { base: AIRSHIP_BASE },
 };

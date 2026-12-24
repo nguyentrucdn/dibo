@@ -4,6 +4,7 @@ import { drawMonsterTricks, drawNewEnemies } from '../../src/render/fight/enemyA
 import { drawBigWarnings } from '../../src/render/fight/bossArt';
 import { makeBoss, makeGiant } from '../../src/game/bosses';
 import { addEnemy, newField } from '../../src/game/enemies';
+import type { Heli } from '../../src/game/helicopter';
 import type { Monster } from '../../src/game/quests/types';
 
 /** Counts what is drawn, and refuses fillCircle (far too slow for things drawn many times). */
@@ -19,12 +20,17 @@ describe('warnings for the new enemies', () => {
   it('a lit bug, a beetle’s armour and a frog’s landing are drawn; nothing else is', () => {
     expect(tricks({ kind: 'boomBug', fuse: 1 })).toBeGreaterThan(0); expect(tricks({ kind: 'beetle', face: 1 })).toBeGreaterThan(0);
     expect(tricks({ kind: 'frog', hop: { from: { x: 0, y: 0 }, to: { x: 9, y: 0 }, leftSec: 0.3 } })).toBeGreaterThan(0);
+    for (const dig of [undefined, { state: 'under', sec: 1 }, { state: 'rise', sec: 0.5 }, { state: 'up', sec: 1 }] as const) expect(tricks({ kind: 'mole', dig })).toBeGreaterThan(0);
+    expect(tricks({ kind: 'witch', brew: { leftSec: 1, kind: 'slime', pos: { x: 20, y: 9 }, skin: 0 } })).toBeGreaterThan(0); expect(tricks({ kind: 'witch' })).toBe(0);
     for (const o of [{}, { kind: 'boomBug' }, { kind: 'beetle' }, { kind: 'frog' }] as const) expect(tricks(o)).toBe(0);
   });
   it('a revving Rammer’s path, a rocket and a shield are drawn; today’s machines add nothing', () => {
     const n = (set: (f: ReturnType<typeof newField>) => void) => { const f = newField(1, 0), p = pen(); set(f); drawNewEnemies(p.g, 1.3, f, up); return p.n(); };
     const ram = (state: 'drive' | 'rev' | 'charge' | 'stall') => n(f => { addEnemy(f, 'rammer', { x: 0, y: 0 }).ram = { state, leftSec: 0.5, dir: 1, leftM: 20, next: -1 }; });
     expect(ram('rev')).toBeGreaterThan(0); expect(ram('charge')).toBeGreaterThan(0); expect(ram('stall')).toBeGreaterThan(0); expect(ram('drive')).toBe(0);
+    const heli = (state: Heli['state']) => n(f => { addEnemy(f, 'helicopter', { x: 0, y: 0 }).heli = { state, leftSec: 0.5, heading: 1, clock: 0, a: { x: 5, y: 0 }, b: { x: 35, y: 0 }, dir: 0, firedM: 9, burstIn: 0 }; });
+    expect(heli('mark')).toBeGreaterThan(0); expect(heli('run')).toBeGreaterThan(0); expect(heli('fly')).toBe(0); expect(heli('hover')).toBe(0);
+    for (const armSec of [0.5, 0]) expect(n(f => { f.mines.push({ id: 1, pos: { x: 0, y: 0 }, armSec, leftSec: 9 }); })).toBeGreaterThan(0);
     expect(n(f => { f.rockets.push({ id: 1, pos: { x: 0, y: 0 }, dir: 1, leftSec: 3 }); })).toBeGreaterThan(0);
     const alone = n(f => { addEnemy(f, 'shieldTower', { x: 0, y: 0 }); }), covering = n(f => { addEnemy(f, 'shieldTower', { x: 0, y: 0 }); addEnemy(f, 'turret', { x: 10, y: 0 }); });
     expect(alone).toBeGreaterThan(0); expect(covering).toBeGreaterThan(alone);

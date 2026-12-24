@@ -178,6 +178,30 @@ export const MONSTER_SVG: Record<MonsterKind, string> = {
       '<path d="M38 56 L58 60 M90 56 L70 60" stroke="#3a0d07" stroke-width="5" stroke-linecap="round"/>' +
       '<path d="M50 92 Q64 102 78 92 Z" fill="#fff" stroke="#3a0d07" stroke-width="3" stroke-linejoin="round"/>',
   ),
+  mole: svg(
+    radial('g', [[0, '#d7b79c'], [0.45, '#8d6248'], [1, '#432818']]) + radial('n', [[0, '#ffd1dc'], [1, '#e8708f']]),
+    shadow +
+      // Sitting in the hole it came out of: earth all round, big digging claws, dizzy eyes.
+      '<ellipse cx="64" cy="106" rx="56" ry="16" fill="#5d4037" stroke="#2b1810" stroke-width="3.5"/><circle cx="14" cy="100" r="8" fill="#795548" stroke="#2b1810" stroke-width="2.5"/><circle cx="114" cy="101" r="9" fill="#795548" stroke="#2b1810" stroke-width="2.5"/>' +
+      '<path d="M28 104 C20 58 38 24 64 24 C90 24 108 58 100 104 Q64 116 28 104 Z" fill="url(#g)" stroke="#2b1810" stroke-width="4"/>' +
+      '<path d="M42 104 Q46 80 64 80 Q82 80 86 104 Q64 111 42 104 Z" fill="#e9cdb4" opacity="0.8"/>' +
+      [24, 104].map(x => `<ellipse cx="${x}" cy="92" rx="15" ry="11" fill="#f3a8b8" stroke="#2b1810" stroke-width="3"/><path d="M${x - 10} 100 l-2 9 M${x} 102 l0 10 M${x + 10} 100 l2 9" stroke="#fffde7" stroke-width="5" stroke-linecap="round"/>`).join('') +
+      shine(46, 40) + eye(48, 54, 9, 1) + eye(80, 54, 9, -1) +
+      '<ellipse cx="64" cy="68" rx="13" ry="9" fill="url(#n)" stroke="#2b1810" stroke-width="3"/><circle cx="60" cy="65" r="2.5" fill="#fff"/>' +
+      '<path d="M36 68 L18 64 M36 73 L18 76 M92 68 L110 64 M92 73 L110 76" stroke="#2b1810" stroke-width="2" stroke-linecap="round"/><rect x="58" y="78" width="12" height="9" rx="2" fill="#fff" stroke="#2b1810" stroke-width="2"/><path d="M64 78 L64 87" stroke="#2b1810" stroke-width="1.5"/>',
+  ),
+  witch: svg(
+    radial('g', [[0, '#e2f7b0'], [0.45, '#8bc34a'], [1, '#33691e']]) + radial('r', [[0, '#b39ddb'], [1, '#4527a0']]) + radial('p', [[0, '#eaff8f'], [1, '#76c813']]),
+    shadow +
+      // A frog-like witch in a purple robe and a floppy hat, stirring a bubbling pot.
+      '<path d="M24 108 Q24 66 54 62 Q86 66 86 108 Q56 116 24 108 Z" fill="url(#r)" stroke="#1f1147" stroke-width="4"/>' +
+      '<ellipse cx="54" cy="58" rx="31" ry="22" fill="url(#g)" stroke="#1b3a0c" stroke-width="4"/>' +
+      '<path d="M20 42 Q54 30 90 42 Q92 50 54 48 Q16 50 20 42 Z" fill="#4527a0" stroke="#1f1147" stroke-width="3.5"/><path d="M34 40 Q42 12 74 6 Q66 16 72 38 Q54 44 34 40 Z" fill="url(#r)" stroke="#1f1147" stroke-width="3.5" stroke-linejoin="round"/><path d="M35 38 Q54 42 72 36" fill="none" stroke="#ffd54f" stroke-width="5"/>' +
+      eye(42, 56, 8, 1) + eye(68, 56, 8, 1) + '<path d="M36 69 Q54 80 74 69" fill="none" stroke="#1b3a0c" stroke-width="3.5" stroke-linecap="round"/><circle cx="33" cy="66" r="3" fill="#558b2f"/>' +
+      '<path d="M72 78 L98 74" stroke="#1f1147" stroke-width="9" stroke-linecap="round"/><path d="M104 40 L94 88" stroke="#6d4c2f" stroke-width="5" stroke-linecap="round"/>' +
+      '<path d="M72 88 L120 88 Q122 114 96 116 Q70 114 72 88 Z" fill="#37474f" stroke="#10181c" stroke-width="4"/><ellipse cx="96" cy="88" rx="25" ry="8" fill="url(#p)" stroke="#10181c" stroke-width="3.5"/>' +
+      '<circle cx="86" cy="78" r="5" fill="#cbf078" stroke="#4d8a0f" stroke-width="2"/><circle cx="108" cy="72" r="6.5" fill="#cbf078" stroke="#4d8a0f" stroke-width="2"/><circle cx="113" cy="56" r="3.5" fill="#cbf078" stroke="#4d8a0f" stroke-width="1.5"/>',
+  ),
   beetle: svg(
     radial('g', [[0, '#d6e8ff'], [0.4, '#4a7fe8'], [1, '#132a78']]) + radial('h', [[0, '#6f86c9'], [1, '#1c2752']]),
     shadow +
@@ -196,7 +220,7 @@ export const MONSTER_SVG: Record<MonsterKind, string> = {
 /** How far each kind's two other skins are turned round the colour wheel (degrees). Boom bugs stay reddish, and nothing looks like another kind. */
 const TURN: Record<MonsterKind, [number, number] | null> = {
   slime: [110, 225], ghost: [100, -90], zombie: [45, -55], brute: [-50, 100], king: null, bat: [85, -60], frog: [-60, 110], spider: [-85, 115],
-  splitter: [120, 40], mini: [120, 40], boomBug: [-30, 25], beetle: [-85, 60],
+  splitter: [120, 40], mini: [120, 40], boomBug: [-30, 25], beetle: [-85, 60], mole: [-25, 190], witch: [-60, 75],
 };
 /** The King only ever looks like himself. */
 const only = (kind: MonsterKind, skin: Skin): Skin => (TURN[kind] ? skin : 0);
@@ -231,6 +255,9 @@ export function monsterPose(kind: MonsterKind, t: number, phase: number): { sx: 
     case 'mini': return { sx: 1 + w * 0.06, sy: 1 - w * 0.06, dy: -Math.abs(Math.sin(t * 8 + phase)) * 0.5, rot: 0, alpha: 1 };
     // Scurrying.
     case 'boomBug': return { sx: 1, sy: 1, dy: -Math.abs(Math.sin(t * 9 + phase)) * 0.2, rot: Math.sin(t * 12 + phase) * 0.07, alpha: 1 };
+    // Dizzy; stirring.
+    case 'mole': return { sx: 1, sy: 1 + w * 0.03, dy: 0, rot: Math.sin(t * 5 + phase) * 0.09, alpha: 1 };
+    case 'witch': return { sx: 1 + w * 0.03, sy: 1 - w * 0.03, dy: 0, rot: Math.sin(t * 2.4 + phase) * 0.06, alpha: 1 };
     case 'beetle': return { sx: 1, sy: 1, dy: 0, rot: Math.sin(t * 4 + phase) * 0.03, alpha: 1 };
     // A frog breathes: a slow puff of the throat.
     case 'frog': return { sx: 1 + Math.max(0, Math.sin(t * 2.5 + phase)) * 0.06, sy: 1 - Math.max(0, Math.sin(t * 2.5 + phase)) * 0.04, dy: 0, rot: 0, alpha: 1 };

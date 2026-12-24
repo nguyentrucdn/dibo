@@ -49,6 +49,11 @@ export const BIG = {
 export const GIANTS: EnemyKind[] = ['turret', 'catapult', 'spinner', 'sniper'];
 const MACHINE_R = 3;
 
+/** In the air: your gun and missiles reach it, over the roofs too; bombs, a dash and tracks don't. */
+export const flies = (e: Enemy): boolean => e.kind === 'airship' || e.kind === 'helicopter';
+/** Goo flies on over a roof while one of those is this near you (m). */
+const OVER_ROOFS_M = 80;
+export const anyAbove = (enemies: readonly Enemy[], you: Vec2): boolean => enemies.some(e => flies(e) && dist(e.pos, you) <= OVER_ROOFS_M);
 export const isBig = (e: Enemy): boolean => !!e.giant || !!e.boss;
 /** How far from its middle your shots hit a machine (m). */
 export const bodyR = (e: Enemy): number => (e.boss ? BIG[e.kind as BossKind].bodyM : e.giant ? MACHINE_R * BIG.giant.size : MACHINE_R);

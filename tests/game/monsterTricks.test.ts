@@ -57,7 +57,7 @@ describe('in Breakthrough', () => {
     expect(monsterKindsFor(1)).toEqual(['slime', 'bat']);
     expect(monsterKindsFor(2)).toEqual(['slime', 'bat', 'ghost', 'frog', 'splitter']);
     expect(monsterKindsFor(3)).toEqual(['slime', 'bat', 'ghost', 'frog', 'splitter', 'zombie', 'spider', 'boomBug']);
-    expect(monsterKindsFor(4)).toEqual([...monsterKindsFor(3), 'brute', 'beetle']); expect(monsterKindsFor(9)).toEqual(monsterKindsFor(4));
+    expect(monsterKindsFor(4)).toEqual([...monsterKindsFor(3), 'brute', 'beetle', 'mole']); expect(monsterKindsFor(9)).toEqual([...monsterKindsFor(4), 'witch']);
     for (let s = 1; s <= 5; s++) expect(startBreakthrough(env, 3, { ...newCarry('taxi'), stage: s }).state.monsters).toHaveLength(10 + 4 * s);
   });
 

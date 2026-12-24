@@ -46,6 +46,14 @@ describe('background music', () => {
     expect(f.started()).toBeGreaterThan(a);
     expect(music.fades).toBeGreaterThanOrEqual(1);
   });
+
+  it('a new track waits until the old one has faded, so two never sound together', () => {
+    const times: number[] = [], f = fakeCtx(), ctx = f.ctx as unknown as { currentTime: number; createOscillator: () => unknown };
+    const make = ctx.createOscillator; ctx.createOscillator = () => new Proxy(make() as object, { get: (t, k) => (k === 'start' ? (at: number) => { times.push(at); } : (t as Record<string | symbol, unknown>)[k]), set: () => true });
+    const sfx = new Sfx(() => f.ctx), music = new Music(sfx); sfx.unlock(); music.play('city'); music.tick(); expect(Math.min(...times)).toBeLessThan(0.1);
+    times.length = 0; ctx.currentTime = 5; music.play('battle'); music.tick(); ctx.currentTime = 5.1; music.tick(); ctx.currentTime = 5.35; music.tick();
+    expect(times.length).toBeGreaterThan(0); expect(Math.min(...times)).toBeGreaterThanOrEqual(5.3);
+  });
 });
 
 import { loadSettings, writeSettings, SETTINGS_KEY } from '../../src/game/save';

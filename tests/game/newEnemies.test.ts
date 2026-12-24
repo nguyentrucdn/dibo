@@ -20,9 +20,9 @@ describe('when the new machines appear', () => {
   it('deliveries keep their five', () => {
     for (let l = 1; l <= 30; l++) for (const k of ['rammer', 'rocketTruck', 'shieldTower']) expect(kindsForLevel(l)).not.toContain(k);
   });
-  it('Breakthrough: Rammer from stage 2, Rocket truck 3, Shield tower 4', () => {
+  it('Breakthrough: Rammer from stage 2, Rocket truck 3, Shield tower and Helicopter 4, Minelayer 5', () => {
     const added = (s: number) => stageMachines(s).filter(k => !kindsForLevel(s + 1).includes(k));
-    expect([1, 2, 3, 4, 5].map(added)).toEqual([[], ['rammer'], ['rammer', 'rocketTruck'], ['rammer', 'rocketTruck', 'shieldTower'], ['rammer', 'rocketTruck', 'shieldTower']]);
+    expect([1, 2, 3, 4, 5].map(added)).toEqual([[], ['rammer'], ['rammer', 'rocketTruck'], ['rammer', 'rocketTruck', 'shieldTower', 'helicopter'], ['rammer', 'rocketTruck', 'shieldTower', 'helicopter', 'minelayer']]);
     for (let s = 1; s <= 5; s++) expect(stageMachines(s)).toEqual(expect.arrayContaining(kindsForLevel(s + 1)));
   });
   it('Survival: after 60, 120 and 180 s', () => {

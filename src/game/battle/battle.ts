@@ -8,7 +8,7 @@ import { dist, takeRng } from '../quests/common';
 import { nearestNode, roadGraph, stepOnRoads, stepToward } from '../quests/roadGraph';
 import type { Castle, Monster, MonsterKind, QuestEnv } from '../quests/types';
 import { pushFx } from '../fx';
-import { armourStops, chainBlast, splitInto, stepFuse, turnBeetle } from '../monsterTricks';
+import { armourStops, chainBlast, splitInto, stepFuse, turnBeetle, mourn, outOfReach, roomForMonster, stepBrew, stepMole, stunned } from '../monsterTricks';
 import { goldenAt } from '../looks';
 import { NEW } from '../newEnemies';
 import { MAX_SPEED } from '../vehicle';
@@ -57,7 +57,7 @@ export type Skill = 'roar' | 'charge' | 'vanish' | 'goo' | 'fly' | 'jump' | 'web
 export const SKILL_OF: Record<MonsterKind, Skill> = {
   zombie: 'roar', brute: 'charge', ghost: 'vanish', slime: 'goo', king: 'roar', bat: 'fly', frog: 'jump', spider: 'web',
   // Never an attacker's look: here only to complete the list.
-  splitter: 'goo', mini: 'goo', boomBug: 'charge', beetle: 'charge',
+  splitter: 'goo', mini: 'goo', boomBug: 'charge', beetle: 'charge', mole: 'charge', witch: 'goo',
 };
 export const SKILL_COOLDOWN_SEC = 10, ROAR_M = 25, STUN_SEC = 1.5, CHARGE_SEC = 2.5, CHARGE_SPEED_MUL = 1.6, VANISH_SEC = 3;
 export const PUDDLE_R = 8, PUDDLE_SEC = 6, PUDDLE_SPEED_MUL = 0.5, MAX_PUDDLES = 8;
@@ -66,6 +66,8 @@ export const FLY_SEC = 4, HOP_EVERY_SEC = 3, HOP_M = 25, JUMP_M = 30, JUMP_SEC =
 /** Spiders spit webs (computer: every WEB_EVERY_SEC at a tank within WEB_RANGE_M); a tank a web hits is stuck for STUCK_SEC. */
 export const WEB_EVERY_SEC = 6, WEB_RANGE_M = 30, WEB_SPEED = 18, STUCK_SEC = 1.5;
 export const WEB_HIT_R = 3;
+/** A goal that moves this far is a new one to a frog. */
+const LEARN_M = 15;
 const MAX_WEBS = 16, LEAP_STEP_M = 5;
 /** How long a roar or goo cue shows (they act at once; the cue is only for drawing). */
 export const SKILL_CUE_SEC = 0.6;
@@ -73,8 +75,8 @@ export const SKILL_CUE_SEC = 0.6;
 export const leaping = (p: BattlePlayer) => skillOf(p) === 'jump' && p.skillSec > 0;
 /** A bat attacker in flight: its own client lets it pass over buildings and water. */
 export const canFly = (p: BattlePlayer) => skillOf(p) === 'fly' && p.skillSec > 0;
-/** A monster in the air (a hopping frog): goo misses it and it touches no one. */
-export const airborne = (m: Monster) => !!m.hop;
+/** A monster in the air (a hopping frog) or under the ground (a Mole): goo misses it and it touches no one. */
+export const airborne = outOfReach;
 
 /**
  * Where a leap from `from` along `heading` lands: `maxM` ahead, or shortened in 5 m steps until it's open ground
@@ -117,6 +119,8 @@ export const MONSTERS: Record<MonsterKind, { tier: number; hp: number; speed: nu
   splitter: { tier: 1, hp: NEW.splitter.hp, speed: NEW.splitter.speed, size: 1.2 },
   mini: { tier: 1, hp: NEW.mini.hp, speed: NEW.mini.speed, size: 0.65 },
   boomBug: { tier: 2, hp: NEW.boomBug.hp, speed: NEW.boomBug.speed, size: 1 },
+  mole: { tier: 2, hp: NEW.mole.hp, speed: NEW.mole.speed, size: 1.1 },
+  witch: { tier: 2, hp: NEW.witch.hp, speed: NEW.witch.speed, size: 1.1 },
   beetle: { tier: 2, hp: NEW.beetle.hp, speed: NEW.beetle.speed, size: 1.2 },
 };
 export const WAVES: { count: number; kinds: MonsterKind[]; boss?: MonsterKind }[] = [
@@ -126,7 +130,7 @@ export const WAVES: { count: number; kinds: MonsterKind[]; boss?: MonsterKind }[
   { count: 8, kinds: ['zombie'], boss: 'king' },
 ];
 /** Playing alone, new monsters take some of the places from the second wave on. Matches keep WAVES exactly. */
-const SOLO_WAVES: typeof WAVES = WAVES.map((w, i) => ({ ...w, kinds: [...w.kinds, ...(([[], ['splitter'], ['boomBug', 'beetle']] as MonsterKind[][])[i] ?? [])] }));
+const SOLO_WAVES: typeof WAVES = WAVES.map((w, i) => ({ ...w, kinds: [...w.kinds, ...(([[], ['splitter'], ['boomBug', 'beetle', 'mole'], ['witch']] as MonsterKind[][])[i] ?? [])] }));
 export const wavesFor = (mode: BattleMode): typeof WAVES => (mode === 'solo' ? SOLO_WAVES : WAVES);
 const START_MONSTERS = 3, WAVE_BREAK_SEC = 3, BANNER_SEC = 2.5;
 const SHOT_SPEED = 40, SHOT_RANGE_M = 60, HIT_R = 3.2, INVULN_SEC = 1, POOF_SEC = 0.5;
@@ -217,7 +221,8 @@ function spawnMonster(b: Battle, env: QuestEnv, rng: Rng, kind: MonsterKind) {
 /** Releases the current wave's next monster (the boss first in a boss wave); counts it only if it found a spot. */
 function releaseMonster(b: Battle, env: QuestEnv, rng: Rng) {
   const boss = b.bossDue ? WAVES[b.wave].boss : undefined;
-  if (!spawnMonster(b, env, rng, boss ?? pick(rng, wavesFor(b.mode)[b.wave].kinds))) return;
+  const kind = boss ?? pick(rng, wavesFor(b.mode)[b.wave].kinds);
+  if (!spawnMonster(b, env, rng, roomForMonster(b.monsters, kind, b.castle.pos) ? kind : WAVES[b.wave].kinds[0])) return;
   b.toSpawn -= 1;
   if (boss) b.bossDue = false;
 }
@@ -395,6 +400,7 @@ const SPILL_M = 8;
 function poofMonster(b: Battle, m: Monster) {
   b.monsters = b.monsters.filter(x => x !== m);
   b.poofs.push({ pos: { ...m.pos }, ttl: POOF_SEC });
+  mourn(b.monsters, m);
   for (const x of splitInto(m, () => b.nextId++)) {
     // Right by the wall they spill away from it, so you get a moment to pop them.
     const c = b.castle.pos, r = dist(x.pos, c), out = b.castle.r + WALL_M + SPILL_M;
@@ -406,6 +412,7 @@ function poofMonster(b: Battle, m: Monster) {
 /** A monster goes poof and counts for whoever fired; tougher ones drop a power-up so blasters can catch up with the next wave. */
 function zap(b: Battle, m: Monster, by: string, ab?: Abilities) {
   if (m.kind === 'boomBug') explode(b, m, by, ab); else poofMonster(b, m);
+  if (m.back) return;   // one a Swamp witch brought back has already counted
   const shooter = b.players.find(p => p.id === by);
   if (shooter) shooter.zaps += 1;
   if (m.golden || (MONSTERS[m.kind].tier >= 2 && b.items.length < MAX_ITEMS + MAX_DROPPED_ITEMS)) b.items.push({ id: b.nextId++, pos: { ...m.pos }, ttl: ITEM_LIFE_SEC });
@@ -421,7 +428,7 @@ function explode(b: Battle, first: Monster, by: string, ab?: Abilities) {
   for (const m of bugs) { poofMonster(b, m); if (ab) pushFx(ab.fx, { k: 'bugBlast', pos: { ...m.pos } }); }
   const shooter = b.players.find(p => p.id === by);
   if (shooter) shooter.zaps += bugs.length - 1;
-  for (const { m, n } of hurt) { m.hp -= n; if (m.hp <= 0) zap(b, m, by, ab); }
+  for (const { m, n } of hurt) { m.hp -= n; m.brew = undefined; if (m.hp <= 0) zap(b, m, by, ab); }
   const { decoy } = ab ?? {};
   if (decoy && bugs.some(m => bodyWithin(decoy, m.pos, reach))) touchDecoy(ab!);
   if (dashing(ab)) return;
@@ -463,7 +470,7 @@ function tickShots(b: Battle, dt: number, env: QuestEnv, ab?: Abilities) {
       if (hit) {
         if (s.power >= MONSTERS[hit.kind].tier) {
           if (armourStops(hit, s.dir)) { if (ab) pushFx(ab.fx, { k: 'clonk', pos: { ...s.pos } }); }
-          else { hit.hp -= 1; if (hit.hp <= 0) zap(b, hit, s.by, ab); }
+          else { hit.hp -= 1; if (hit.brew) hit.brew = undefined; if (hit.hp <= 0) zap(b, hit, s.by, ab); }
         } else b.poofs.push({ pos: { ...s.pos }, ttl: POOF_SEC, bonk: true });   // too tough for this blaster
         return false;
       }
@@ -482,7 +489,7 @@ function moveMonsters(b: Battle, dt: number, env: QuestEnv, ab?: Abilities) {
   for (const m of [...b.monsters]) {
     if (!b.monsters.includes(m)) continue;   // a blast got it earlier in this step
     if (m.harmlessSec) m.harmlessSec = Math.max(0, m.harmlessSec - dt);
-    if (m.stunSec) { m.stunSec = Math.max(0, m.stunSec - dt); continue; }
+    if (m.stunSec) { stunned(m, p => !solid(env, p)); m.stunSec = Math.max(0, m.stunSec - dt); continue; }
     const speed = MONSTERS[m.kind].speed, bait = chasesDecoy(ab, m.pos);
     let prey: { pos: Vec2 } | null = bait && { pos: bait };
     if (!bait) for (const p of tanks) if (dist(m.pos, p.pos) <= CHASE_M && (!prey || dist(m.pos, p.pos) < dist(m.pos, prey.pos))) prey = p;
@@ -490,10 +497,18 @@ function moveMonsters(b: Battle, dt: number, env: QuestEnv, ab?: Abilities) {
     if (m.kind === 'beetle' || m.kind === 'boomBug') {
       const at = prey?.pos ?? tanks[0]?.pos;
       if (at) turnBeetle(m, at, dt);
-      if (at && stepFuse(m, dt, at)) { explode(b, m, '', ab); if (b.over !== false) return; continue; }
+      if (at && stepFuse(m, dt, at)) { explode(b, m, b.players[0].id, ab); if (b.over !== false) return; continue; }
+    }
+    if (m.kind === 'mole') { digs(b, m, dt, env, prey?.pos, ab); if (b.over !== false) return; continue; }
+    if (m.kind === 'witch') {
+      // Behind the others, a little way from the wall; on its own it comes to the castle like anyone else.
+      const again = stepBrew(m, dt, () => b.nextId++), alone = b.toSpawn === 0 && b.monsters.every(x => x.kind === 'witch');
+      if (again) { b.monsters.push(again); if (ab) pushFx(ab.fx, { k: 'brewed', pos: { ...again.pos } }); }
+      if (m.brew || (!alone && dist(m.pos, c.pos) <= c.r + WALL_M + NEW.witch.keepM)) continue;
+      prey = null;
     }
     if (m.kind === 'bat') { flyStraight(m, prey ? prey.pos : c.pos, speed * dt); continue; }
-    if (m.kind === 'frog' && takeOff(m, prey ? prey.pos : c.pos, dt, env)) continue;
+    if (m.kind === 'frog' && takeOff(m, prey ? prey.pos : c.pos, dt, env, !!ab)) continue;
     if (m.kind === 'spider') {
       m.cd = Math.max(0, (m.cd ?? WEB_EVERY_SEC) - dt);
       const near = bait ? { pos: bait } : tanks.filter(p => dist(p.pos, m.pos) <= WEB_RANGE_M).sort((a, z) => dist(a.pos, m.pos) - dist(z.pos, m.pos))[0];
@@ -505,19 +520,41 @@ function moveMonsters(b: Battle, dt: number, env: QuestEnv, ab?: Abilities) {
   }
 }
 
+/** A Mole on its way to a tank, or to the castle by way of the street beside it, where it comes up a last time. */
+function digs(b: Battle, m: Monster, dt: number, env: QuestEnv, prey: Vec2 | undefined, ab?: Abilities) {
+  const c = b.castle, nodes = roadGraph(env.map).nodes, r = c.r + WALL_M, was = m.dig?.state;
+  const gate = m.dig?.last || !c.gates.length ? c.pos : c.gates.map(i => nodes[i]).reduce((a, p) => (dist(p, m.pos) < dist(a, m.pos) ? p : a));
+  const out = stepMole(m, dt, prey ?? gate, MONSTERS.mole.speed, p => !solid(env, p), { pos: c.pos, r });
+  if (ab && m.dig!.state === 'rise' && was !== 'rise') pushFx(ab.fx, { k: 'rumble', pos: { ...m.pos } });
+  if (!out) return;
+  if (ab) pushFx(ab.fx, { k: 'burstOut', pos: { ...m.pos } });
+  if (ab?.decoy && bodyWithin(ab.decoy, m.pos, NEW.mole.burstM)) touchDecoy(ab);
+  const victim = activeDefenders(b).find(p => p.invulnSec === 0 && bodyWithin(p, m.pos, NEW.mole.burstM));
+  if (!victim || dashing(ab)) return;
+  if (deflecting(ab)) shove(b, env, ab!, m, victim.pos); else hurtDefender(b, victim);
+}
+
 /** Straight at `goal`, over anything, at most `step` m. */
 function flyStraight(m: Monster, goal: Vec2, step: number) {
   const dd = dist(m.pos, goal), st = Math.min(step, dd);
   if (dd > 1e-9) m.pos = { x: m.pos.x + ((goal.x - m.pos.x) / dd) * st, y: m.pos.y + ((goal.y - m.pos.y) / dd) * st };
 }
 
-/** A frog on the ground leaps towards `goal` every few seconds, if there's room to land. True: it's off. */
-export function takeOff(m: Monster, goal: Vec2, dt: number, env: QuestEnv): boolean {
+/**
+ * A frog on the ground leaps towards `goal` every few seconds, if there's room to land. True: it's off. `learns`:
+ * it doesn't leap again to somewhere no nearer than its last landing while its goal stays put, or it could walk back round a block and leap over it for ever.
+ */
+export function takeOff(m: Monster, goal: Vec2, dt: number, env: QuestEnv, learns = false): boolean {
   m.cd = (m.cd ?? HOP_EVERY_SEC) - dt;
   if (m.cd > 0) return false;
   m.cd = HOP_EVERY_SEC;
   const far = Math.min(HOP_M, dist(m.pos, goal));
   const to = far >= LEAP_STEP_M ? jumpLanding(env, m.pos, Math.atan2(goal.y - m.pos.y, goal.x - m.pos.x), far) : null;
+  if (to && learns) {
+    const l = m.leapt, left = dist(to, goal);
+    if (l && dist(l.goal, goal) < LEARN_M && left > l.leftM - 1 && left > LAND_R) return false;
+    m.leapt = { goal: { ...goal }, leftM: left };
+  }
   if (to) m.hop = { from: { ...m.pos }, to, leftSec: JUMP_SEC };
   return !!to;
 }
@@ -564,12 +601,12 @@ function shove(b: Battle, env: QuestEnv, ab: Abilities, m: Monster, from: Vec2) 
 function abilityTouches(b: Battle, env: QuestEnv, ab: Abilities): boolean {
   const me = b.players[0], touches = (m: Monster, pos: Vec2, heading: number) => !airborne(m) && monsterTouches(m.pos, MONSTERS[m.kind].size, hullAt(pos, heading));
   const { decoy } = ab, bumping = decoy ? b.monsters.filter(m => touches(m, decoy.pos, decoy.heading)) : [], bug = bumping.find(m => m.kind === 'boomBug');
-  if (bug) explode(b, bug, '', ab); else if (bumping.length) touchDecoy(ab);
+  if (bug) explode(b, bug, b.players[0].id, ab); else if (bumping.length) touchDecoy(ab);
   if (!dashing(ab) && !deflecting(ab)) return false;
   for (const m of b.monsters.filter(x => touches(x, me.pos, me.heading))) {
     if (!dashing(ab)) { shove(b, env, ab, m, me.pos); continue; }
     if (!b.monsters.includes(m) || !dashTouch(ab, `m${m.id}`)) continue;
-    m.hp -= ABILITY.dash.damage;   // however tough it is
+    m.hp -= ABILITY.dash.damage; m.brew = undefined;   // however tough it is
     if (m.hp <= 0) zap(b, m, me.id, ab);
   }
   return true;
@@ -581,9 +618,9 @@ function touchTanks(b: Battle, env: QuestEnv, ab?: Abilities) {
   for (const p of activeDefenders(b)) {
     // Anywhere on the tank's body, like a shot.
     const body = hullAt(p.pos, p.heading);
-    const all = b.monsters.filter(m => !airborne(m) && !m.harmlessSec && monsterTouches(m.pos, MONSTERS[m.kind].size, body));
+    const all = b.monsters.filter(m => !airborne(m) && !m.harmlessSec && m.kind !== 'mole' && m.kind !== 'witch' && monsterTouches(m.pos, MONSTERS[m.kind].size, body));
     const bug = all.find(m => m.kind === 'boomBug');
-    if (bug) { explode(b, bug, '', ab); if (b.over !== false) return; continue; }
+    if (bug) { explode(b, bug, b.players[0].id, ab); if (b.over !== false) return; continue; }
     const touching = all[0];
     if (!touching || p.invulnSec > 0) continue;
     poofMonster(b, touching);

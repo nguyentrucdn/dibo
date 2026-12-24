@@ -48,6 +48,12 @@ describe('sound', () => {
     expect(f.started()).toBe(0);
   });
 
+  it('leaving a game: what is still ringing is cut, and new sounds play as before', () => {
+    const f = fakeCtx(), s = new Sfx(() => f.ctx); expect(() => s.hush()).not.toThrow(); s.unlock();
+    for (let i = 0; i < 9; i++) s.play('boom'); const n = f.started(); s.play('boom'); expect(f.started()).toBe(n);
+    const was = s.bus()!.out; s.hush(); expect(s.bus()!.out).not.toBe(was); s.play('boom'); expect(f.started()).toBeGreaterThan(n);
+  });
+
   it('every sound can be played', () => {
     const f = fakeCtx(), s = new Sfx(() => f.ctx);
     s.unlock();

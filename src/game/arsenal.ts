@@ -5,7 +5,9 @@ import { MONSTERS, SHOTS_AT, cooldownFor } from './battle/battle';
 import type { Web } from './battle/types';
 import type { BShot } from './breakthrough';
 import { HIT_INVULN_SEC, type Enemy, type EnemyField } from './enemies';
-import { AIRSHIP_AFTER_SEC, GIANT_AFTER_SEC, bodyR, damageTo, isBig, spoils } from './bosses';
+import { outOfReach } from './monsterTricks';
+import { shootMine, takeBlasts } from './minelayer';
+import { anyAbove, flies, AIRSHIP_AFTER_SEC, GIANT_AFTER_SEC, bodyR, damageTo, isBig, spoils } from './bosses';
 import { pushFx, type Fx } from './fx';
 import { shieldOf } from './newEnemies';
 import { shootRocket } from './rockets';
@@ -177,12 +179,13 @@ export const streetCtx = (a: Arsenal, f: EnemyField, ctx: ArsCtx): StreetCtx => 
   },
 });
 
-/** Everything within `r` of `pos` takes `dmg` (each kill rolls its own drop). `high`: an Airship feels it too (a missile; not a bomb on the ground). */
+/** Everything within `r` of `pos` takes `dmg` (each kill rolls its own drop). `high`: one in the air feels it too (a missile; not a bomb on the ground). */
 function blast(a: Arsenal, f: EnemyField, pos: Vec2, r: number, dmg: number, street: StreetCtx, high = true) {
   pushFx(a.fx, { k: 'blast', pos: { ...pos }, r });
+  shootMine(f, pos, r);
   // Who's protected is settled before anyone is hurt: a tower falling in this blast still covered its machines.
-  const hit = f.enemies.filter(x => (high || x.kind !== 'airship') && dist(x.pos, pos) <= r + bodyR(x) - HIT_R).map(e => ({ e, shielded: !!shieldOf(f, e) }));
-  const soft = a.monsters.filter(m => !m.hop && dist(m.pos, pos) <= r);
+  const hit = f.enemies.filter(x => (high || !flies(x)) && dist(x.pos, pos) <= r + bodyR(x) - HIT_R).map(e => ({ e, shielded: !!shieldOf(f, e) }));
+  const soft = a.monsters.filter(m => !outOfReach(m) && dist(m.pos, pos) <= r);
   for (const { e, shielded } of hit) damageShooter(a, f, e, dmg, shielded);
   // A Boom bug going off may have taken the next one already.
   for (const m of soft) if (a.monsters.includes(m)) hurtStreetMonster(a, m, dmg, street);
@@ -190,7 +193,7 @@ function blast(a: Arsenal, f: EnemyField, pos: Vec2, r: number, dmg: number, str
 
 function nearestTarget(a: Arsenal, f: EnemyField, p: Vec2, maxM: number): { pos: Vec2 } | null {
   let best: { pos: Vec2 } | null = null, bd = maxM;
-  for (const e of [...f.enemies, ...a.monsters]) { const d = dist(e.pos, p); if (d <= bd) { bd = d; best = e; } }
+  for (const e of [...f.enemies, ...a.monsters.filter(m => m.kind !== 'mole' || !outOfReach(m))]) { const d = dist(e.pos, p); if (d <= bd) { bd = d; best = e; } }
   return best;
 }
 
@@ -226,20 +229,20 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
     pushFx(a.fx, { k: 'shoot', pos: { x: ctx.pos.x + Math.cos(ctx.heading) * MUZZLE_M, y: ctx.pos.y + Math.sin(ctx.heading) * MUZZLE_M }, dir: ctx.heading });
   }
   // Goo flies in ≤ 1 m steps: it splats on buildings and shooters.
-  const overRoofs = f.enemies.some(e => e.kind === 'airship');
+  const overRoofs = anyAbove(f.enemies, ctx.pos);
   a.shots = a.shots.filter(s => {
     let travel = Math.min(SHOT_SPEED * dt, s.leftM);
     s.leftM -= travel;
     while (travel > 0) {
       const st = Math.min(1, travel); travel -= st;
       s.pos = { x: s.pos.x + s.dir.x * st, y: s.pos.y + s.dir.y * st }; s.flownM += st;
-      // Goo flies on over a roof while an Airship is about, but then it can only hit that.
+      // Goo flies on over a roof while something flies near you, but then it can only hit that.
       if (overRoofs && s.flownM > CLEAR_M && solid(s.pos)) s.high = true;
       else if (s.flownM > CLEAR_M && solid(s.pos)) { pushFx(a.fx, { k: 'splash', pos: { ...s.pos }, dir: Math.atan2(s.dir.y, s.dir.x) }); return false; }
-      if (!s.high && shootRocket(f, s.pos)) return false;
+      if (!s.high && (shootRocket(f, s.pos) || shootMine(f, s.pos))) return false;
       const mon = s.high ? undefined : monsterAt(a, s.pos);
       if (mon) { if (!clonks(a, mon, s.dir)) hurtStreetMonster(a, mon, s.power, street); return false; }
-      const e = f.enemies.find(x => (!s.high || x.kind === 'airship') && dist(x.pos, s.pos) <= bodyR(x));
+      const e = f.enemies.find(x => (!s.high || flies(x)) && dist(x.pos, s.pos) <= bodyR(x));
       if (e) { damageShooter(a, f, e, s.power); return false; }
     }
     return s.leftM > 0;
@@ -247,8 +250,8 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
   // Missiles turn toward the nearest shooter in reach, and go off on contact, on a wall, or at the end of their range.
   a.missileList = a.missileList.filter(m => {
     const target = nearestTarget(a, f, m.pos, MISSILE_SEEK_M);
-    // After an Airship it flies over the roofs too.
-    const overAir = !!target && 'kind' in target && target.kind === 'airship';
+    // After one in the air it flies over the roofs too.
+    const overAir = !!target && f.enemies.some(e => e === target && flies(e));
     if (target) {
       const want = Math.atan2(target.pos.y - m.pos.y, target.pos.x - m.pos.x), have = Math.atan2(m.dir.y, m.dir.x);
       const diff = Math.atan2(Math.sin(want - have), Math.cos(want - have));
@@ -268,8 +271,9 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
   // Bombs: off when the fuse runs out or a shooter comes within reach.
   a.bombList = a.bombList.filter(b => {
     b.fuse -= dt;
-    if (b.fuse > 0 && !f.enemies.some(x => x.kind !== 'airship' && dist(x.pos, b.pos) <= BOMB_TOUCH_M + bodyR(x) - HIT_R) && !a.monsters.some(x => !x.hop && dist(x.pos, b.pos) <= BOMB_TOUCH_M)) return true;
+    if (b.fuse > 0 && !f.enemies.some(x => !flies(x) && dist(x.pos, b.pos) <= BOMB_TOUCH_M + bodyR(x) - HIT_R) && !a.monsters.some(x => !outOfReach(x) && dist(x.pos, b.pos) <= BOMB_TOUCH_M)) return true;
     blast(a, f, b.pos, BOMB_R, BOMB_DMG, street, false);
     return false;
   });
+  takeBlasts(f, () => a.monsters, (m, n) => hurtStreetMonster(a, m, n, street));
 }

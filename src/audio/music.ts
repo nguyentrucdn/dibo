@@ -57,6 +57,8 @@ export function notesAt(track: Track, step: number): Note[] {
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 /** How far ahead notes are scheduled (s), and how often the scheduler runs (ms). */
 const LOOKAHEAD = 0.3, TICK_MS = 50;
+/** A new track starts this long after the old one begins to fade, so the two never sound together (s). */
+const SWITCH_GAP = 0.3;
 const MUSIC_VOL = 0.17;
 
 export class Music {
@@ -64,6 +66,7 @@ export class Music {
   private step = 0;
   private nextTime = 0;
   private enabled = true;
+  private gap = 0;
   private gain: GainNode | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   /** How many times the music faded out (switch, off, mute, hidden tab). */
@@ -93,6 +96,7 @@ export class Music {
   /** Switch to a track (from its first bar); the same track keeps playing. */
   play(track: Track): void {
     if (track === this.track) return;
+    this.gap = this.gain ? SWITCH_GAP : 0;
     this.fadeOut();
     this.track = track; this.step = 0; this.nextTime = 0;
   }
@@ -115,7 +119,7 @@ export class Music {
     }
     const now = ctx.currentTime, stepSec = 60 / TRACKS[this.track].bpm / 4;
     // Fell behind (the tab was hidden, or just switched): pick up from now rather than rushing to catch up.
-    if (this.nextTime < now) this.nextTime = now + 0.05;
+    if (this.nextTime < now) { this.nextTime = now + Math.max(0.05, this.gap); this.gap = 0; }
     while (this.nextTime < now + LOOKAHEAD) {
       for (const n of notesAt(this.track, this.step)) this.voice(ctx, bus.noise, n, this.nextTime, n.len * stepSec);
       this.step = (this.step + 1) % LOOP_STEPS;

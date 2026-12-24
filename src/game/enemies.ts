@@ -7,6 +7,8 @@ import type { QuestKind } from './quests/types';
 import { NEW, roomFor } from './newEnemies';
 import type { RoadGraph } from './quests/roadGraph';
 import { stepRockets, type Rocket } from './rockets';
+import { calmHeli, stepHelicopter, type Heli } from './helicopter';
+import { stepMinelayer, stepMines, type Lay, type Mine } from './minelayer';
 import { stallRammer, stepRammer } from './rammer';
 import { BIG, softenBig, stepBoss, type Boss, type BossKind } from './bosses';
 import { createRng, type Rng } from './rng';
@@ -15,7 +17,7 @@ import { createRng, type Rng } from './rng';
  * Road shooters: cartoon enemies beside the streets that fire at you while you're in range. Plain data, stepped by
  * `stepEnemies`; every random number comes from the field's own seed, so a run plays the same way for the same seed.
  */
-export type EnemyKind = 'turret' | 'catapult' | 'spinner' | 'sniper' | 'zapper' | 'rammer' | 'rocketTruck' | 'shieldTower' | BossKind;
+export type EnemyKind = 'turret' | 'catapult' | 'spinner' | 'sniper' | 'zapper' | 'rammer' | 'rocketTruck' | 'shieldTower' | 'helicopter' | 'minelayer' | BossKind;
 export const ENEMY: Record<EnemyKind, { rangeM: number; everySec: number }> = {
   turret: { rangeM: 60, everySec: 1.6 },
   catapult: { rangeM: 60, everySec: 3 },
@@ -26,6 +28,8 @@ export const ENEMY: Record<EnemyKind, { rangeM: number; everySec: number }> = {
   rammer: { rangeM: NEW.rammer.revAtM, everySec: 0 },
   rocketTruck: { rangeM: NEW.rocketTruck.rangeM, everySec: NEW.rocketTruck.everySec },
   shieldTower: { rangeM: NEW.shieldTower.rangeM, everySec: 0 },
+  helicopter: { rangeM: NEW.helicopter.rangeM, everySec: NEW.helicopter.everySec },
+  minelayer: { rangeM: NEW.nearM, everySec: 0 },
   // The bosses (bosses.ts) keep their own time.
   fortress: { rangeM: 90, everySec: 0 },
   airship: { rangeM: 120, everySec: 0 },
@@ -54,6 +58,8 @@ export type Enemy = {
   boss?: Boss;
   /** Rammer: what it's doing, for how long, and the way its charge goes (`next`: the street corner it's driving to). */
   ram?: { state: 'drive' | 'rev' | 'charge' | 'stall'; leftSec: number; dir: number; leftM: number; next: number };
+  heli?: Heli;
+  lay?: Lay;
 };
 export type BulletKind = 'bolt' | 'pellet' | 'snipe';
 export type Bullet = { kind: BulletKind; pos: Vec2; vel: Vec2; r: number; leftM: number; flownM: number };
@@ -61,10 +67,10 @@ export type Bullet = { kind: BulletKind; pos: Vec2; vel: Vec2; r: number; leftM:
 export type Melon = { from: Vec2; to: Vec2; leftSec: number };
 /** `graceSec`: nobody fires until it runs out (a run's first seconds, so you can get going). */
 /** `fx`: what happened, for effects and sound only. */
-export type EnemyField = { enemies: Enemy[]; bullets: Bullet[]; melons: Melon[]; /** Rockets in flight (solo fights only). */ rockets: Rocket[]; invulnSec: number; hits: number; nextId: number; seed: number; graceSec: number; fx: Fx[]; keepSec?: number };
+export type EnemyField = { enemies: Enemy[]; bullets: Bullet[]; melons: Melon[]; /** Rockets in flight (solo fights only). */ rockets: Rocket[]; /** Mines on the streets, and where some have just gone off (solo fights only). */ mines: Mine[]; mineBlasts: Vec2[]; invulnSec: number; hits: number; nextId: number; seed: number; graceSec: number; fx: Fx[]; keepSec?: number };
 export const START_GRACE_SEC = 3;
 
-export const newField = (seed: number, graceSec = 0): EnemyField => ({ enemies: [], bullets: [], melons: [], rockets: [], invulnSec: 0, hits: 0, nextId: 1, seed: seed >>> 0 || 1, graceSec, fx: [] });
+export const newField = (seed: number, graceSec = 0): EnemyField => ({ enemies: [], bullets: [], melons: [], rockets: [], mines: [], mineBlasts: [], invulnSec: 0, hits: 0, nextId: 1, seed: seed >>> 0 || 1, graceSec, fx: [] });
 /** The field's own random numbers. */
 const rnd = (f: EnemyField) => { f.seed = (Math.imul(f.seed, 1103515245) + 12345) >>> 0; return f.seed / 2 ** 32; };
 
@@ -89,6 +95,13 @@ function distToSeg(p: Vec2, a: Vec2, b: Vec2): number {
 const shoot = (f: EnemyField, kind: BulletKind, from: Vec2, dir: number, spec: { speed: number; r: number }, leftM: number) =>
   f.bullets.push({ kind, pos: { ...from }, vel: { x: Math.cos(dir) * spec.speed, y: Math.sin(dir) * spec.speed }, r: spec.r, leftM, flownM: 0 });
 
+/** The one Helicopter (or Minelayer) that comes at you: the nearest, once it's near enough. */
+function nearestOf(f: EnemyField, kind: EnemyKind, you: Vec2): Enemy | undefined {
+  let best: Enemy | undefined, bd = NEW.nearM;
+  for (const e of f.enemies) if (e.kind === kind) { const m = dist(e.pos, you); if (m <= bd) { bd = m; best = e; } }
+  return best;
+}
+
 /**
  * One step: shooters in range fire (each its own way), shots fly (straight through buildings: no hiding behind them),
  * melons land, beams burn. `solid` (where buildings and water are) only stops Rammers, which drive on `roads`. Returns `hit` once per hit;
@@ -108,9 +121,10 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
   // Only the two nearest Rammers come at you; the rest wait their turn.
   const rammers = f.enemies.filter(e => e.kind === 'rammer');
   const awake = rammers.length <= 2 ? rammers : rammers.map(e => ({ e, d: dist(e.pos, player) })).sort((a, b) => a.d - b.d).slice(0, 2).map(x => x.e);
+  const heli = nearestOf(f, 'helicopter', player), layer = nearestOf(f, 'minelayer', player);
   for (const e of [...f.enemies]) {
     softenBig(e, dt);
-    if (e.frozenSec && e.frozenSec > 0) { e.frozenSec = Math.max(0, e.frozenSec - dt); e.ram = undefined; e.wind = undefined; continue; }
+    if (e.frozenSec && e.frozenSec > 0) { e.frozenSec = Math.max(0, e.frozenSec - dt); e.ram = undefined; e.wind = undefined; calmHeli(e); continue; }
     if (e.boss) {
       const parts = hull ?? { a: player, b: player, r: 1 };
       stepBoss(e, dt, ENEMY[e.kind].rangeM, {
@@ -173,6 +187,10 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
       f.rockets.push({ id: f.nextId++, pos: { ...e.pos }, dir: d, leftSec: NEW.rocketTruck.flySec }); e.cd = spec.everySec;
       pushFx(f.fx, { k: 'rocket', pos: { ...e.pos }, dir: d });
     }
+    if (e.kind === 'helicopter' && (e === heli || (e.heli && e.heli.state !== 'fly'))) {
+      stepHelicopter(e, dt, { me: player, hull: hull ?? { a: player, b: player, r: 1 }, lure: fooled ? decoy : null, ab, fx: f.fx, touch: () => { reach(null); } });
+    }
+    if (e === layer && roads) stepMinelayer(e, f, dt, { me: player, facing: hull ? Math.atan2(hull.b.y - hull.a.y, hull.b.x - hull.a.x) : Math.atan2(vel.y, vel.x), roads, solid });
     if (e.kind === 'rammer' && roads) {
       const busy = !!e.ram && e.ram.state !== 'drive';
       if (!busy && (!awake.includes(e) || dist(e.pos, player) > NEW.nearM)) continue;
@@ -230,6 +248,7 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
       return true;
     });
   }
+  if (f.mines.length) stepMines(f, dt, dashing(ab), p => (hull ? distToHull(p, hull) : dist(p, player)), () => { reach(null); });
   f.melons = f.melons.filter(m => {
     m.leftSec -= dt;
     if (m.leftSec > 0) return true;
@@ -314,7 +333,7 @@ export function keepNear(f: EnemyField, map: MapData, me: Vec2, heading: number,
     const p = spotAhead(me, heading, rng, (c, lo, hi) => roadsideSpot(map, rng, c, lo, hi));
     if (!p) break;
     if (!roomFor(f, e.kind, p, e)) continue;
-    e.pos = p; e.cd = Math.max(e.cd, 1); e.burst = 0; e.ram = undefined; e.wind = undefined; missing -= 1;
+    e.pos = p; e.cd = Math.max(e.cd, 1); e.burst = 0; e.ram = undefined; e.wind = undefined; calmHeli(e); e.lay = undefined; missing -= 1;
   }
 }
 

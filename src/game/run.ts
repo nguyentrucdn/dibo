@@ -119,7 +119,7 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
   let shot = false;
   if (s.quest.enemies) {
     const v = s.vehicle, solid = (p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
-    shot = stepEnemies(s.quest.enemies, dt, v.pos, { x: Math.cos(v.heading) * v.speed, y: Math.sin(v.heading) * v.speed }, solid, hullAt(v.pos, v.heading), ab, s.quest.enemies.enemies.some(e => e.kind === 'rammer') ? roadGraph(env.map) : undefined).hit;
+    shot = stepEnemies(s.quest.enemies, dt, v.pos, { x: Math.cos(v.heading) * v.speed, y: Math.sin(v.heading) * v.speed }, solid, hullAt(v.pos, v.heading), ab, s.quest.enemies.enemies.some(e => e.kind === 'rammer' || e.kind === 'minelayer') ? roadGraph(env.map) : undefined).hit;
     if (shot) {
       mood += SHOT_MOOD; s.vehicle = { ...s.vehicle, wobbleSec: SHOT_WOBBLE_SEC };
       // Delivery quests: a heart per hit, knocked out at none (Survival and Breakthrough count their own hearts).

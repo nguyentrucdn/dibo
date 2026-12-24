@@ -2,7 +2,7 @@ import type { Vec2 } from '../map/types';
 import type { Enemy, EnemyField } from './enemies';
 import { pushFx, type Fx } from './fx';
 import type { Monster, QuestState } from './quests/types';
-import { bodyR } from './bosses';
+import { bodyR, flies } from './bosses';
 import { distToHull, type Hull } from './hull';
 
 /**
@@ -96,11 +96,12 @@ function emp(q: QuestState, pos: Vec2) {
     for (const e of f.enemies) {
       if (dist(e.pos, pos) > r + (e.boss ? BOSS_EDGE_M : 0)) continue;
       e.frozenSec = Math.max(e.frozenSec ?? 0, e.boss ? bossSec : freezeSec);
-      e.wind = undefined; e.again = false; e.aim = undefined; e.zap = undefined; e.burst = 0; e.ram = undefined; e.cd = Math.max(e.cd, 1);
+      e.wind = undefined; e.again = false; e.aim = undefined; e.zap = undefined; e.burst = 0; e.ram = undefined; if (e.heli) e.heli.state = 'fly'; e.cd = Math.max(e.cd, 1);
     }
     f.bullets = f.bullets.filter(b => !inside(b.pos));
     f.melons = f.melons.filter(m => !inside(m.to));
     f.rockets = f.rockets.filter(r => !inside(r.pos));
+    f.mines = f.mines.filter(m => !inside(m.pos));
   }
   for (const m of [...(q.breakthrough?.monsters ?? []), ...(q.arsenal?.monsters ?? []), ...(q.fight?.monsters ?? [])]) if (inside(m.pos)) m.stunSec = m.kind === 'king' ? bossSec : freezeSec;
   for (const s of [q.fight, q.breakthrough, q.arsenal]) if (s) s.webs = s.webs.filter(w => !inside(w.pos));
@@ -162,8 +163,8 @@ export const chasesDecoy = (ab: Abilities | undefined, p: Vec2): Vec2 | null =>
 
 /** How close a shooter is to your hull for a dash to hit it (m). */
 export const DASH_REACH_M = 1.6;
-/** Whether a dash runs into machine `e` (an Airship is out of reach; big ones reach out farther). */
-export const dashReaches = (e: Enemy, body: Hull): boolean => e.kind !== 'airship' && distToHull(e.pos, body) <= DASH_REACH_M + bodyR(e) - 3;
+/** Whether a dash runs into machine `e` (one in the air is out of reach; big ones reach out farther). */
+export const dashReaches = (e: Enemy, body: Hull): boolean => !flies(e) && distToHull(e.pos, body) <= DASH_REACH_M + bodyR(e) - 3;
 /** True the first time this dash meets `key` ('e' + a shooter's id, 'm' + a monster's). */
 export function dashTouch(ab: Abilities, key: string): boolean {
   if (ab.dashHits.includes(key)) return false;
