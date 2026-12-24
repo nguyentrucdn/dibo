@@ -1,8 +1,11 @@
 import type { Role } from '../game/battle/types';
+import { PARTY } from '../game/raid/party';
 import { cleanName } from '../game/save';
 import type { LobbyState } from './protocol';
 
 export const MAX_PLAYERS = 8;
+/** Destroy the HQ takes fewer. */
+export const mostPlayers = (mode: LobbyState['mode']): number => (mode === 'raid' ? PARTY.most : MAX_PLAYERS);
 
 /** "An" if free, else "An 2", "An 3"... (ignoring the player's own entry). */
 function uniqueName(s: LobbyState, id: string, name: string): string {
@@ -13,9 +16,9 @@ function uniqueName(s: LobbyState, id: string, name: string): string {
   return `${name} ${n}`;
 }
 
-/** The side a newcomer goes to: everyone defends in co-op; in versus the smaller side (defenders on a tie). */
+/** The side a newcomer goes to: everyone is on one side in co-op and Destroy the HQ; in versus the smaller side (defenders on a tie). */
 function sideFor(s: LobbyState): Role {
-  if (s.mode === 'coop') return 'defender';
+  if (s.mode !== 'versus') return 'defender';
   const attackers = s.players.filter(p => p.role === 'attacker').length;
   return attackers < s.players.length - attackers ? 'attacker' : 'defender';
 }
@@ -27,8 +30,8 @@ function sideFor(s: LobbyState): Role {
 export function lobbyJoin(s: LobbyState, id: string, name: string, role?: Role): LobbyState | { reject: 'full' | 'started' } {
   if (s.players.some(p => p.id === id)) return s;
   if (s.started) return { reject: 'started' };
-  if (s.players.length >= MAX_PLAYERS) return { reject: 'full' };
-  const side = s.mode === 'coop' ? 'defender' : role ?? sideFor(s);
+  if (s.players.length >= mostPlayers(s.mode)) return { reject: 'full' };
+  const side = s.mode !== 'versus' ? 'defender' : role ?? sideFor(s);
   return { ...s, players: [...s.players, { id, name: uniqueName(s, id, name), role: side, host: false }] };
 }
 
@@ -58,6 +61,6 @@ export function lobbyRename(s: LobbyState, id: string, name: string): LobbyState
 /** At least 2 players; in versus at least one on each side. */
 export function canStart(s: LobbyState): boolean {
   if (s.started || s.players.length < 2) return false;
-  if (s.mode === 'coop') return true;
+  if (s.mode !== 'versus') return true;
   return s.players.some(p => p.role === 'defender') && s.players.some(p => p.role === 'attacker');
 }

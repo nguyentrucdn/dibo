@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { addRecentPlace, loadSave, writeSave, type SavedPlace } from '../game/save';
+import { raidFits } from '../game/raid/layout';
+import { addRecentPlace, loadSave, loadSettings, writeSave, type SavedPlace } from '../game/save';
 import { placeId, searchPlaces } from '../map/places';
 import { STRINGS } from '../strings';
 import { beginCity } from './beginCity';
@@ -127,6 +128,7 @@ export class PlaceScene extends Phaser.Scene {
     const loaded = await loadPlace(place, (m, pct) => { status.textContent = m; setBar(pct); });
     if (this.root !== root) return;                             // left the screen while waiting (or came back for another place)
     if ('fail' in loaded) return done(loaded.fail);
+    if (loadSettings(safeStorage()).quest === 'raid' && !raidFits(loaded)) return done(STRINGS.raidNoRoom);
     const storage = safeStorage();
     writeSave(storage, addRecentPlace(loadSave(storage), place));
     beginCity(this, loaded.city, loaded.map, {}, loaded.index);

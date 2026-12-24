@@ -44,6 +44,8 @@ export type Fx =
   /** A boss or giant arrives, a boss changes phase, one falls (`dir`: away from you). */
   | { k: 'bigIn'; pos: Vec2; kind: EnemyKind }
   | { k: 'bossPhase'; pos: Vec2 }
+  /** Destroy the HQ: the dome goes down. */
+  | { k: 'domeDown'; pos: Vec2 }
   | { k: 'bigDown'; pos: Vec2; kind: EnemyKind; boss: boolean }
   /** Abilities: a dash, a Deflect going up and something it stopped, an EMP (`r`: its reach, m), a decoy dropped and popped. */
   | { k: 'dash'; pos: Vec2; dir: number }

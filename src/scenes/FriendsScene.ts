@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { cleanName, loadSave, loadSettings, writeSettings, type SavedPlace } from '../game/save';
+import { raidFits } from '../game/raid/layout';
 import { CITIES } from '../map/cities';
 import { isCode, newCode } from '../net/codes';
 import { peerHub, peerJoin } from '../net/peerLink';
@@ -100,7 +101,7 @@ export class FriendsScene extends Phaser.Scene {
         return b;
       });
       placeBtns.forEach((b, i) => selected(b, i === 0));
-      const modes: [Mode, string][] = [['coop', `🛡 ${STRINGS.mpCoop}`], ['versus', `⚔️ ${STRINGS.mpVersus}`]];
+      const modes: [Mode, string][] = [['coop', `🛡 ${STRINGS.mpCoop}`], ['versus', `⚔️ ${STRINGS.mpVersus}`], ['raid', `💥 ${STRINGS.mpRaid}`]];
       const modeBtns = modes.map(([m, label]) => {
         const b = el('button', css.item, label);
         b.onclick = () => { mode = m; modeBtns.forEach((x, i) => selected(x, modes[i][0] === m)); };
@@ -166,6 +167,7 @@ export class FriendsScene extends Phaser.Scene {
       bar.el.remove();
       if (!this.root) return;
       if ('fail' in r) return fail(r.fail);
+      if (mode === 'raid' && !raidFits(r)) return fail(STRINGS.raidNoRoom);
       loaded = r;
     }
     status.textContent = STRINGS.mpCreating;

@@ -4,9 +4,10 @@ import type { Battle } from '../battle/types';
 import type { EnemyField } from '../enemies';
 import type { BreakState, Carry } from '../breakthrough';
 import type { Arsenal } from '../arsenal';
+import type { RaidState } from '../raid/raid';
 import type { Abilities, SkillId } from '../abilities';
 
-export type QuestKind = 'classic' | 'batch' | 'combo' | 'fight' | 'taxi' | 'pup' | 'race' | 'survival' | 'breakthrough';
+export type QuestKind = 'classic' | 'batch' | 'combo' | 'fight' | 'taxi' | 'pup' | 'race' | 'survival' | 'breakthrough' | 'raid';
 
 export type MonsterKind = 'slime' | 'ghost' | 'zombie' | 'brute' | 'king' | 'bat' | 'frog' | 'spider' | 'splitter' | 'mini' | 'boomBug' | 'beetle' | 'mole' | 'witch';
 /**
@@ -96,6 +97,8 @@ export type QuestState = {
   breakthrough?: BreakState;
   /** Survival: your vehicle tier, gun, specials, boosts and items. */
   arsenal?: Arsenal;
+  /** Destroy the HQ: its outposts, headquarters and alert (with Survival's `arsenal`). */
+  raid?: RaidState;
   /** Road shooters (solo quests and Survival). */
   enemies?: EnemyField;
   /** Dash and the chosen skill (Defend the castle, Breakthrough and Survival only). */
@@ -103,7 +106,7 @@ export type QuestState = {
 };
 
 /** `carry`: Breakthrough's vehicle and upgrades, brought in from the last stage. `skill`: the chosen skill for the fighting quests. */
-export type QuestEnv = { map: MapData; index: SpatialIndex; featured: ReadonlySet<string>; level: number; carry?: Carry; skill?: SkillId };
+export type QuestEnv = { map: MapData; index: SpatialIndex; featured: ReadonlySet<string>; level: number; /** Destroy the HQ's own level. */ raidLevel?: number; carry?: Carry; skill?: SkillId };
 export type ArriveEffect = { resetMood?: boolean; newChaosWindowSec?: number };
 export type QuestResult = { success: boolean; stars: 0 | 1 | 2 | 3; coins: number; lines: string[]; factPoiId?: string; chain?: number };
 

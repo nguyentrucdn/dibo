@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { nextName } from '../game/breakthroughTrip';
 import { loadSave, loadSettings, writeSettings, type QuestChoice } from '../game/save';
+import { raidFits } from '../game/raid/layout';
 import { STRINGS } from '../strings';
 import { getCtx, safeStorage } from './context';
 import { GROUPS, groupOf, needsSkill, type GroupId } from './menuModel';
@@ -44,11 +45,12 @@ export class QuestScene extends Phaser.Scene {
       fight: { title: STRINGS.questFight, blurb: STRINGS.questFightBlurb },
       survival: { title: STRINGS.questSurvival, blurb: STRINGS.questSurvivalBlurb },
       breakthrough: { title: `🚩 ${STRINGS.breakthrough}`, blurb: run ? STRINGS.btContinue(run.stage, nextName(run.next, cityNameOf(save))) : STRINGS.breakthroughSub },
+      raid: { title: STRINGS.questRaid, blurb: (save.raidLevel ?? 1) > 1 ? `${STRINGS.raidLevel(save.raidLevel!)} · ${STRINGS.questRaidBlurb}` : STRINGS.questRaidBlurb },
       race: { title: STRINGS.questRace, blurb: STRINGS.questRaceBlurb },
       pup: { title: STRINGS.questPup, blurb: STRINGS.questPupBlurb },
     };
     // From a finished run, Breakthrough (its own trip) isn't offered as "play here again".
-    const cards = GROUPS[group].filter(c => !(current && c === 'breakthrough')).map(choice => ({ choice, ...info[choice] }));
+    const cards = GROUPS[group].filter(c => !(current && (c === 'breakthrough' || (c === 'raid' && !raidFits(getCtx()))))).map(choice => ({ choice, ...info[choice] }));
     const W = this.scale.width, H = this.scale.height, cx = W / 2;
     const { tap } = tapGuard(this.input);
     const panelW = Math.min(440, W - 32);

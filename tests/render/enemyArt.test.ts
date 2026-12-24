@@ -47,4 +47,12 @@ describe('warnings for the new enemies', () => {
     const plain = boss('fortress', {}); for (const beam of [{ dir: 0, turn: 1, warnSec: 1, leftSec: 5 }, { dir: 0, turn: -1, warnSec: 0, leftSec: 3 }]) expect(boss('fortress', { beam })).toBeGreaterThan(plain);
     expect(n(f => { addEnemy(f, 'turret', { x: 0, y: 0 }).hp = 3; })).toBe(0);
   });
+  it('an outpost’s and a gun tower’s health and the headquarters’ dome are drawn; a tower under the dome shows none', () => {
+    const n = (set: (f: ReturnType<typeof newField>) => void) => { const f = newField(1, 0), p = pen(); set(f); drawBigWarnings(p.g, p.g, 1.3, f, up); return p.n(); };
+    expect(n(f => { Object.assign(addEnemy(f, 'outpost', { x: 0, y: 0 }), { site: 0, hp: 30, maxHp: 60 }); })).toBeGreaterThan(0);
+    const tower = (o: object) => n(f => { Object.assign(addEnemy(f, 'turret', { x: 0, y: 0 }), { tower: true, hp: 30, maxHp: 40, ...o }); });
+    expect(tower({})).toBeGreaterThan(0); expect(tower({ idle: true })).toBe(0);
+    const hq = (o: object) => n(f => { const e = addEnemy(f, 'hq', { x: 0, y: 0 }); makeBoss(e, 1); Object.assign(e, o); });
+    expect(hq({ idle: true, locked: true })).toBeGreaterThan(0); expect(hq({})).toBeGreaterThan(0);
+  });
 });

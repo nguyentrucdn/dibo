@@ -11,7 +11,7 @@ describe('home menu tiles', () => {
 
   it('each kind of game holds only its own games', () => {
     expect(GROUPS.deliveries).toEqual(['classic', 'batch', 'combo', 'taxi', 'surprise']);
-    expect(GROUPS.battle).toEqual(['fight', 'survival', 'breakthrough']);
+    expect(GROUPS.battle).toEqual(['fight', 'survival', 'breakthrough', 'raid']);
     expect(GROUPS.challenges).toEqual(['race', 'pup']);
     expect(groupOf('taxi')).toBe('deliveries');
     expect(groupOf('survival')).toBe('battle');

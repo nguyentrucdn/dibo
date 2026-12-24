@@ -21,7 +21,7 @@ export { poiTarget } from './quests/common';
 /** `special`/`swap`: Survival's SPECIAL button (tap fires, a long press switches missiles and bombs). `dash`/`ability`: pressed this frame. */
 export type RunInput = DriveInput & { honk: boolean; special?: boolean; swap?: boolean; dash?: boolean; ability?: boolean };
 /** The solo quests with Dash and a chosen skill. */
-const ABILITY_QUESTS: readonly QuestKind[] = ['fight', 'breakthrough', 'survival'];
+const ABILITY_QUESTS: readonly QuestKind[] = ['fight', 'breakthrough', 'survival', 'raid'];
 /** Everything that isn't quest-specific: the quest plug-in owns stops, clock and scoring. */
 export type RunState = {
   quest: QuestState;
@@ -62,8 +62,8 @@ export function startRun(env: QuestEnv, fog: Fog, seed: number, kind: QuestKind,
     quest.counters.lives = SHOT_LIVES;
   }
   if (ABILITY_QUESTS.includes(kind)) quest.abilities = newAbilities(env.skill ?? DEFAULT_SKILL);
-  // In Survival you collect your skill on the way.
-  if (kind === 'survival') quest.abilities!.uses = 0;
+  // In Survival and Destroy the HQ you collect your skill on the way.
+  if (kind === 'survival' || kind === 'raid') quest.abilities!.uses = 0;
   return {
     quest,
     vehicle: { pos: { ...start }, heading, speed: 0, wobbleSec: 0 },
@@ -82,23 +82,9 @@ function glide(s: RunState, to: Vec2, dt: number) {
   s.vehicle = { pos: { x: pos.x + (dx / m) * st, y: pos.y + (dy / m) * st }, heading: heading + Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 6), speed: Math.min(FLIGHT.glideSpeed, m * 4), wobbleSec: 0 };
 }
 
-export const isOver = (s: RunState) => s.quest.over !== false;
-export const activeStops = (s: RunState): Stop[] => s.quest.stops.filter(st => st.status === 'active');
-
-export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestEnv): RunState {
-  if (isOver(s)) return s;
-  const dt = Math.min(Math.max(dtSec, 0), MAX_DT);
-  const def = QUESTS[s.quest.kind];
-  // A countdown (race) holds everything but the quest itself.
-  if (def.holding?.(s.quest)) {
-    def.tick?.(s.quest, dt, env, { pos: s.vehicle.pos, heading: s.vehicle.heading, fire: false, speed: 0, crashed: false });
-    return s;
-  }
-  s.elapsedSec += dt;
-
-  const ab = s.quest.abilities;
-  if (ab && input.dash && pressDash(ab, s.vehicle.pos, s.vehicle.heading)) def.unstick?.(s.quest);
-  if (ab && input.ability) pressSkill(ab, s.quest, s.vehicle.pos, s.vehicle.heading);
+/** Your vehicle's part of a step: held by a web, gliding, dashing or driving. */
+export function driveStep(s: RunState, input: DriveInput, dt: number, env: QuestEnv): { bumped: boolean; air: boolean } {
+  const def = QUESTS[s.quest.kind], ab = s.quest.abilities;
   // Webbed in place: no driving until it wears off.
   if (def.stuck?.(s.quest)) { input = { ...input, throttle: 0, steer: 0 }; s.vehicle = { ...s.vehicle, speed: 0 }; }
   // Sub-step the vehicle so slow frames don't lose distance while the clock runs at full speed.
@@ -124,12 +110,33 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
     s.vehicle = moved.v;
     bumped ||= moved.impactSpeed >= CRASH_SPEED;
   }
+  return { bumped, air: !!qm?.air };
+}
+
+export const isOver = (s: RunState) => s.quest.over !== false;
+export const activeStops = (s: RunState): Stop[] => s.quest.stops.filter(st => st.status === 'active');
+
+export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestEnv): RunState {
+  if (isOver(s)) return s;
+  const dt = Math.min(Math.max(dtSec, 0), MAX_DT);
+  const def = QUESTS[s.quest.kind];
+  // A countdown (race) holds everything but the quest itself.
+  if (def.holding?.(s.quest)) {
+    def.tick?.(s.quest, dt, env, { pos: s.vehicle.pos, heading: s.vehicle.heading, fire: false, speed: 0, crashed: false });
+    return s;
+  }
+  s.elapsedSec += dt;
+
+  const ab = s.quest.abilities;
+  if (ab && input.dash && pressDash(ab, s.vehicle.pos, s.vehicle.heading)) def.unstick?.(s.quest);
+  if (ab && input.ability) pressSkill(ab, s.quest, s.vehicle.pos, s.vehicle.heading);
+  const { bumped, air } = driveStep(s, input, dt, env), w = WEATHER[s.weather.kind];
   let penalty = 0, mood = w.moodPerSec * dt;
   // Road shooters fire; a hit costs time and upsets the food (Survival counts hearts instead, in its own tick).
   let shot = false;
   if (s.quest.enemies) {
     const v = s.vehicle, solid = (p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
-    shot = stepEnemies(s.quest.enemies, dt, v.pos, { x: Math.cos(v.heading) * v.speed, y: Math.sin(v.heading) * v.speed }, solid, hullAt(v.pos, v.heading), ab, s.quest.enemies.enemies.some(e => e.kind === 'rammer' || e.kind === 'minelayer') ? roadGraph(env.map) : undefined, !!qm?.air).hit;
+    shot = stepEnemies(s.quest.enemies, dt, v.pos, { x: Math.cos(v.heading) * v.speed, y: Math.sin(v.heading) * v.speed }, solid, hullAt(v.pos, v.heading), ab, s.quest.enemies.enemies.some(e => e.kind === 'rammer' || e.kind === 'minelayer') ? roadGraph(env.map) : undefined, air).hit;
     if (shot) {
       mood += SHOT_MOOD; s.vehicle = { ...s.vehicle, wobbleSec: SHOT_WOBBLE_SEC };
       // Delivery quests: a heart per hit, knocked out at none (Survival and Breakthrough count their own hearts).
@@ -195,11 +202,18 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
  * Runaway pup: one arrow to where the last woof came from; once the pup is close, to the pup itself (a phone screen
  * is narrower than SEE_M, so a nearby pup can still be off screen).
  */
-export function goalArrows(s: RunState): { angle: number; distM: number; role: Stop['role'] | 'woof' | 'pup' | 'upgrade'; num: number }[] {
+export function goalArrows(s: RunState): { angle: number; distM: number; role: Stop['role'] | 'woof' | 'pup' | 'upgrade' | 'outpost' | 'hq'; num: number }[] {
   const p = s.vehicle.pos, pup = s.quest.pup;
   // Survival: the upgrade crate, while one is out.
   const crate = s.quest.arsenal?.items.find(it => it.kind === 'upgrade');
   if (crate && s.quest.over === false) return [{ angle: Math.atan2(crate.pos.y - p.y, crate.pos.x - p.x), distM: dist(p, crate.pos), role: 'upgrade', num: 0 }];
+  // Destroy the HQ: the outposts still standing, then the headquarters.
+  const raid = s.quest.raid;
+  if (raid) {
+    if (s.quest.over !== false) return [];
+    const to = raid.hq.open ? [raid.hq.pos] : raid.sites.filter(x => !x.down).map(x => x.pos);
+    return to.map(q => ({ angle: Math.atan2(q.y - p.y, q.x - p.x), distM: dist(p, q), role: raid.hq.open ? 'hq' as const : 'outpost' as const, num: 0 })).sort((a, b) => a.distM - b.distM).slice(0, MAX_ARROWS);
+  }
   if (pup) {
     if (s.quest.over !== false) return [];
     const near = dist(p, pup.pos) <= SEE_M, at = near ? pup.pos : pup.heard;

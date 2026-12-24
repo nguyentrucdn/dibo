@@ -115,7 +115,7 @@ export function flowFieldTo(g: RoadGraph, targets: number[], maxM = Infinity): F
   if (hit) return hit.field;
   const field = multiField(g, targets, maxM);
   fields.unshift({ g, key, field });
-  if (fields.length > 4) fields.pop();
+  if (fields.length > 12) fields.pop();
   return field;
 }
 

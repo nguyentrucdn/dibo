@@ -1,4 +1,5 @@
 import type { SavedPlace } from '../game/save';
+import type { Hub, Link } from './link';
 import type { StartMsg } from './protocol';
 import type { GuestSession, HostSession } from './session';
 
@@ -9,6 +10,10 @@ export type MatchCtx = {
   session: HostSession | GuestSession;
   start: StartMsg;
   names: Record<string, string>;
+  /** Destroy the HQ: how a guest whose connection drops gets back in. */
+  rejoin?: () => Promise<Link | null>;
+  /** And how the host gets its code back when that is lost, so they can. */
+  rehost?: () => Promise<Hub | null>;
   /** The Anywhere place being played (none for the bundled cities). */
   place?: SavedPlace;
 };

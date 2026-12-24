@@ -8,7 +8,7 @@ import { HIT_INVULN_SEC, type Enemy, type EnemyField } from './enemies';
 import { FLIGHT, newFlight, type Flight } from './flight';
 import { outOfReach } from './monsterTricks';
 import { shootMine, takeBlasts } from './minelayer';
-import { anyAbove, flies, AIRSHIP_AFTER_SEC, GIANT_AFTER_SEC, bodyR, damageTo, isBig, spoils } from './bosses';
+import { anyAbove, flies, highUp, inTheWay, isBuilding, AIRSHIP_AFTER_SEC, GIANT_AFTER_SEC, bodyR, damageTo, isBig, spoils } from './bosses';
 import { pushFx, type Fx } from './fx';
 import { shieldOf } from './newEnemies';
 import { shootRocket } from './rockets';
@@ -157,6 +157,7 @@ export function killShooter(a: Arsenal, f: EnemyField, e: Enemy): void {
     pushFx(a.fx, { k: 'bigDown', pos: { ...e.pos }, kind: e.kind, boss: !!e.boss });
     return;
   }
+  if (isBuilding(e)) { pushFx(a.fx, { k: 'bigDown', pos: { ...e.pos }, kind: e.kind, boss: false }); return; }
   a.poofs.push({ pos: { ...e.pos }, ttl: POOF_SEC });
   pushFx(a.fx, { k: 'boom', pos: { ...e.pos } });
   if (arsRnd(a) < DROP_CHANCE) a.items.push({ id: a.nextId++, kind: rollItem(arsRnd(a)), pos: { ...e.pos } });
@@ -164,7 +165,8 @@ export function killShooter(a: Arsenal, f: EnemyField, e: Enemy): void {
 
 /** A shooter takes `n` hit points of damage, unless a Shield tower protects it. */
 export function damageShooter(a: Arsenal, f: EnemyField, e: Enemy, n: number, shielded = !!shieldOf(f, e)) {
-  if (shielded) { pushFx(a.fx, { k: 'shielded', pos: { ...e.pos } }); return; }
+  if (shielded || e.locked) { pushFx(a.fx, { k: 'shielded', pos: { ...e.pos } }); return; }
+  e.idle = undefined;   // that wakes it
   e.hp = (e.hp ?? 1) - damageTo(e, n);
   if (e.hp <= 0) killShooter(a, f, e);
   else pushFx(a.fx, { k: 'ding', pos: { ...e.pos } });
@@ -191,7 +193,7 @@ function blast(a: Arsenal, f: EnemyField, pos: Vec2, r: number, dmg: number, str
   pushFx(a.fx, { k: 'blast', pos: { ...pos }, r });
   shootMine(f, pos, r);
   // Who's protected is settled before anyone is hurt: a tower falling in this blast still covered its machines.
-  const hit = f.enemies.filter(x => (high || !flies(x)) && dist(x.pos, pos) <= r + bodyR(x) - HIT_R).map(e => ({ e, shielded: !!shieldOf(f, e) }));
+  const hit = f.enemies.filter(x => (high || !flies(x)) && inTheWay(x) && dist(x.pos, pos) <= r + bodyR(x) - HIT_R).map(e => ({ e, shielded: !!shieldOf(f, e) }));
   const soft = a.monsters.filter(m => !outOfReach(m) && dist(m.pos, pos) <= r);
   for (const { e, shielded } of hit) damageShooter(a, f, e, dmg, shielded);
   // A Boom bug going off may have taken the next one already.
@@ -200,7 +202,7 @@ function blast(a: Arsenal, f: EnemyField, pos: Vec2, r: number, dmg: number, str
 
 function nearestTarget(a: Arsenal, f: EnemyField, p: Vec2, maxM: number): { pos: Vec2 } | null {
   let best: { pos: Vec2 } | null = null, bd = maxM;
-  for (const e of [...f.enemies, ...a.monsters.filter(m => m.kind !== 'mole' || !outOfReach(m))]) { const d = dist(e.pos, p); if (d <= bd) { bd = d; best = e; } }
+  for (const e of [...f.enemies.filter(e => !e.locked), ...a.monsters.filter(m => m.kind !== 'mole' || !outOfReach(m))]) { const d = dist(e.pos, p); if (d <= bd) { bd = d; best = e; } }
   return best;
 }
 
@@ -251,7 +253,7 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
       if (!s.high && (shootRocket(f, s.pos) || shootMine(f, s.pos))) return false;
       const mon = s.high ? undefined : monsterAt(a, s.pos);
       if (mon) { if (!clonks(a, mon, s.dir)) hurtStreetMonster(a, mon, s.power, street); return false; }
-      const e = f.enemies.find(x => (!s.high || flies(x)) && dist(x.pos, s.pos) <= bodyR(x));
+      const e = f.enemies.find(x => (!s.high || highUp(x)) && inTheWay(x) && dist(x.pos, s.pos) <= bodyR(x));
       if (e) { damageShooter(a, f, e, s.power); return false; }
     }
     return s.leftM > 0;
@@ -260,7 +262,7 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
   a.missileList = a.missileList.filter(m => {
     const target = nearestTarget(a, f, m.pos, MISSILE_SEEK_M);
     // After one in the air it flies over the roofs too.
-    const overAir = !!target && f.enemies.some(e => e === target && flies(e));
+    const overAir = !!target && f.enemies.some(e => e === target && highUp(e));
     if (target) {
       const want = Math.atan2(target.pos.y - m.pos.y, target.pos.x - m.pos.x), have = Math.atan2(m.dir.y, m.dir.x);
       const diff = Math.atan2(Math.sin(want - have), Math.cos(want - have));
@@ -272,7 +274,7 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
     while (travel > 0) {
       const st = Math.min(1, travel); travel -= st;
       m.pos = { x: m.pos.x + m.dir.x * st, y: m.pos.y + m.dir.y * st };
-      if ((solid(m.pos) && !overAir && !above) || f.enemies.some(x => dist(x.pos, m.pos) <= bodyR(x)) || monsterAt(a, m.pos)) { blast(a, f, m.pos, MISSILE_R, MISSILE_DMG, street); return false; }
+      if ((solid(m.pos) && !overAir && !above) || f.enemies.some(x => inTheWay(x) && dist(x.pos, m.pos) <= bodyR(x)) || monsterAt(a, m.pos)) { blast(a, f, m.pos, MISSILE_R, MISSILE_DMG, street); return false; }
     }
     if (m.leftM <= 0) { blast(a, f, m.pos, MISSILE_R, MISSILE_DMG, street); return false; }
     return true;
@@ -280,7 +282,7 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
   // Bombs: off when the fuse runs out or a shooter comes within reach.
   a.bombList = a.bombList.filter(b => {
     b.fuse -= dt;
-    if (b.fuse > 0 && !f.enemies.some(x => !flies(x) && dist(x.pos, b.pos) <= BOMB_TOUCH_M + bodyR(x) - HIT_R) && !a.monsters.some(x => !outOfReach(x) && dist(x.pos, b.pos) <= BOMB_TOUCH_M)) return true;
+    if (b.fuse > 0 && !f.enemies.some(x => !flies(x) && !x.locked && dist(x.pos, b.pos) <= BOMB_TOUCH_M + bodyR(x) - HIT_R) && !a.monsters.some(x => !outOfReach(x) && dist(x.pos, b.pos) <= BOMB_TOUCH_M)) return true;
     blast(a, f, b.pos, BOMB_R, BOMB_DMG, street, false);
     return false;
   });

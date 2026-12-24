@@ -1,5 +1,7 @@
 import type { PlayerInput, Role } from '../game/battle/types';
+import type { PartyInput, PartyResults } from '../game/raid/party';
 import { chunkMap } from './mapTransfer';
+import type { RaidSnap } from './raidSnap';
 import { canStart, lobbyJoin, lobbyLeave, lobbyRename, lobbySwitch } from './lobby';
 import type { Hub, Link } from './link';
 import { inputMsg, PROTOCOL_VERSION, type LobbyState, type Msg, type Results, type Snapshot, type StartMsg } from './protocol';
@@ -86,6 +88,7 @@ export class HostSession {
   private started: { start: StartMsg; chunks: Msg[] } | null = null;
   private lobbySig = new Signal<[LobbyState]>(true);
   private inputSig = new Signal<[string, PlayerInput]>(false);
+  private raidSig = new Signal<[string, PartyInput]>(false);
   private leaveSig = new Signal<[string]>(false);
   private hubLostSig = new Signal<[]>(true);
 
@@ -103,6 +106,8 @@ export class HostSession {
   /** The lobby now and after every change. */
   onLobby(cb: (s: LobbyState) => void): void { this.lobbySig.on(cb); }
   onInput(cb: (id: string, input: PlayerInput) => void): void { this.inputSig.on(cb); }
+  /** Destroy the HQ: what a guest's device says. */
+  onRaidInput(cb: (id: string, input: PartyInput) => void): void { this.raidSig.on(cb); }
   /** A guest left or dropped. */
   onLeave(cb: (id: string) => void): void { this.leaveSig.on(cb); }
   /** The code's registration was lost (e.g. the phone switched apps); call `rehost` with a new hub for the same code. */
@@ -115,12 +120,12 @@ export class HostSession {
   rename(name: string): void { this.setLobby(lobbyRename(this.lobby, this.id, name)); }
 
   /** Start the match: no more joins, and every guest gets the same seed and sides. */
-  start(seed: number): StartMsg {
+  start(seed: number, level?: number): StartMsg {
     if (!canStart(this.lobby)) throw new Error('HostSession.start: not enough players');
     this.lobby = { ...this.lobby, started: true };
     const roles: Record<string, Role> = {};
     for (const p of this.lobby.players) roles[p.id] = p.role;
-    const msg: StartMsg = { t: 'start', seed, mode: this.lobby.mode, place: this.lobby.place, roles };
+    const msg: StartMsg = { t: 'start', seed, mode: this.lobby.mode, place: this.lobby.place, roles, ...(level !== undefined ? { level } : {}) };
     this.started = { start: msg, chunks: [] };
     this.broadcast(msg);
     this.lobbySig.emit(this.lobby);
@@ -177,6 +182,7 @@ export class HostSession {
       }
       if (this.links.get(id) !== link) return; // replaced by a newer connection from the same player
       if (m.t === 'input') this.inputSig.emit(id, { pos: m.pos, heading: m.heading, fire: m.fire, ...(m.skill ? { skill: true } : {}) });
+      else if (m.t === 'raidIn') this.raidSig.emit(id, m.i);
       else if (m.t === 'switchSide') this.setLobby(lobbySwitch(this.lobby, id));
       else if (m.t === 'rename') this.setLobby(lobbyRename(this.lobby, id, m.name));
       else if (m.t === 'bye') {
@@ -211,6 +217,15 @@ export class HostSession {
       return m.id;
     }
     const back = this.away.get(m.id);
+    if (this.started && this.lobby.mode === 'raid' && back) {
+      // Destroy the HQ: someone who dropped mid-raid carries on (the raid kept their place).
+      this.away.delete(m.id);
+      this.links.set(m.id, link);
+      this.lobby = { ...this.lobby, players: [...this.lobby.players, { id: m.id, name: back.name, role: back.role, host: false }] };
+      link.send({ t: 'welcome', you: m.id, lobby: this.lobby });
+      [this.started.start, ...this.started.chunks].forEach(x => link.send(x));
+      return m.id;
+    }
     const next = lobbyJoin(this.lobby, m.id, back?.name ?? m.name, back?.role);
     if ('reject' in next) return refuse(next.reject);
     this.away.delete(m.id);
@@ -252,7 +267,10 @@ export class GuestSession {
   private startSig = new Signal<[StartMsg]>(true);
   private snapSig = new Signal<[Snapshot]>(false);
   private chunkSig = new Signal<[Extract<Msg, { t: 'mapChunk' }>]>(false);
+  private chunks: Extract<Msg, { t: 'mapChunk' }>[] = [];
   private overSig = new Signal<[Results]>(true);
+  private raidSnapSig = new Signal<[RaidSnap]>(false);
+  private raidOverSig = new Signal<[PartyResults]>(true);
   private hostLeftSig = new Signal<[]>(true);
   private dropSig = new Signal<[]>(true);
 
@@ -266,8 +284,11 @@ export class GuestSession {
   onLobby(cb: (s: LobbyState) => void): void { this.lobbySig.on(cb); }
   onStart(cb: (m: StartMsg) => void): void { this.startSig.on(cb); }
   onSnapshot(cb: (s: Snapshot) => void): void { this.snapSig.on(cb); }
-  onMapChunk(cb: (m: Extract<Msg, { t: 'mapChunk' }>) => void): void { this.chunkSig.on(cb); }
+  /** Every piece of the map, those that came before anyone listened too. */
+  onMapChunk(cb: (m: Extract<Msg, { t: 'mapChunk' }>) => void): void { this.chunks.forEach(cb); this.chunkSig.on(cb); }
   onOver(cb: (r: Results) => void): void { this.overSig.on(cb); }
+  onRaidSnap(cb: (s: RaidSnap) => void): void { this.raidSnapSig.on(cb); }
+  onRaidOver(cb: (r: PartyResults) => void): void { this.raidOverSig.on(cb); }
   /** The host closed the game on purpose. */
   onHostLeft(cb: () => void): void { this.hostLeftSig.on(cb); }
   /**
@@ -277,6 +298,7 @@ export class GuestSession {
   onDrop(cb: () => void): void { this.dropSig.on(cb); }
 
   sendInput(i: PlayerInput): void { this.link?.send(inputMsg(i)); }
+  sendRaidInput(i: PartyInput): void { this.link?.send({ t: 'raidIn', i }); }
   switchSide(): void { this.link?.send({ t: 'switchSide' }); }
   /** Ask the host to change my name; the new lobby comes back to everyone. */
   rename(name: string): void {
@@ -314,9 +336,11 @@ export class GuestSession {
         case 'welcome': this.welcomeSig.emit(m.you, m.lobby); this.lobbySig.emit(m.lobby); break;
         case 'reject': ended = true; link.close(); this.rejectSig.emit(m.reason); break;
         case 'lobby': this.lobbySig.emit(m.lobby); break;
-        case 'start': this.startSig.emit(m); break;
-        case 'mapChunk': this.chunkSig.emit(m); break;
+        case 'start': this.chunks = []; this.startSig.emit(m); break;
+        case 'mapChunk': this.chunks.push(m); this.chunkSig.emit(m); break;
         case 'snap': this.snapSig.emit(m.s); break;
+        case 'raidSnap': this.raidSnapSig.emit(m.s); break;
+        case 'raidOver': this.raidOverSig.emit(m.results); break;
         case 'over': this.overSig.emit(m.results); break;
         case 'hostLeft': ended = true; link.close(); this.hostLeftSig.emit(); break;
         default: break; // guest -> host messages never come this way

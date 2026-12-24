@@ -186,6 +186,31 @@ const AIRSHIP_BASE = base(
   '<rect x="50" y="54" width="36" height="20" rx="8" fill="#37474f" stroke="#14191c" stroke-width="2.5"/><rect x="72" y="58" width="9" height="12" rx="3" fill="#80d8ff"/>' +
   '<circle cx="104" cy="54" r="5" fill="#fff" stroke="#2f0f09" stroke-width="2"/><circle cx="104" cy="74" r="5" fill="#fff" stroke="#2f0f09" stroke-width="2"/><circle cx="106" cy="54" r="2.3" fill="#14191c"/><circle cx="106" cy="74" r="2.3" fill="#14191c"/><path d="M98 47 L110 50 M98 81 L110 78" stroke="#2f0f09" stroke-width="3" stroke-linecap="round"/>');
 
+/** Radar bunker: a sandbagged concrete block with hazard corners; its "gun" is the dish, which turns to watch you. */
+const OUTPOST_BASE = base(
+  linear('wall', '#b9b39d', '#8a846f', '#57523f') + linear('bag', '#e3cf9c', '#c9b07a', '#9c8452') +
+  '<pattern id="haz" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="14" height="14" fill="#ffc400"/><rect width="7" height="14" fill="#1b1b1b"/></pattern>',
+  shadow + sandbags(14, 53) + `<polygon points="${poly(8, 47, Math.PI / 8)}" fill="url(#wall)" stroke="#2b281d" stroke-width="3"/>` +
+  `<polygon points="${poly(8, 38, Math.PI / 8)}" fill="none" stroke="url(#haz)" stroke-width="5"/>` + rivets(8, 43) +
+  '<rect x="24" y="56" width="10" height="16" rx="2" fill="#14191c"/><rect x="94" y="56" width="10" height="16" rx="2" fill="#14191c"/>' +
+  '<path d="M88 34 L98 24 M98 24 L98 14" stroke="#263238" stroke-width="3"/><circle cx="98" cy="14" r="4" fill="#ff1744" stroke="#4a0000" stroke-width="1.5"/>' +
+  '<circle cx="64" cy="64" r="22" fill="#4a4636" stroke="#211f16" stroke-width="3"/>');
+const OUTPOST_DISH = gun(
+  linear('dish', '#ffffff', '#cfd8dc', '#78909c'),
+  '<path d="M16 1 Q46 4 50 16 Q46 28 16 31 Q30 16 16 1 Z" fill="url(#dish)" stroke="#37474f" stroke-width="2"/><path d="M26 16 L58 16" stroke="#37474f" stroke-width="3"/><circle cx="60" cy="16" r="4.5" fill="#ff1744" stroke="#4a0000" stroke-width="1.5"/>' +
+  '<circle cx="16" cy="16" r="9" fill="#546e7a" stroke="#1c262b" stroke-width="2.5"/>');
+
+/** The headquarters: a square walled yard with a gate, pads for its four gun towers, and the reactor core in the middle. */
+const HQ_BASE = base(
+  linear('wall', '#90989c', '#5f686d', '#363d41') + radial('yard', '#6b7468', '#3f473d') + glow('core', '#ff5252') +
+  '<pattern id="haz" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="10" height="10" fill="#ffc400"/><rect width="5" height="10" fill="#1b1b1b"/></pattern>',
+  '<rect x="8" y="10" width="116" height="116" rx="10" fill="#000" opacity="0.25"/><rect x="5" y="5" width="118" height="118" rx="9" fill="url(#wall)" stroke="#1a1f22" stroke-width="2.5"/>' +
+  '<rect x="13" y="13" width="102" height="102" rx="5" fill="url(#yard)" stroke="#1a1f22" stroke-width="2"/>' +
+  [[50, 3, 28, 11], [50, 114, 28, 11], [3, 50, 11, 28], [114, 50, 11, 28]].map(([x, y, w, h]) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="url(#haz)" stroke="#14191c" stroke-width="1.5"/>`).join('') +
+  [[28, 28], [100, 28], [28, 100], [100, 100]].map(([x, y]) => `<path d="M${x} ${y} L64 64" stroke="#2b3236" stroke-width="7"/><circle cx="${x}" cy="${y}" r="21" fill="#4a5257" stroke="#1f2427" stroke-width="2.5"/>`).join('') +
+  `<polygon points="${poly(8, 31, Math.PI / 8)}" fill="url(#wall)" stroke="#14191c" stroke-width="3"/><circle cx="64" cy="64" r="25" fill="none" stroke="#ffc400" stroke-width="3" stroke-dasharray="7 5"/>` + rivets(8, 28) +
+  '<circle cx="64" cy="64" r="19" fill="#14191c" stroke="#0b0e10" stroke-width="2"/><circle cx="64" cy="64" r="17" fill="url(#core)"/>');
+
 export const SHOOTER_ART: Record<EnemyKind, { base: string; gun?: string }> = {
   turret: { base: TURRET_BASE, gun: TURRET_GUN },
   catapult: { base: MORTAR_BASE, gun: MORTAR_GUN },
@@ -199,6 +224,8 @@ export const SHOOTER_ART: Record<EnemyKind, { base: string; gun?: string }> = {
   minelayer: { base: LAYER_BASE },
   fortress: { base: FORTRESS_BASE },
   airship: { base: AIRSHIP_BASE },
+  outpost: { base: OUTPOST_BASE, gun: OUTPOST_DISH },
+  hq: { base: HQ_BASE },
 };
 
 /** `skin`: its paint (0 as drawn, 1 desert, 2 night). */

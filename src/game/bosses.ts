@@ -8,7 +8,7 @@ import { across, distToHull, distToSeg, type Hull } from './hull';
  * Giants (today's machines, bigger and stronger) and the two bosses, for Breakthrough and Survival. They are machines
  * like the others, so everything that hits a machine hits them; what's special about them is here, numbers included.
  */
-export type BossKind = 'fortress' | 'airship';
+export type BossKind = 'fortress' | 'airship' | 'hq';
 /** A shell or bomb on its way down: it lands on `to` when `leftSec` (of `ofSec`) runs out. */
 export type Mark = { to: Vec2; leftSec: number; ofSec: number; r: number };
 export type Boss = {
@@ -39,6 +39,8 @@ export const BIG = {
     beamM: 45, beamWarnSec: 1.2, beamTurn: 0.4, beamLeadRad: 1.7, beamSec: 5.5, beamHalfW: 1.6, beamRestSec: 3,
     openMul: 2, openRowSec: 4.5, ramEverySec: 8, rammers: 2, rammerHp: 3,
   },
+  /** Destroy the HQ's core (the rest as the Fortress): its dome, and how far out its four gun towers stand. */
+  hq: { hp: 360, hpMore: 0, bodyM: 9, touchM: 7.5, domeM: 24, towerM: 15, /** Its four towers fire together, so each takes its time. */ towerPace: 0.55, fastRowSec: 2.4, fastRestSec: 1.8 },
   airship: {
     hp: 200, hpMore: 40, bodyM: 8, keepM: 20, speed: 8, fastSpeed: 11,
     bombSec: 1.5, bombStepSec: 0.12, bombR: 4, bombApartM: 8.5, leadSec: 1, bombs: 5, moreBombs: 7,
@@ -47,22 +49,28 @@ export const BIG = {
 };
 /** Machines that can come as giants. */
 export const GIANTS: EnemyKind[] = ['turret', 'catapult', 'spinner', 'sniper'];
-const MACHINE_R = 3;
+const MACHINE_R = 3, OUTPOST_R = 4.5;
 
 /** In the air: your gun and missiles reach it, over the roofs too; bombs, a dash and tracks don't. */
 export const flies = (e: Enemy): boolean => e.kind === 'airship' || e.kind === 'helicopter';
 /** Goo flies on over a roof while one of those is this near you (m). */
 const OVER_ROOFS_M = 80;
-export const anyAbove = (enemies: readonly Enemy[], you: Vec2): boolean => enemies.some(e => flies(e) && dist(e.pos, you) <= OVER_ROOFS_M);
+export const anyAbove = (enemies: readonly Enemy[], you: Vec2): boolean => enemies.some(e => highUp(e) && !e.idle && dist(e.pos, you) <= OVER_ROOFS_M);
+/** Destroy the HQ's outposts, gun towers and core: nothing drives over them. */
+export const isBuilding = (e: Enemy): boolean => e.site !== undefined || !!e.tower || e.kind === 'hq';
+/** Behind the headquarters' walls: like something in the air, your shots reach it over the roofs. */
+export const highUp = (e: Enemy): boolean => flies(e) || !!e.tower || (e.kind === 'hq' && !e.idle);
+/** Shots meet it: not the closed core, once the dome is down (they pass over to the towers). */
+export const inTheWay = (e: Enemy): boolean => !e.locked || (e.kind === 'hq' && !!e.idle);
 export const isBig = (e: Enemy): boolean => !!e.giant || !!e.boss;
 /** How far from its middle your shots hit a machine (m). */
-export const bodyR = (e: Enemy): number => (e.boss ? BIG[e.kind as BossKind].bodyM : e.giant ? MACHINE_R * BIG.giant.size : MACHINE_R);
+export const bodyR = (e: Enemy): number => (e.kind === 'hq' && e.idle ? BIG.hq.domeM : e.boss ? BIG[e.kind as BossKind].bodyM : e.site !== undefined ? OUTPOST_R : e.giant ? MACHINE_R * BIG.giant.size : MACHINE_R);
 /** What `n` damage does to it (and uses up its armour's patience): the Fortress's open core takes double. */
 export function damageTo(e: Enemy, n: number): number {
-  if (!isBig(e)) return n;
+  if (!isBig(e) && !isBuilding(e)) return n;
   const full = Math.min(n, e.soft ?? BIG.armour.perSec);
   e.soft = (e.soft ?? BIG.armour.perSec) - full;
-  return (full + (n - full) * BIG.armour.over) * (e.kind === 'fortress' && e.boss?.phase === 3 ? BIG.fortress.openMul : 1);
+  return (full + (n - full) * BIG.armour.over) * ((e.kind === 'fortress' || e.kind === 'hq') && e.boss?.phase === 3 ? BIG.fortress.openMul : 1);
 }
 /** Its armour recovers. */
 export const softenBig = (e: Enemy, dt: number): void => { if (e.soft !== undefined) e.soft = Math.min(BIG.armour.perSec, e.soft + BIG.armour.perSec * dt); };
@@ -82,9 +90,12 @@ export function takeGift(enemies: readonly Enemy[]): boolean {
   return !!e;
 }
 /** What a giant or boss leaves you. */
-export const spoils = (e: Enemy): { coins: number; items: number } => (e.boss ? BIG.boss : BIG.giant);
+export const spoils = (e: Enemy): { coins: number; items: number } => (e.kind === 'hq' ? { coins: 60, items: 0 } : e.boss ? BIG.boss : BIG.giant);
 
+/** Another player near a boss: its shells, beam and walls reach them too. */
+export type Body = { me: Vec2; hull: Hull; ab?: Abilities; touch(): void };
 export type BossCtx = {
+  others?: readonly Body[];
   me: Vec2; vel: Vec2; hull: Hull; ab?: Abilities; fx: Fx[];
   solid: (p: Vec2) => boolean;
   /** Something touched you: hurts, unless you're dashing or Deflect takes it. */
@@ -98,9 +109,12 @@ const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 const off = (p: Vec2, a: number, m: number, side = 0): Vec2 => ({ x: p.x + Math.cos(a) * m - Math.sin(a) * side, y: p.y + Math.sin(a) * m + Math.cos(a) * side });
 const phaseOf = (hp: number, max: number): 1 | 2 | 3 => (hp > (max * 2) / 3 ? 1 : hp > max / 3 ? 2 : 3);
 
+/** The headquarters: behind its gun towers, then open, then burning. */
+const hqPhase = (e: Enemy, b: Boss): 1 | 2 | 3 => (e.locked ? 1 : (e.hp ?? 0) > b.maxHp / 3 ? 2 : 3);
+
 /** One step of a boss: what's falling lands, it changes phase, then it moves and attacks. */
 export function stepBoss(e: Enemy, dt: number, rangeM: number, c: BossCtx): void {
-  const b = e.boss!, now = phaseOf(e.hp ?? 0, b.maxHp), { ab } = c;
+  const b = e.boss!, now = e.kind === 'hq' ? hqPhase(e, b) : phaseOf(e.hp ?? 0, b.maxHp), { ab } = c;
   if (now > b.phase) {
     b.phase = now; b.marks = []; b.beam = undefined; b.calmSec = BIG.boss.calmSec; b.cd = 0; b.cd2 = 1; b.gift = true;
     pushFx(c.fx, { k: 'bossPhase', pos: { ...e.pos } });
@@ -109,9 +123,9 @@ export function stepBoss(e: Enemy, dt: number, rangeM: number, c: BossCtx): void
     m.leftSec -= dt;
     if (m.leftSec > 0) return true;
     pushFx(c.fx, { k: 'land', pos: { ...m.to } });
-    if (distToHull(m.to, c.hull) <= m.r) {
+    for (const x of [c, ...(c.others ?? [])]) if (distToHull(m.to, x.hull) <= m.r) {
       // Deflect sends it back to the boss, not to whoever is nearest.
-      if (deflecting(ab)) { noteStopped(ab!, c.me); ab!.bounces.push({ pos: { ...m.to }, target: e.id }); } else c.touch();
+      if (deflecting(x.ab)) { noteStopped(x.ab!, x.me); x.ab!.bounces.push({ pos: { ...m.to }, target: e.id }); } else x.touch();
     }
     if (ab?.decoy && dist(m.to, ab.decoy.pos) <= m.r) hitDecoy(ab);
     return false;
@@ -120,7 +134,8 @@ export function stepBoss(e: Enemy, dt: number, rangeM: number, c: BossCtx): void
   const target = lure ? lure.pos : c.me, vel = lure ? { x: 0, y: 0 } : c.vel;
   const facing = lure ? lure.heading : Math.atan2(c.hull.b.y - c.hull.a.y, c.hull.b.x - c.hull.a.x);
   if (e.kind === 'airship') fly(e, b, dt, target, facing);
-  else if (distToHull(e.pos, c.hull) <= BIG.fortress.touchM) c.touch();
+  else for (const x of [c, ...(c.others ?? [])]) if (distToHull(e.pos, x.hull) <= BIG[e.kind as 'fortress' | 'hq'].touchM) x.touch();
+  if (e.locked) return;
   if (b.calmSec > 0) { b.calmSec = Math.max(0, b.calmSec - dt); return; }
   if (dist(e.pos, target) > rangeM && !b.beam) return;
   b.cd = Math.max(0, b.cd - dt); b.cd2 = Math.max(0, b.cd2 - dt);
@@ -158,27 +173,28 @@ function airshipAttacks(e: Enemy, b: Boss, target: Vec2, vel: Vec2, facing: numb
 }
 
 function fortressAttacks(e: Enemy, b: Boss, dt: number, target: Vec2, vel: Vec2, c: BossCtx) {
-  const N = BIG.fortress;
+  const N = BIG.fortress, hq = e.kind === 'hq', last = b.phase === 3;
   if (b.beam) {
     const z = b.beam;
     if (z.warnSec > 0) { z.warnSec = Math.max(0, z.warnSec - dt); if (z.warnSec === 0) pushFx(c.fx, { k: 'zap', a: { ...e.pos }, b: off(e.pos, z.dir, N.beamM) }); return; }
     z.dir += z.turn * N.beamTurn * dt; z.leftSec -= dt;
     const tip = off(e.pos, z.dir, N.beamM);
-    if ([c.hull.a, c.me, c.hull.b].some(p => distToSeg(p, e.pos, tip) <= N.beamHalfW + c.hull.r)) c.touch();
-    if (z.leftSec <= 0) { b.beam = undefined; b.cd = N.beamRestSec; }
+    for (const x of [c, ...(c.others ?? [])]) if ([x.hull.a, x.me, x.hull.b].some(p => distToSeg(p, e.pos, tip) <= N.beamHalfW + x.hull.r)) x.touch();
+    if (z.leftSec <= 0) { b.beam = undefined; b.cd = hq && last ? BIG.hq.fastRestSec : N.beamRestSec; }
     return;
   }
   if (b.cd === 0) {
     b.n += 1;
-    if (b.phase === 2 && dist(e.pos, target) <= N.beamM + 8) {
+    // The headquarters takes its beam and its shells in turn.
+    if ((hq ? b.n % 2 === 0 : b.phase === 2) && dist(e.pos, target) <= N.beamM + 8) {
       // It starts well to one side of you and comes round: time to drive out of its reach.
-      const turn = b.n % 2 ? 1 : -1;
+      const turn = (hq ? b.n / 2 : b.n) % 2 ? 1 : -1;
       b.beam = { dir: Math.atan2(target.y - e.pos.y, target.x - e.pos.x) - turn * N.beamLeadRad, turn, warnSec: N.beamWarnSec, leftSec: N.beamSec };
-    } else { shellRows(e, b, target, vel, c); b.cd = b.phase === 3 ? N.openRowSec : N.rowEverySec; }
+    } else { shellRows(e, b, target, vel, c); b.cd = !last ? N.rowEverySec : hq ? BIG.hq.fastRowSec : N.openRowSec; }
   }
-  if (b.phase === 3 && b.cd2 === 0) {
+  if ((hq || last) && b.cd2 === 0) {
     b.cd2 = N.ramEverySec;
-    if (c.count('rammer') < N.rammers) c.send('rammer', off(e.pos, Math.atan2(target.y - e.pos.y, target.x - e.pos.x), N.bodyM + 2), N.rammerHp);
+    if (c.count('rammer') < N.rammers) c.send('rammer', off(e.pos, Math.atan2(target.y - e.pos.y, target.x - e.pos.x), BIG[e.kind as 'fortress' | 'hq'].bodyM + 2), N.rammerHp);
   }
 }
 

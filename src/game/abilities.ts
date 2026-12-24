@@ -117,7 +117,7 @@ export function noteStopped(ab: Abilities, pos: Vec2): void {
 }
 
 const nearest = (f: EnemyField, p: Vec2): Enemy | undefined =>
-  f.enemies.filter(e => dist(e.pos, p) <= ABILITY.deflect.seekM).sort((a, b) => dist(a.pos, p) - dist(b.pos, p))[0];
+  f.enemies.filter(e => !e.locked && dist(e.pos, p) <= ABILITY.deflect.seekM).sort((a, b) => dist(a.pos, p) - dist(b.pos, p))[0];
 
 /** Sends a stopped shot back to the nearest shooter (with none in reach it just vanishes). */
 export function bounceBack(ab: Abilities, f: EnemyField, from: Vec2): void {
@@ -164,7 +164,7 @@ export const chasesDecoy = (ab: Abilities | undefined, p: Vec2): Vec2 | null =>
 /** How close a shooter is to your hull for a dash to hit it (m). */
 export const DASH_REACH_M = 1.6;
 /** Whether a dash runs into machine `e` (one in the air is out of reach; big ones reach out farther). */
-export const dashReaches = (e: Enemy, body: Hull): boolean => !flies(e) && distToHull(e.pos, body) <= DASH_REACH_M + bodyR(e) - 3;
+export const dashReaches = (e: Enemy, body: Hull): boolean => !flies(e) && !e.locked && distToHull(e.pos, body) <= DASH_REACH_M + bodyR(e) - 3;
 /** True the first time this dash meets `key` ('e' + a shooter's id, 'm' + a monster's). */
 export function dashTouch(ab: Abilities, key: string): boolean {
   if (ab.dashHits.includes(key)) return false;

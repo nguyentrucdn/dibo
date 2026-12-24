@@ -8,7 +8,7 @@ describe('background music', () => {
     expect(trackFor('classic')).toBe('city');
     expect(trackFor('taxi')).toBe('city');
     expect(trackFor('menu')).toBe('city');
-    for (const k of ['fight', 'survival', 'breakthrough'] as const) expect(trackFor(k)).toBe('battle');
+    for (const k of ['fight', 'survival', 'breakthrough', 'raid'] as const) expect(trackFor(k)).toBe('battle');
     expect(TRACKS.battle.bpm).toBeGreaterThan(TRACKS.city.bpm);
   });
 

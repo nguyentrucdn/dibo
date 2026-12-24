@@ -71,7 +71,7 @@ export class MatchRun {
     const { start, names } = ctx;
     this.me = ctx.me;
     this.names = names;
-    this.mode = start.mode;
+    this.mode = start.mode === 'versus' ? 'versus' : 'coop';
     this.role = start.roles[ctx.me] ?? 'defender';
     this.isHost = ctx.role === 'host';
     this.place = ctx.place;
@@ -95,7 +95,7 @@ export class MatchRun {
       const g: GuestSide = (this.guest = { match, session, got: false, sendSec: SEND_EVERY_SEC, fire: false, skill: false });
       // The same seed builds the same battle: that's where we start, before the host's first snapshot arrives.
       const players = Object.entries(start.roles).map(([id, role]) => ({ id, name: names[id] ?? id, role }));
-      const { battle, starts } = startBattle(env, start.seed, start.mode, players);
+      const { battle, starts } = startBattle(env, start.seed, this.mode, players);
       from = starts[ctx.me] ?? battle.castle.pos;
       look = battle.players.find(p => p.id === ctx.me)?.look ?? null;
       this.castle = battle.castle.pos;

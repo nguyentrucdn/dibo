@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { cleanName, loadSettings, writeSettings } from '../game/save';
+import { cleanName, loadSave, loadSettings, writeSettings } from '../game/save';
 import type { MapData } from '../map/types';
 import { CITIES } from '../map/cities';
 import { inviteUrl } from '../net/codes';
@@ -102,7 +102,7 @@ export class LobbyScene extends Phaser.Scene {
       lobby = s;
       if (!alive() || started) return;
       title.textContent = STRINGS.mpGame(s.code);
-      what.textContent = `${placeName(s.place)} · ${s.mode === 'coop' ? STRINGS.mpCoop : STRINGS.mpVersus}`;
+      what.textContent = `${placeName(s.place)} · ${s.mode === 'coop' ? STRINGS.mpCoop : s.mode === 'raid' ? STRINGS.mpRaid : STRINGS.mpVersus}`;
       const line = (p: LobbyState['players'][number]) => {
         const tags = [p.host ? STRINGS.mpHostTag : '', p.id === session.id ? STRINGS.mpYouTag : ''].filter(Boolean).join(' ');
         const row = el('div', css.item, p.name);
@@ -119,7 +119,7 @@ export class LobbyScene extends Phaser.Scene {
         return row;
       };
       const group = (label: string, ps: LobbyState['players']) => [el('div', css.h2, `${label} (${ps.length})`), ...ps.map(line)];
-      lists.replaceChildren(...(s.mode === 'coop'
+      lists.replaceChildren(...(s.mode !== 'versus'
         ? group(STRINGS.mpPlayers, s.players)
         : [...group(STRINGS.mpDefenders, s.players.filter(p => p.role === 'defender')), ...group(STRINGS.mpAttackers, s.players.filter(p => p.role === 'attacker'))]));
       switchBtn.style.display = s.mode === 'versus' ? 'block' : 'none';
@@ -128,7 +128,7 @@ export class LobbyScene extends Phaser.Scene {
         startBtn.disabled = !ok;
         startBtn.style.opacity = ok ? '1' : '0.5';
         startBtn.style.cursor = ok ? 'pointer' : 'default';
-        if (!status.dataset.busy) status.textContent = ok ? '' : s.mode === 'coop' ? STRINGS.mpNeedTwo : STRINGS.mpNeedSides;
+        if (!status.dataset.busy) status.textContent = ok ? '' : s.mode !== 'versus' ? STRINGS.mpNeedTwo : STRINGS.mpNeedSides;
       } else {
         startBtn.style.display = 'none';
         if (!status.dataset.busy) status.textContent = STRINGS.mpWaitingHost;
@@ -183,7 +183,8 @@ export class LobbyScene extends Phaser.Scene {
     const play = (start: StartMsg, map?: MapData, loaded?: LoadedPlace) => {
       const names = Object.fromEntries(lobby.players.map(p => [p.id, p.name]));
       const place = start.place.kind === 'place' ? start.place.place : undefined;
-      setMatch({ role: data.role, me: session.id, session, start, names, place });
+      const code = lobby.code;
+      setMatch({ role: data.role, me: session.id, session, start, names, place, rejoin: () => peerJoin(code), rehost: () => peerHub(code) });
       if (start.place.kind === 'city') this.scene.start('boot', { cityId: start.place.id });
       else if (loaded) beginCity(this, loaded.city, loaded.map, {}, loaded.index);
       else if (place && map) beginCity(this, placeCity(place), map, {});
@@ -246,7 +247,7 @@ export class LobbyScene extends Phaser.Scene {
       });
       startBtn.onclick = () => {
         if (!canStart(host.state) || !alive()) return;
-        const start = host.start(Math.floor(Math.random() * 2 ** 31));
+        const start = host.start(Math.floor(Math.random() * 2 ** 31), host.state.mode === 'raid' ? loadSave(safeStorage()).raidLevel ?? 1 : undefined);
         if (data.loaded) {
           // Guests can't download the place themselves (and might get different streets): send ours.
           host.shareMap(JSON.stringify(data.loaded.map));

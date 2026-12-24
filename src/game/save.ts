@@ -20,6 +20,9 @@ export type SaveData = {
   /** Breakthrough: the run in progress, and the best run so far. */
   breakthrough?: BtSave;
   breakthroughBest?: { stages: number; zaps: number };
+  /** Destroy the HQ: the level you've reached (1 at first), and the fastest win per city/place, seconds. */
+  raidLevel?: number;
+  raidBest?: Record<string, number>;
   /** Travel the world: the trip in progress. */
   travel?: TravelSave;
 };
@@ -49,7 +52,7 @@ export function loadSave(storage: Storage): SaveData {
   try {
     const raw = storage.getItem(SAVE_KEY);
     const v: unknown = raw ? JSON.parse(raw) : null;
-    return isSave(v) ? cleanTrip(cleanRaceBest(v)) : defaultSave();
+    return isSave(v) ? cleanTrip(cleanRaid(cleanRaceBest(v))) : defaultSave();
   } catch {
     return defaultSave();
   }
@@ -85,6 +88,18 @@ function cleanRaceBest(s: SaveData): SaveData {
   if (typeof rb !== 'object' || rb === null || Array.isArray(rb)) return rest;
   const kept = Object.fromEntries(Object.entries(rb).filter(([, r]) => isRaceRecord(r)));
   return { ...rest, raceBest: kept };
+}
+
+/** Raid records likewise: only what makes sense is kept. */
+function cleanRaid({ raidLevel, raidBest, ...rest }: SaveData): SaveData {
+  const best = raidBest && typeof raidBest === 'object' && !Array.isArray(raidBest) ? Object.fromEntries(Object.entries(raidBest).filter(([, v]) => typeof v === 'number' && Number.isFinite(v))) : undefined;
+  return { ...rest, ...(Number.isInteger(raidLevel) && raidLevel! >= 1 ? { raidLevel } : {}), ...(best ? { raidBest: best } : {}) };
+}
+
+/** A raid won on your own: on to the next level, and this city's fastest time. */
+export function recordRaid(s: SaveData, cityId: string, sec: number): { save: SaveData; best: number; isNewBest: boolean; level: number } {
+  const prev = s.raidBest?.[cityId], isNewBest = prev === undefined || sec < prev, best = isNewBest ? sec : prev, level = (s.raidLevel ?? 1) + 1;
+  return { save: { ...s, raidLevel: level, raidBest: { ...s.raidBest, [cityId]: best } }, best, isNewBest, level };
 }
 
 /** Your best run on this exact course, or null (none yet, or it was on an older version of the course). */
@@ -140,7 +155,7 @@ export function cleanName(v: unknown): string | undefined {
   return n.length >= 1 && [...n].length <= NAME_MAX ? n : undefined;
 }
 export const SETTINGS_KEY = 'dibo.settings';
-const QUEST_KINDS: QuestKind[] = ['classic', 'batch', 'combo', 'fight', 'taxi', 'pup', 'race', 'survival'];
+const QUEST_KINDS: QuestKind[] = ['classic', 'batch', 'combo', 'fight', 'taxi', 'pup', 'race', 'survival', 'raid'];
 const QUEST_CHOICES: readonly string[] = [...QUEST_KINDS, 'surprise'];
 
 /** Each field falls back on its own, so an unknown quest never costs you your view choice. */

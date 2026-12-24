@@ -49,7 +49,7 @@ export class MatchHost {
   /** `names` maps player id to display name (the start message carries only roles); a missing name falls back to the id. */
   constructor(private env: QuestEnv, start: StartMsg, private hostId: string, names: Record<string, string> = {}) {
     const players = Object.entries(start.roles).map(([id, role]) => ({ id, name: names[id] ?? id, role }));
-    this.battle = startBattle(env, start.seed, start.mode, players).battle;
+    this.battle = startBattle(env, start.seed, start.mode === 'versus' ? 'versus' : 'coop', players).battle;
   }
 
   step(dt: number, myInput: PlayerInput, guestInputs: Record<string, PlayerInput>): { snapshot?: Snapshot; over?: Results } {

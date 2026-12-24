@@ -12,7 +12,9 @@ import type { Monster, Poof, QuestEnv } from './quests/types';
 import { CRUSH_SPEED } from './vehicles';
 
 /** A monster in the streets sleeps until you come close (`awake`), and can be slowed by the ice-cream van (`frozenSec`). */
-export type StreetMonster = Monster & { awake: boolean; frozenSec: number };
+export type StreetMonster = Monster & { awake: boolean; frozenSec: number;
+  /** Destroy the HQ: the outpost it guards and its place there, resting (you're too far from that outpost), called for help, on patrol. */
+  post?: number; home?: Vec2; idle?: true; called?: true; patrol?: true };
 /** Breakthrough's stage and Survival's arsenal both hold these. `stuckSec`: how long a web still holds you. */
 export type Street = { monsters: StreetMonster[]; webs: Web[]; stuckSec: number; nextId: number; poofs: Poof[]; fx: Fx[] };
 /** You, and what each mode does when something happens. */
@@ -137,6 +139,7 @@ export function stepStreetMonsters(s: Street, dt: number, env: QuestEnv, c: Stre
   s.webs = flyWebs(s.webs, dt, env, w => webCaught(w, bodyWithin(c, w, WEB_HIT_R) ? c : undefined, ab, () => { s.stuckSec = STUCK_SEC; }), c.air);
   for (const m of [...s.monsters]) {
     if (!s.monsters.includes(m)) continue;   // a blast got it earlier in this step
+    if (m.idle) continue;
     m.frozenSec = Math.max(0, m.frozenSec - dt);
     m.stunSec = Math.max(0, (m.stunSec ?? 0) - dt);
     if (m.harmlessSec) m.harmlessSec = Math.max(0, m.harmlessSec - dt);

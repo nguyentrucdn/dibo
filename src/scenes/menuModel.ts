@@ -10,12 +10,12 @@ export type TileId = GroupId | 'travel' | 'friends' | 'records';
 /** The games under each tile: deliveries, fighting, and the odd city challenges. */
 export const GROUPS: Record<GroupId, QuestChoice[]> = {
   deliveries: ['classic', 'batch', 'combo', 'taxi', 'surprise'],
-  battle: ['fight', 'survival', 'breakthrough'],
+  battle: ['fight', 'survival', 'breakthrough', 'raid'],
   challenges: ['race', 'pup'],
 };
 export const groupOf = (kind: QuestChoice): GroupId =>
   (Object.keys(GROUPS) as GroupId[]).find(g => GROUPS[g].includes(kind)) ?? 'deliveries';
-/** Games that ask for a skill before the city (Breakthrough asks after its vehicle; in Survival you collect one). */
+/** Games that ask for a skill before the city (Breakthrough asks after its vehicle; in Survival and Destroy the HQ you collect one). */
 export const needsSkill = (c: QuestChoice): c is 'fight' => c === 'fight';
 export type Tile = { id: TileId; icon: string; title: string; sub: string };
 
@@ -42,10 +42,11 @@ export type RecordRow = { label: string; value: string; header?: boolean };
 export function recordRows(s: SaveData, cityName: (id: string) => string): RecordRow[] {
   const rows: RecordRow[] = [];
   if (s.breakthroughBest) rows.push({ label: `🚩 ${STRINGS.breakthrough}`, value: STRINGS.recBreakthrough(s.breakthroughBest.stages, s.breakthroughBest.zaps) });
+  if (s.raidLevel) rows.push({ label: `💥 ${STRINGS.questRaid}`, value: STRINGS.raidLevel(s.raidLevel) });
   if (s.travel?.cities) rows.push({ label: `✈️ ${STRINGS.travel}`, value: STRINGS.recTravel(s.travel.cities) });
   const ids = new Set([
     ...Object.entries(s.explored ?? {}).filter(([, v]) => v > 0).map(([k]) => k),
-    ...Object.keys(s.survivalBest ?? {}), ...Object.keys(s.bestChain ?? {}), ...Object.keys(s.raceBest ?? {}),
+    ...Object.keys(s.survivalBest ?? {}), ...Object.keys(s.raidBest ?? {}), ...Object.keys(s.bestChain ?? {}), ...Object.keys(s.raceBest ?? {}),
   ]);
   for (const id of [...ids].sort((a, b) => cityName(a).localeCompare(cityName(b)))) {
     rows.push({ label: cityName(id), value: '', header: true });
@@ -53,6 +54,8 @@ export function recordRows(s: SaveData, cityName: (id: string) => string): Recor
     if (ex) rows.push({ label: STRINGS.recExplored, value: `${ex < 10 ? Math.round(ex * 10) / 10 : Math.round(ex)}%` });
     const sv = s.survivalBest?.[id];
     if (sv !== undefined) rows.push({ label: STRINGS.recSurvival, value: fmtTime(sv) });
+    const rd = s.raidBest?.[id];
+    if (rd !== undefined) rows.push({ label: STRINGS.recRaid, value: fmtTime(rd) });
     const ch = s.bestChain?.[id];
     if (ch !== undefined) rows.push({ label: STRINGS.recChain, value: String(ch) });
     const rc = s.raceBest?.[id];

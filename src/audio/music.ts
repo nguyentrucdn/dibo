@@ -16,7 +16,7 @@ export const TRACKS: Record<Track, { bpm: number }> = { city: { bpm: 100 }, batt
 
 /** Calm music for deliveries and the menu; driving music where you fight or dodge. */
 export const trackFor = (kind: QuestKind | 'menu'): Track =>
-  kind === 'fight' || kind === 'survival' || kind === 'breakthrough' ? 'battle' : 'city';
+  kind === 'fight' || kind === 'survival' || kind === 'breakthrough' || kind === 'raid' ? 'battle' : 'city';
 
 const MAJOR = [0, 4, 7], MINOR = [0, 3, 7];
 /** City: C – Am – F – G, with a little pentatonic tune on top. */

@@ -48,7 +48,7 @@ export type BreakState = Carry & {
 
 export { WAKE_M, CHASE_MUL } from './streetMonsters';
 export const SAFE_START_M = 60;
-export const SHOOTER_HP: Record<EnemyKind, number> = { turret: 3, catapult: 4, spinner: 4, sniper: 2, zapper: 3, rammer: NEW.rammer.hp, rocketTruck: NEW.rocketTruck.hp, shieldTower: NEW.shieldTower.hp, helicopter: NEW.helicopter.hp, minelayer: NEW.minelayer.hp, fortress: BIG.fortress.hp, airship: BIG.airship.hp };
+export const SHOOTER_HP: Record<EnemyKind, number> = { turret: 3, catapult: 4, spinner: 4, sniper: 2, zapper: 3, rammer: NEW.rammer.hp, rocketTruck: NEW.rocketTruck.hp, shieldTower: NEW.shieldTower.hp, helicopter: NEW.helicopter.hp, minelayer: NEW.minelayer.hp, outpost: 60, hq: BIG.hq.hp, fortress: BIG.fortress.hp, airship: BIG.airship.hp };
 /** Extra hearts over the vehicle's own, and the top gun, engine and shield levels. */
 export const ITEM_CAPS = { hearts: 2, weapon: 4, engine: 4, shield: 4 };
 export const ENGINE_STEP = 0.1, SHIELD_PER_ITEM = 2, PICKUP_R = 5, DROP_CHANCE = 0.4;
@@ -67,22 +67,26 @@ const itemCount = (stage: number) => 7 + stage;
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 const ITEMS: ItemKind[] = ['repair', 'blaster', 'engine', 'shield'];
 
+/** A start near one side of the map (or of its middle `mostM`) and a goal near the other, both on the main streets. */
+export function endsOfMap(map: MapData, rng: Rng, mostM = Infinity): [Vec2, Vec2] {
+  const g = roadGraph(map), alongX = map.bounds.w >= map.bounds.h, { w, h } = map.bounds, ext = Math.min(mostM, alongX ? w : h), cross = Math.min(mostM, alongX ? h : w);
+  const flip = rng() < 0.5 ? -1 : 1;
+  const at = (a: number, c: number) => (alongX ? { x: a, y: c } : { x: c, y: a });
+  const start = { ...g.nodes[nearestMainNode(g, at(-0.33 * ext * flip, (rng() - 0.5) * 0.4 * cross))] };
+  const goal = { ...g.nodes[nearestMainNode(g, at(0.33 * ext * flip, (rng() - 0.5) * 0.4 * cross))] };
+  if (dist(start, goal) >= SPREAD_OF_MAP * ext) return [start, goal];
+  // The streets cover only part of the map: use the two ends of the network instead.
+  const [a, b] = farPair(g, mostM / 2);
+  return flip > 0 ? [{ ...g.nodes[a] }, { ...g.nodes[b] }] : [{ ...g.nodes[b] }, { ...g.nodes[a] }];
+}
+
 /**
  * A new stage: the start near one side of the map, the flag near the other; monsters, shooters and items spread along
  * the way between (never within SAFE_START_M of the start).
  */
 export function startBreakthrough(env: QuestEnv, seed: number, carry: Carry): { state: BreakState; field: EnemyField; start: Vec2; flag: Vec2 } {
   const rng = createRng(seed), g = roadGraph(env.map), s = carry.stage;
-  const alongX = env.map.bounds.w >= env.map.bounds.h, ext = alongX ? env.map.bounds.w : env.map.bounds.h, cross = alongX ? env.map.bounds.h : env.map.bounds.w;
-  const flip = rng() < 0.5 ? -1 : 1;
-  const at = (a: number, c: number) => (alongX ? { x: a, y: c } : { x: c, y: a });
-  let start = { ...g.nodes[nearestMainNode(g, at(-0.33 * ext * flip, (rng() - 0.5) * 0.4 * cross))] };
-  let flag = { ...g.nodes[nearestMainNode(g, at(0.33 * ext * flip, (rng() - 0.5) * 0.4 * cross))] };
-  // The streets cover only part of the map: use the two ends of the network instead.
-  if (dist(start, flag) < SPREAD_OF_MAP * ext) {
-    const [a, b] = farPair(g);
-    [start, flag] = flip > 0 ? [{ ...g.nodes[a] }, { ...g.nodes[b] }] : [{ ...g.nodes[b] }, { ...g.nodes[a] }];
-  }
+  const [start, flag] = endsOfMap(env.map, rng);
   /** A point along the way, wandering up to `side` metres off the straight line. */
   const along = (r: Rng, side: number) => {
     const t = 0.15 + 0.8 * r(), dx = flag.x - start.x, dy = flag.y - start.y, L = Math.hypot(dx, dy) || 1, off = (r() - 0.5) * 2 * side;
@@ -137,8 +141,8 @@ const SPREAD_OF_MAP = 0.4;
 export const MIN_STAGE_M = 250;
 
 /** Two nodes of the main street network about as far apart as it gets (two sweeps for the farthest node). */
-function farPair(g: RoadGraph): [number, number] {
-  const main = mainNetwork(g);
+function farPair(g: RoadGraph, withinM = Infinity): [number, number] {
+  const near = (n: Vec2) => Math.max(Math.abs(n.x), Math.abs(n.y)) <= withinM, main = mainNetwork(g).map((v, i) => (v && near(g.nodes[i]) ? 1 : 0));
   const farthest = (from: number) => {
     let best = from, bd = -1;
     for (let i = 0; i < g.nodes.length; i++) if (main[i]) { const dd = dist(g.nodes[i], g.nodes[from]); if (dd > bd) { bd = dd; best = i; } }

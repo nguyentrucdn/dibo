@@ -10,14 +10,14 @@ import { stepRockets, type Rocket } from './rockets';
 import { calmHeli, stepHelicopter, type Heli } from './helicopter';
 import { stepMinelayer, stepMines, type Lay, type Mine } from './minelayer';
 import { stallRammer, stepRammer } from './rammer';
-import { BIG, softenBig, stepBoss, type Boss, type BossKind } from './bosses';
+import { BIG, softenBig, stepBoss, type Body, type Boss, type BossKind } from './bosses';
 import { createRng, type Rng } from './rng';
 
 /**
  * Road shooters: cartoon enemies beside the streets that fire at you while you're in range. Plain data, stepped by
  * `stepEnemies`; every random number comes from the field's own seed, so a run plays the same way for the same seed.
  */
-export type EnemyKind = 'turret' | 'catapult' | 'spinner' | 'sniper' | 'zapper' | 'rammer' | 'rocketTruck' | 'shieldTower' | 'helicopter' | 'minelayer' | BossKind;
+export type EnemyKind = 'turret' | 'catapult' | 'spinner' | 'sniper' | 'zapper' | 'rammer' | 'rocketTruck' | 'shieldTower' | 'helicopter' | 'minelayer' | 'outpost' | BossKind;
 export const ENEMY: Record<EnemyKind, { rangeM: number; everySec: number }> = {
   turret: { rangeM: 60, everySec: 1.6 },
   catapult: { rangeM: 60, everySec: 3 },
@@ -30,7 +30,10 @@ export const ENEMY: Record<EnemyKind, { rangeM: number; everySec: number }> = {
   shieldTower: { rangeM: NEW.shieldTower.rangeM, everySec: 0 },
   helicopter: { rangeM: NEW.helicopter.rangeM, everySec: NEW.helicopter.everySec },
   minelayer: { rangeM: NEW.nearM, everySec: 0 },
+  // Destroy the HQ's radar bunker has a mortar of its own.
+  outpost: { rangeM: 60, everySec: 4 },
   // The bosses (bosses.ts) keep their own time.
+  hq: { rangeM: 90, everySec: 0 },
   fortress: { rangeM: 90, everySec: 0 },
   airship: { rangeM: 120, everySec: 0 },
 };
@@ -56,6 +59,9 @@ export type Enemy = {
   /** A giant, its wind-up before it fires (`dir`: where it will), and the Railgun's second shot. */
   giant?: true; maxHp?: number; /** Damage a giant or boss will still take in full just now. */ soft?: number; wind?: { leftSec: number; dir: number }; again?: boolean;
   boss?: Boss;
+  /** Destroy the HQ: asleep (it does nothing), can't be hurt just now, the outpost this is, one of the headquarters' gun
+   *  towers, the outpost it guards and its place there, on patrol. */
+  idle?: true; locked?: true; site?: number; tower?: true; post?: number; home?: Vec2; patrol?: true;
   /** Rammer: what it's doing, for how long, and the way its charge goes (`next`: the street corner it's driving to). */
   ram?: { state: 'drive' | 'rev' | 'charge' | 'stall'; leftSec: number; dir: number; leftM: number; next: number; /** It has flown after you, so it may be over a house. */ flew?: boolean };
   heli?: Heli;
@@ -98,7 +104,7 @@ const shoot = (f: EnemyField, kind: BulletKind, from: Vec2, dir: number, spec: {
 /** The one Helicopter (or Minelayer) that comes at you: the nearest, once it's near enough. */
 function nearestOf(f: EnemyField, kind: EnemyKind, you: Vec2): Enemy | undefined {
   let best: Enemy | undefined, bd = NEW.nearM;
-  for (const e of f.enemies) if (e.kind === kind) { const m = dist(e.pos, you); if (m <= bd) { bd = m; best = e; } }
+  for (const e of f.enemies) if (e.kind === kind && !e.idle) { const m = dist(e.pos, you); if (m <= bd) { bd = m; best = e; } }
   return best;
 }
 
@@ -106,9 +112,9 @@ function nearestOf(f: EnemyField, kind: EnemyKind, you: Vec2): Enemy | undefined
  * One step: shooters in range fire (each its own way), shots fly (straight through buildings: no hiding behind them),
  * melons land, beams burn. `solid` (where buildings and water are) only stops Rammers, which drive on `roads` (or fly over everything, while you're in the `air`). Returns `hit` once per hit;
  * after a hit you can't be hit again for HIT_INVULN_SEC. `ab`: a dash lets everything through you, Deflect stops it,
- * and shooters with the decoy in range go for that instead of you.
+ * and shooters with the decoy in range go for that instead of you. `others`: teammates a boss's attacks can reach too.
  */
-export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, solid: (p: Vec2) => boolean, hull?: Hull, ab?: Abilities, roads?: RoadGraph, air = false): { hit: boolean } {
+export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, solid: (p: Vec2) => boolean, hull?: Hull, ab?: Abilities, roads?: RoadGraph, air = false, others?: readonly Body[]): { hit: boolean } {
   let hit = false;
   /** Something reached you: true if it's spent (it hurt you, or Deflect took it; `shot`: that sends it back). */
   const reach = (shot: Vec2 | null): boolean => {
@@ -119,16 +125,17 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
   f.invulnSec = Math.max(0, f.invulnSec - dt);
   if (f.graceSec > 0) { f.graceSec = Math.max(0, f.graceSec - dt); return { hit: false }; }
   // Only the two nearest Rammers come at you; the rest wait their turn.
-  const rammers = f.enemies.filter(e => e.kind === 'rammer');
+  const rammers = f.enemies.filter(e => e.kind === 'rammer' && !e.idle);
   const awake = rammers.length <= 2 ? rammers : rammers.map(e => ({ e, d: dist(e.pos, player) })).sort((a, b) => a.d - b.d).slice(0, 2).map(x => x.e);
   const heli = nearestOf(f, 'helicopter', player), layer = nearestOf(f, 'minelayer', player);
   for (const e of [...f.enemies]) {
     softenBig(e, dt);
+    if (e.idle) continue;
     if (e.frozenSec && e.frozenSec > 0) { e.frozenSec = Math.max(0, e.frozenSec - dt); e.ram = undefined; e.wind = undefined; calmHeli(e); continue; }
     if (e.boss) {
       const parts = hull ?? { a: player, b: player, r: 1 };
       stepBoss(e, dt, ENEMY[e.kind].rangeM, {
-        me: player, vel, hull: parts, ab, fx: f.fx, solid, // It can lean on you for many frames: one flash is enough.
+        others, me: player, vel, hull: parts, ab, fx: f.fx, solid, // It can lean on you for many frames: one flash is enough.
         touch: () => { if (!deflecting(ab) || !ab!.stopped) reach(null); },
         count: kind => f.enemies.filter(x => x.kind === kind && !x.giant && dist(x.pos, player) <= NEW.nearM).length,
         send: (kind, at, hp) => { const x = addEnemy(f, kind, at); x.hp = hp; x.cd = Math.max(x.cd, 1.5); },
@@ -138,7 +145,7 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
     const spec = ENEMY[e.kind], decoy = ab?.decoy;
     const fooled = !!decoy && dist(e.pos, decoy.pos) <= spec.rangeM, target = fooled ? decoy.pos : player, lead = fooled ? 0 : MELON_LEAD_SEC;
     const inRange = dist(e.pos, target) <= spec.rangeM;
-    e.cd = Math.max(0, e.cd - dt);
+    e.cd = Math.max(0, e.cd - (e.tower ? dt * BIG.hq.towerPace : dt));
     // Its last moments before firing are the warning, so they only run while you're in range.
     if (e.kind === 'rocketTruck' && !inRange) e.cd = Math.max(e.cd, NEW.rocketTruck.windSec);
     const ready = e.cd === 0 && inRange;
@@ -152,7 +159,7 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
         e.wind = undefined; e.cd = spec.everySec;
       }
     } else if (e.kind === 'turret' && ready) { const d = toward(e.pos, target); shoot(f, 'bolt', e.pos, d, BOLT, spec.rangeM + 15); fired(d); e.cd = spec.everySec; }
-    if (e.kind === 'catapult' && ready) {
+    if ((e.kind === 'catapult' || e.kind === 'outpost') && ready) {
       const to = { x: target.x + vel.x * lead, y: target.y + vel.y * lead }, a = toward(e.pos, to) + Math.PI / 2;
       f.melons.push({ from: { ...e.pos }, to, leftSec: MELON_SEC });
       if (e.giant) for (const m of [-BIG.giant.sideM, BIG.giant.sideM]) f.melons.push({ from: { ...e.pos }, to: { x: to.x + Math.cos(a) * m, y: to.y + Math.sin(a) * m }, leftSec: MELON_SEC });

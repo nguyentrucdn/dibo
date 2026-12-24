@@ -1,5 +1,5 @@
 /** The new enemies each explain themselves once, the first time one comes into view. Plain rules; the scene shows the banner. */
-export const TIP_KINDS = ['rammer', 'rocketTruck', 'shieldTower', 'helicopter', 'minelayer', 'mole', 'witch', 'splitter', 'boomBug', 'beetle', 'fortress', 'airship'] as const;
+export const TIP_KINDS = ['rammer', 'rocketTruck', 'shieldTower', 'helicopter', 'minelayer', 'mole', 'witch', 'splitter', 'boomBug', 'beetle', 'fortress', 'airship', 'outpost', 'hq'] as const;
 export type TipKind = (typeof TIP_KINDS)[number];
 export const isTipKind = (v: unknown): v is TipKind => (TIP_KINDS as readonly unknown[]).includes(v);
 /** At least this long between two tips. */

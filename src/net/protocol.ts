@@ -1,9 +1,11 @@
 import type { Battle, BattleMode, BattlePlayer, PlayerInput, Puddle, Role, Web } from '../game/battle/types';
+import type { PartyInput, PartyResults } from '../game/raid/party';
 import type { SavedPlace } from '../game/save';
+import type { RaidSnap } from './raidSnap';
 import type { Castle, Monster, MonsterKind, Poof, PowerUp, Shot } from '../game/quests/types';
 
 /** Bumped whenever messages change shape; a guest with another version is rejected. */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /**
  * The largest message we ever send, in UTF-8 bytes of its JSON. PeerJS 1.5.5 refuses JSON messages of 16,300 bytes
@@ -14,17 +16,20 @@ export const MAX_MSG_BYTES = 16000;
 /** A message's size on the wire: the UTF-8 bytes of its JSON. */
 export const wireBytes = (m: Msg): number => new TextEncoder().encode(JSON.stringify(m)).length;
 
+/** What you can play with friends: defend together, one side against the other, or Destroy the HQ. */
+export type PlayMode = 'coop' | 'versus' | 'raid';
+
 /** Everyone in the lobby, plus what's about to be played. (Task 4's lobby code imports this type.) */
 export type LobbyState = {
   code: string;
   place: { kind: 'city'; id: string } | { kind: 'place'; place: SavedPlace };
-  mode: 'coop' | 'versus';
+  mode: PlayMode;
   players: { id: string; name: string; role: Role; host: boolean }[];
   started: boolean;
 };
 
 /** The host starts the match: everyone builds the same battle from this. `roles` maps player id to side. */
-export type StartMsg = { t: 'start'; seed: number; mode: 'coop' | 'versus'; place: LobbyState['place']; roles: Record<string, Role> };
+export type StartMsg = { t: 'start'; seed: number; mode: PlayMode; place: LobbyState['place']; roles: Record<string, Role>; /** Destroy the HQ: the host's level. */ level?: number };
 
 /** How a finished match is scored (Task 5 builds it from the final battle). */
 export type Results = {
@@ -50,7 +55,11 @@ export type Msg =
   | { t: 'mapChunk'; i: number; n: number; data: string }
   | { t: 'snap'; s: Snapshot }
   | { t: 'over'; results: Results }
-  | { t: 'hostLeft' };
+  | { t: 'hostLeft' }
+  // Destroy the HQ: guest -> host, then host -> guest (raidSnap.ts)
+  | { t: 'raidIn'; i: PartyInput }
+  | { t: 'raidSnap'; s: RaidSnap }
+  | { t: 'raidOver'; results: PartyResults };
 
 /** A guest's per-step input message, with the position rounded to 0.1 m to keep it small. */
 export function inputMsg(input: PlayerInput): Extract<Msg, { t: 'input' }> {

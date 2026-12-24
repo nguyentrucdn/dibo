@@ -28,8 +28,8 @@ export function roomFor(f: EnemyField, kind: EnemyKind, at: Vec2, except?: Enemy
   return cap === undefined || f.enemies.filter(e => e !== except && e.kind === kind && Math.hypot(e.pos.x - at.x, e.pos.y - at.y) <= 2 * NEW.nearM).length < cap;
 }
 
-/** The working Shield tower protecting `e`, if any. Towers never protect each other, a giant or a boss, and a frozen one protects nobody. */
+/** The working Shield tower protecting `e`, if any. Towers never protect each other, a giant, a boss or a building, and a frozen one protects nobody. */
 export function shieldOf(f: EnemyField, e: Enemy): Enemy | null {
-  if (e.kind === 'shieldTower' || e.giant || e.boss) return null;
+  if (e.kind === 'shieldTower' || e.giant || e.boss || e.site !== undefined || e.tower) return null;
   return f.enemies.find(t => t.kind === 'shieldTower' && !((t.frozenSec ?? 0) > 0) && Math.hypot(t.pos.x - e.pos.x, t.pos.y - e.pos.y) <= NEW.shieldTower.rangeM) ?? null;
 }
