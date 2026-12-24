@@ -304,15 +304,15 @@ export function spit(b: { webs: Web[] }, from: Vec2, heading: number) {
   if (b.webs.length > MAX_WEBS) b.webs.splice(0, b.webs.length - MAX_WEBS);
 }
 
-/** Webs fly in ≤ 1 m steps until a building or water stops them, or `caught` says something did. Returns those still flying. */
-export function flyWebs(webs: Web[], dt: number, env: QuestEnv, caught: (p: Vec2) => boolean): Web[] {
+/** Webs fly in ≤ 1 m steps until a building or water stops them, (unless `over`: they fly over those), or `caught` says something did. Returns those still flying. */
+export function flyWebs(webs: Web[], dt: number, env: QuestEnv, caught: (p: Vec2) => boolean, over = false): Web[] {
   return webs.filter(w => {
     let travel = Math.min(WEB_SPEED * dt, w.leftM);
     w.leftM -= travel;
     while (travel > 0) {
       const st = Math.min(1, travel); travel -= st;
       w.pos = { x: w.pos.x + w.dir.x * st, y: w.pos.y + w.dir.y * st };
-      if (solid(env, w.pos) || caught(w.pos)) return false;
+      if ((!over && solid(env, w.pos)) || caught(w.pos)) return false;
     }
     return w.leftM > 0;
   });

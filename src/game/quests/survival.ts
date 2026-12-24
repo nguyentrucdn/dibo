@@ -1,7 +1,7 @@
 import type { Vec2 } from '../../map/types';
 import { START_GRACE_SEC, addEnemy, newField, roadsideSpot, type EnemyField, type EnemyKind } from '../enemies';
 import {
-  BANNER_SEC, MONSTER_EVERY_SEC, SKILL_EVERY_SEC, STREET_ITEM_SEC, TIERS, UPGRADE_AFTER_SEC, arsRnd, arsenalMods, damageShooter, hurtArsenal, killShooter, newArsenal, pickUp, rollItem,
+  BANNER_SEC, MONSTER_EVERY_SEC, SKILL_EVERY_SEC, STREET_ITEM_SEC, TIERS, UPGRADE_AFTER_SEC, arsRnd, arsenalMods, crushTier, isGunship, damageShooter, hurtArsenal, killShooter, newArsenal, pickUp, rollItem,
   stepCombat, streetCtx, tickBoosts, tierDef, type Arsenal, type ArsItemKind,
 } from '../arsenal';
 import { ABILITY, SKILL_IDS, USES_PER_PICKUP, collectSkill, dashReaches, isSkill, dashTouch, dashing, stepBounces } from '../abilities';
@@ -10,6 +10,7 @@ import { distToHull, hullAt } from '../hull';
 import { CRUSH_SPEED } from '../vehicles';
 import { pushFx } from '../fx';
 import { roomForMonster } from '../monsterTricks';
+import { FLIGHT, stepFlight } from '../flight';
 import { calmHeli } from '../helicopter';
 import { AIRSHIP_AFTER_SEC, GIANTS, GIANT_AFTER_SEC, flies, isBig, makeBoss, makeGiant, takeGift } from '../bosses';
 import { goldenAt } from '../looks';
@@ -174,7 +175,7 @@ export const survival: QuestDef = {
     }
     if (ab) for (const e of stepBounces(ab, f, dt)) if (f.enemies.includes(e)) damageShooter(a, f, e, ABILITY.deflect.damage);
     // The MBT drives over shooters it touches at speed.
-    if (tierDef(a).crushTier >= 1 && Math.abs(ctx.speed) > CRUSH_SPEED) {
+    if (crushTier(a) >= 1 && Math.abs(ctx.speed) > CRUSH_SPEED) {
       const hull = hullAt(ctx.pos, ctx.heading);
       for (const e of f.enemies.filter(x => distToHull(x.pos, hull) <= CRUSH_REACH_M && !isBig(x) && !flies(x) && !shieldOf(f, x))) killShooter(a, f, e);
     }
@@ -191,6 +192,11 @@ export const survival: QuestDef = {
     });
     tickBoosts(a, dt);
     c.hearts = a.hearts;
+    stepFlight(a.air, dt, isGunship(a), env.index, ctx.pos, a.fx);
+    // Gliding down, nothing can hurt or hold you.
+    if (a.air.glide) { f.invulnSec = Math.max(f.invulnSec, FLIGHT.safeSec); a.stuckSec = 0; }
+    if (isGunship(a)) a.items = a.items.filter(it => it.kind !== 'fly');
+    else if (!a.air.up && a.air.nextIn === 0 && !a.items.some(it => it.kind === 'fly')) placeItem(a, env.map, ctx.pos, 'fly', FLIGHT.discMinM, FLIGHT.discMaxM);
     placeFallen(a, roadGraph(env.map), c.sec);
     if (takeGift(f.enemies)) { const g = roadGraph(env.map); a.items.push({ id: a.nextId++, kind: 'repair', pos: { ...g.nodes[nearestNode(g, ctx.pos)] } }); }
     bigOnes(a, f, env.map, ctx.pos, ctx.heading, c.sec);
@@ -213,7 +219,7 @@ export const survival: QuestDef = {
     if (c.moveIn > 0) return;
     c.moveIn = 0.5;
     a.items = a.items.filter(it => dist(it.pos, ctx.pos) <= ITEM_FORGET_M);
-    // A 🔧 crate once you've spent long enough at this tier (one at a time, none on the MBT).
+    // A 🔧 crate once you've spent long enough at this tier (one at a time, none on the Gunship).
     if (a.tierSec >= UPGRADE_AFTER_SEC && a.tier < TIERS.length - 1 && !a.items.some(it => it.kind === 'upgrade')) {
       placeItem(a, env.map, ctx.pos, 'upgrade', CRATE_MIN_M, CRATE_MAX_M);
     }

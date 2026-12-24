@@ -64,7 +64,8 @@ import { Meetings, isTipKind } from '../game/firstMeeting';
 import { carryOn, type BMonster, type BreakState } from '../game/breakthrough';
 import { afterStage, nextName, recordBreakthrough, retryRun } from '../game/breakthroughTrip';
 import { CITIES } from '../map/cities';
-import { IFV_TEXTURE, VEHICLE_TEXTURE, loadVehicleArt } from './vehicleTextures';
+import { COPTER_TEXTURE, IFV_TEXTURE, ROTOR_TEXTURE, VEHICLE_TEXTURE, loadVehicleArt } from './vehicleTextures';
+import { FLIGHT } from '../game/flight';
 import { TIERS, type Arsenal, type ArsItemKind } from '../game/arsenal';
 import type { ResultData } from './ResultScene';
 import { MatchRun, type MatchEnd } from './runMatch';
@@ -97,9 +98,9 @@ const ENDING_SEC = 0.9;
 const LOOK_AHEAD_S = 1.6;           // camera leads the scooter by this many seconds of travel
 
 /** Survival's items: the emoji on each disc, and the disc's colour. */
-const ITEM_ICON: Record<ArsItemKind, string> = { repair: '❤️', weapon: '⬆️', missiles: '🚀', bombs: '💣', armour: '🛡️', speed: '⏩', rapid: '🔥', upgrade: '🔧', ...STRINGS.skillIcon };
+const ITEM_ICON: Record<ArsItemKind, string> = { repair: '❤️', weapon: '⬆️', missiles: '🚀', bombs: '💣', armour: '🛡️', speed: '⏩', rapid: '🔥', upgrade: '🔧', fly: '🚁', ...STRINGS.skillIcon };
 const ITEM_COLOR: Record<ArsItemKind, number> = {
-  repair: 0xe53935, weapon: 0xffb300, missiles: 0xff6d00, bombs: 0x455a64, armour: 0x1e88e5, speed: 0xfdd835, rapid: 0xd84315, upgrade: 0x1565c0,
+  repair: 0xe53935, weapon: 0xffb300, missiles: 0xff6d00, bombs: 0x455a64, armour: 0x1e88e5, speed: 0xfdd835, rapid: 0xd84315, upgrade: 0x1565c0, fly: 0x00897b,
   deflect: 0x8e24aa, emp: 0x8e24aa, decoy: 0x8e24aa,
 };
 
@@ -284,7 +285,10 @@ export class RunScene extends Phaser.Scene {
     const isOther = !!ride && !['scooter', 'taxi', 'tank'].includes(ride);
     body.setVisible(!isTank && !isTaxi && !isOther && !look); tank.setVisible(isTank); cab.setVisible(isTaxi); other.setVisible(isOther);
     // Survival climbs the ladder mid-run: scooter → car → IFV → MBT.
-    this.rideParts = { body, tank, cab, other }; this.rideTier = -1; this.lastBanner = null; this.trail = []; this.itemIcons = new Map();
+    this.rideParts = { body, tank, cab, other }; this.rideTier = -1; this.aloft = false; this.lastBanner = null; this.trail = []; this.itemIcons = new Map();
+    // Survival's helicopter, over whatever you were driving.
+    const rotor = this.add.image(u(4), 0, ROTOR_TEXTURE).setDisplaySize(u(150), u(150));
+    this.copter = { box: this.add.container(0, 0, [this.add.image(0, 0, COPTER_TEXTURE).setDisplaySize(u(140), u(140)), rotor]).setVisible(false), rotor };
     if (this.state.quest.arsenal) this.setRide(this.state.quest.arsenal.tier);
     // A waiting passenger's face floats over their pickup; what they say pops up over the cab.
     this.riderFace = this.add.image(0, 0, riderTexture('hurry')).setDepth(5.5).setVisible(false);
@@ -295,7 +299,7 @@ export class RunScene extends Phaser.Scene {
     this.woofText = this.add.text(0, 0, STRINGS.woof, { fontFamily: 'system-ui, sans-serif', fontSize: '40px', color: '#5d3412', fontStyle: 'bold', backgroundColor: '#fff8e1', padding: { x: 14, y: 8 } })
       .setOrigin(0.5).setScale(0.14).setDepth(5.6).setVisible(false);
     this.pupLastX = 0; this.pupFlip = false;
-    this.scooter = this.add.container(this.state.vehicle.pos.x, this.state.vehicle.pos.y, [body, tank, cab, other]).setDepth(6).setScale(SCOOTER_SCALE);
+    this.scooter = this.add.container(this.state.vehicle.pos.x, this.state.vehicle.pos.y, [body, tank, cab, other, this.copter.box]).setDepth(6).setScale(SCOOTER_SCALE);
 
     const cam = this.cameras.main;
     this.look = { x: 0, y: 0 };
@@ -669,6 +673,14 @@ export class RunScene extends Phaser.Scene {
 
   /** Survival: show the tier's vehicle (fanfare up, sad note down), the banner, the SPECIAL button and the boosts. */
   private syncArsenal(a: Arsenal) {
+    const up = a.air.up;
+    if (up !== this.aloft) { this.aloft = up; this.setRide(a.tier); }
+    if (up) {
+      // About to come down: it blinks.
+      const last = a.air.sec > 0 && a.air.sec < FLIGHT.blinkSec && TIERS[a.tier] !== 'gunship';
+      this.copter.rotor.setRotation(this.time.now * 0.03);
+      this.copter.box.setAlpha(last && Math.floor(a.air.sec * 6) % 2 ? 0.45 : 1);
+    }
     if (a.tier !== this.rideTier) {
       if (this.rideTier >= 0) {
         const up = a.tier > this.rideTier, at = this.state.vehicle.pos;
@@ -683,7 +695,7 @@ export class RunScene extends Phaser.Scene {
     // The loaded special, or the other kind if it's empty; dimmed when there's none of either.
     const kind = a[a.special] > 0 ? a.special : a.special === 'missiles' && a.bombs > 0 ? 'bombs' : a.special === 'bombs' && a.missiles > 0 ? 'missiles' : a.special;
     this.hud.controls.setSpecial(STRINGS.special(kind === 'missiles' ? '🚀' : '💣', a[kind]), a[kind] > 0);
-    this.hud.setBoosts((['armour', 'speed', 'rapid'] as const).filter(k => a.boosts[k] > 0).map(k => ({ icon: ITEM_ICON[k], sec: a.boosts[k] })));
+    this.hud.setBoosts((['armour', 'speed', 'rapid'] as const).filter(k => a.boosts[k] > 0).map(k => ({ icon: ITEM_ICON[k], sec: a.boosts[k] })).concat(a.air.sec > 0 && TIERS[a.tier] !== 'gunship' ? [{ icon: ITEM_ICON.fly, sec: a.air.sec }] : []));
   }
 
   /** The decoy: a see-through copy of what you're driving, flickering in its last second. */
@@ -692,8 +704,8 @@ export class RunScene extends Phaser.Scene {
     if (!d) return;
     if (!this.decoyImg) {
       const q = this.state.quest, ride = q.breakthrough?.vehicle, tier = q.arsenal ? TIERS[q.arsenal.tier] : null, size = 128 / PX_PER_UNIT;
-      const texture = tier === 'car' ? VEHICLE_TEXTURE.sports : tier === 'ifv' ? IFV_TEXTURE : ride ? VEHICLE_TEXTURE[ride] : 'scooter';
-      const parts = q.fight || ride === 'tank' || tier === 'mbt' ? tankParts(this).parts : [this.add.image(0, 0, texture).setDisplaySize(size, size)];
+      const texture = q.arsenal?.air.up ? COPTER_TEXTURE : tier === 'car' ? VEHICLE_TEXTURE.sports : tier === 'ifv' ? IFV_TEXTURE : ride ? VEHICLE_TEXTURE[ride] : 'scooter';
+      const parts = q.fight || ride === 'tank' || (tier === 'mbt' && !q.arsenal?.air.up) ? tankParts(this).parts : [this.add.image(0, 0, texture).setDisplaySize(size, size)];
       this.decoyImg = { of: d, img: this.add.container(d.pos.x, d.pos.y, parts).setScale(SCOOTER_SCALE).setRotation(d.heading).setDepth(5.2) };
     }
     this.decoyImg.img.setAlpha(d.leftSec < 1 && Math.floor(t * 10) % 2 ? 0.2 : 0.65);
@@ -704,8 +716,10 @@ export class RunScene extends Phaser.Scene {
     const p = this.rideParts;
     if (!p) return;
     const id = TIERS[tier];
-    p.body.setVisible(id === 'scooter'); p.tank.setVisible(id === 'mbt'); p.cab.setVisible(false);
-    p.other.setVisible(id === 'car' || id === 'ifv');
+    const up = this.aloft;
+    this.copter.box.setVisible(up);
+    p.body.setVisible(!up && id === 'scooter'); p.tank.setVisible(!up && (id === 'mbt' || id === 'gunship')); p.cab.setVisible(false);
+    p.other.setVisible(!up && (id === 'car' || id === 'ifv'));
     if (id === 'car' || id === 'ifv') p.other.setTexture(id === 'car' ? VEHICLE_TEXTURE.sports : IFV_TEXTURE);
     this.rideTier = tier;
   }
@@ -765,6 +779,7 @@ export class RunScene extends Phaser.Scene {
       if (me?.stuckSec > 0) this.drawStuck(g, this.state.vehicle.pos, me.stuckSec);
     }
     if (s.quest.breakthrough) this.drawBreakthrough(g, t, s.quest.breakthrough);
+    if (s.quest.arsenal?.air.up) { const p = s.vehicle.pos; disc(g.fillStyle(0x000000, 0.25), p.x - this.fx.up.x * 6, p.y - this.fx.up.y * 6, 5.5); }
     if (s.quest.arsenal) { this.syncMonsterSprites(s.quest.arsenal.monsters, t); this.drawArsenal(g, t, s.quest.arsenal); }
     const street = s.quest.breakthrough ?? s.quest.arsenal, monsters = f?.monsters ?? street?.monsters;
     if (monsters) drawMonsterTricks(this.shooterG, t, monsters, this.fx.up);
@@ -870,6 +885,7 @@ export class RunScene extends Phaser.Scene {
       // A frog in the air is drawn bigger (closer to the camera), lifted off its shadow.
       const pose = monsterPose(m.kind, t, m.id * 1.7), D = 11 * MONSTERS[m.kind].size * sp.scale / 256 * (m.hop ? AIR_SCALE : 1);
       if (m.hop) pose.dy += 3;
+      if (m.wings) { pose.dy += 3; disc(this.dyn.fillStyle(0x000000, 0.2), m.pos.x, m.pos.y, 2.6 * MONSTERS[m.kind].size, 0.7); }
       const extra = this.monsterFx.pose(`m${m.id}`);
       pose.dy += extra.lift; pose.sx *= extra.sx; pose.sy *= extra.sy; pose.alpha *= this.king.waiting(m.id) ? 0 : extra.alpha;
       const up = { x: -Math.sin(this.camRot), y: -Math.cos(this.camRot) };
@@ -1004,7 +1020,7 @@ export class RunScene extends Phaser.Scene {
       }
     }
     this.syncShooters(f, me, t, dt);
-    drawNewEnemies(g, t, f, up);
+    drawNewEnemies(g, t, f, up, !!this.state.quest.arsenal?.air.up);
     drawBigWarnings(g, glow, t, f, up);
     for (const r of f.rockets) if (Math.random() < dt * 30) this.fx.smokeAt({ x: r.pos.x - Math.cos(r.dir) * 4, y: r.pos.y - Math.sin(r.dir) * 4 });
     // Shots in flight: orange tracers, cyan plasma orbs, white-blue rail slugs.
@@ -1085,6 +1101,7 @@ export class RunScene extends Phaser.Scene {
       }
       // The Airship's shadow, and a boss on its last legs burning.
       if (e.kind === 'airship') this.dyn.fillStyle(0x000000, 0.22).fillEllipse(e.pos.x - this.fx.up.x * 5, e.pos.y - this.fx.up.y * 5, 26, 14);
+      if (e.kind === 'rammer' && this.state.quest.arsenal?.air.up) disc(this.dyn.fillStyle(0x000000, 0.22), e.pos.x - this.fx.up.x * 5, e.pos.y - this.fx.up.y * 5, 5);
       if (e.kind === 'helicopter') disc(this.dyn.fillStyle(0x000000, 0.22), e.pos.x - this.fx.up.x * 5, e.pos.y - this.fx.up.y * 5, 5);
       if (e.boss && e.boss.phase > 1) { this.blasts.flicker(e.pos, dt, e.boss.phase === 3 ? 3 : 1); if (Math.random() < dt * (e.boss.phase === 3 ? 14 : 5)) this.fx.smokeAt({ x: e.pos.x + (Math.random() - 0.5) * 12, y: e.pos.y + (Math.random() - 0.5) * 8 }); }
       // Down to its last hit: smoking and sparking.
@@ -1165,6 +1182,11 @@ export class RunScene extends Phaser.Scene {
           break;
         }
         case 'rocketDown': this.blasts.small(e.pos); sfx.play('blast', near(e.pos) * 0.7); break;
+        case 'takeOff':
+          // (The Gunship has its own banner.)
+          if ((q.arsenal?.air.sec ?? 0) > 0) { this.hud.showBanner(STRINGS.flying, 1400, 0.7); this.bannerSec = BANNER_HOLD_SEC; this.tipCut(); }
+          for (let i = 0; i < 5; i++) this.fx.smokeAt(e.pos); this.fx.shockwave(e.pos, 14, 0xffffff, 1.6); sfx.play('launch'); break;
+        case 'touchDown': for (let i = 0; i < 4; i++) this.fx.smokeAt(e.pos); this.fx.shockwave(e.pos, 9, 0xd7ccc8, 1.4); sfx.play('bump', 0.6); break;
         case 'rumble': this.fx.smokeAt(e.pos); sfx.play('bump', near(e.pos) * 0.8); if (near(e.pos) === 1) this.fx.shake(3, 500); break;
         case 'burstOut': for (let i = 0; i < 4; i++) this.fx.smokeAt(e.pos); this.fx.sparks(e.pos, 0x8d6e63, 14); this.fx.shockwave(e.pos, 7, 0xbcaaa4, 1.6); sfx.play('blast', near(e.pos) * 0.7); break;
         case 'brewed': this.fx.shockwave(e.pos, 7, 0x76ff03, 1.8); this.fx.sparks(e.pos, 0xc6ff00, 14); sfx.play('decoy', near(e.pos)); break;
@@ -1233,6 +1255,8 @@ export class RunScene extends Phaser.Scene {
     });
   }
   private lastBossRot = 0;
+  private aloft = false;
+  private copter!: { box: Phaser.GameObjects.Container; rotor: Phaser.GameObjects.Image };
 
   /** The green pop, unless a monster's own burst already shows there. */
   private popAt(p: { x: number; y: number }) {
@@ -1246,10 +1270,10 @@ export class RunScene extends Phaser.Scene {
     if (m || q.fight || b || a) {
       const hearts = m ? this.fightHearts : a?.hearts ?? b?.hearts ?? q.counters.hearts;
       this.rideFx.update(dt, v, {
-        offroad: surfaceAt(this.env.index, v.pos) === 'offroad',
+        offroad: !a?.air.up && surfaceAt(this.env.index, v.pos) === 'offroad',
         tracks: !!m || !!q.fight || b?.vehicle === 'tank' || (a?.tier ?? 0) >= 2,
         dashing: dashing(q.abilities), lastHeart: hearts === 1 && !b?.shield,
-        visible: m ? !this.meMonster && this.scooter.alpha > 0 : true,
+        visible: m ? !this.meMonster && this.scooter.alpha > 0 : !a?.air.up,
       });
     }
     this.fx.update(dt); this.guns.update(dt); this.monsterFx.update(dt); this.blasts.update(dt);

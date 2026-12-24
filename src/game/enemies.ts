@@ -57,7 +57,7 @@ export type Enemy = {
   giant?: true; maxHp?: number; /** Damage a giant or boss will still take in full just now. */ soft?: number; wind?: { leftSec: number; dir: number }; again?: boolean;
   boss?: Boss;
   /** Rammer: what it's doing, for how long, and the way its charge goes (`next`: the street corner it's driving to). */
-  ram?: { state: 'drive' | 'rev' | 'charge' | 'stall'; leftSec: number; dir: number; leftM: number; next: number };
+  ram?: { state: 'drive' | 'rev' | 'charge' | 'stall'; leftSec: number; dir: number; leftM: number; next: number; /** It has flown after you, so it may be over a house. */ flew?: boolean };
   heli?: Heli;
   lay?: Lay;
 };
@@ -104,11 +104,11 @@ function nearestOf(f: EnemyField, kind: EnemyKind, you: Vec2): Enemy | undefined
 
 /**
  * One step: shooters in range fire (each its own way), shots fly (straight through buildings: no hiding behind them),
- * melons land, beams burn. `solid` (where buildings and water are) only stops Rammers, which drive on `roads`. Returns `hit` once per hit;
+ * melons land, beams burn. `solid` (where buildings and water are) only stops Rammers, which drive on `roads` (or fly over everything, while you're in the `air`). Returns `hit` once per hit;
  * after a hit you can't be hit again for HIT_INVULN_SEC. `ab`: a dash lets everything through you, Deflect stops it,
  * and shooters with the decoy in range go for that instead of you.
  */
-export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, solid: (p: Vec2) => boolean, hull?: Hull, ab?: Abilities, roads?: RoadGraph): { hit: boolean } {
+export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, solid: (p: Vec2) => boolean, hull?: Hull, ab?: Abilities, roads?: RoadGraph, air = false): { hit: boolean } {
   let hit = false;
   /** Something reached you: true if it's spent (it hurt you, or Deflect took it; `shot`: that sends it back). */
   const reach = (shot: Vec2 | null): boolean => {
@@ -194,9 +194,10 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
     if (e === layer && roads) stepMinelayer(e, f, dt, { me: player, facing: hull ? Math.atan2(hull.b.y - hull.a.y, hull.b.x - hull.a.x) : Math.atan2(vel.y, vel.x), roads, solid });
     if (e.kind === 'rammer' && roads) {
       const busy = !!e.ram && e.ram.state !== 'drive';
-      if (!busy && (!awake.includes(e) || dist(e.pos, player) > NEW.nearM)) continue;
+      // (One your flight left over a house comes down to a street first.)
+      if (!busy && (!awake.includes(e) || dist(e.pos, player) > NEW.nearM) && (air || !e.ram?.flew || !solid(e.pos))) continue;
       const was = e.ram?.state, bait = ab?.decoy && dist(e.pos, ab.decoy.pos) <= NEW.nearM ? ab.decoy : null;
-      if (stepRammer(e, dt, { target: bait?.pos ?? player, roads, solid })) pushFx(f.fx, { k: 'crunch', pos: { ...e.pos } });
+      if (stepRammer(e, dt, { target: bait?.pos ?? player, roads, solid: air ? () => false : solid, air })) pushFx(f.fx, { k: 'crunch', pos: { ...e.pos } });
       if (e.ram!.state === 'rev' && was !== 'rev') pushFx(f.fx, { k: 'rev', pos: { ...e.pos } });
       if (e.ram!.state === 'charge') {
         const touches = (h: Hull) => distToHull(e.pos, h) <= NEW.rammer.touchM;

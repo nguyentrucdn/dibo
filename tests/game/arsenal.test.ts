@@ -24,10 +24,10 @@ describe('arsenal: ladder, items and boosts', () => {
     pickUp(a, 'upgrade');
     expect(a.tier).toBe(1); expect(a.hearts).toBe(4); expect(a.banner?.text).toBe('Car!');
   });
-  it('upgrade on the MBT does nothing', () => {
-    const a = newArsenal(1); setTier(a, 3); a.hearts = 2; a.banner = null;
+  it('upgrade on the Gunship does nothing', () => {
+    const a = newArsenal(1); setTier(a, 4); a.hearts = 2; a.banner = null;
     pickUp(a, 'upgrade');
-    expect(a.tier).toBe(3); expect(a.hearts).toBe(2); expect(a.banner).toBeNull();
+    expect(a.tier).toBe(4); expect(a.hearts).toBe(2); expect(a.banner).toBeNull();
   });
   it('losing the last heart above the scooter drops back with full hearts', () => {
     const a = newArsenal(1); setTier(a, 2); a.hearts = 1;
@@ -68,7 +68,7 @@ describe('arsenal: ladder, items and boosts', () => {
   });
   it('speed boost multiplies by 1.4', () => {
     const a = newArsenal(1);
-    expect(arsenalMods(a)).toEqual({ speedMul: 1.25, grip: 1 });
+    expect(arsenalMods(a)).toMatchObject({ speedMul: 1.25, grip: 1 });
     pickUp(a, 'speed');
     expect(arsenalMods(a).speedMul).toBeCloseTo(1.75, 9);
   });

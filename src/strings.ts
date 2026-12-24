@@ -237,6 +237,7 @@ export const STRINGS = {
   btContinue: (stage: number, place: string) => `Continue: stage ${stage} · ${place}`,
   btFlag: 'the flag',
   /** A boss's name on its health bar, and what falls when it does. */
+  flying: '🚁 Take off! Everything comes after you',
   bossName: { fortress: 'The Fortress', airship: 'The Airship' },
   bossDown: (name: string) => `${name} is down!`,
   giantName: (kind: string) => `Giant ${({ turret: 'Autocannon', catapult: 'Mortar', spinner: 'Drone', sniper: 'Railgun' } as Record<string, string>)[kind] ?? 'machine'}!`,

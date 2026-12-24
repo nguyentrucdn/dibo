@@ -5,6 +5,7 @@ import { MONSTERS, SHOTS_AT, cooldownFor } from './battle/battle';
 import type { Web } from './battle/types';
 import type { BShot } from './breakthrough';
 import { HIT_INVULN_SEC, type Enemy, type EnemyField } from './enemies';
+import { FLIGHT, newFlight, type Flight } from './flight';
 import { outOfReach } from './monsterTricks';
 import { shootMine, takeBlasts } from './minelayer';
 import { anyAbove, flies, AIRSHIP_AFTER_SEC, GIANT_AFTER_SEC, bodyR, damageTo, isBig, spoils } from './bosses';
@@ -15,20 +16,21 @@ import type { Poof, QuestEnv } from './quests/types';
 import { clonks, hurtStreetMonster, monsterAt, type StreetCtx, type StreetMonster } from './streetMonsters';
 
 /**
- * Survival's arsenal: the vehicle ladder (scooter → car → IFV → MBT), the gun, missiles and bombs, and the
+ * Survival's arsenal: the vehicle ladder (scooter → car → IFV → MBT → Gunship), the gun, missiles and bombs, and the
  * 10-second boosts. Plain data, stepped by pure functions (Survival's quest calls them each tick).
  */
-export type TierId = 'scooter' | 'car' | 'ifv' | 'mbt';
-export const TIERS: TierId[] = ['scooter', 'car', 'ifv', 'mbt'];
+export type TierId = 'scooter' | 'car' | 'ifv' | 'mbt' | 'gunship';
+export const TIERS: TierId[] = ['scooter', 'car', 'ifv', 'mbt', 'gunship'];
 export type TierDef = { name: string; /** 'a' or 'an', for the drop-back banner (an IFV, an MBT). */ article: string; hearts: number; speed: number; power: number; fireMul: number; crushTier: number };
 export const SURVIVAL_TIERS: Record<TierId, TierDef> = {
   scooter: { name: 'Scooter', article: 'a', hearts: 3, speed: 1.25, power: 1, fireMul: 0.8, crushTier: 0 },
   car: { name: 'Car', article: 'a', hearts: 4, speed: 1.15, power: 1, fireMul: 1, crushTier: 0 },
   ifv: { name: 'IFV', article: 'an', hearts: 6, speed: 0.9, power: 2, fireMul: 0.7, crushTier: 0 },
   mbt: { name: 'MBT', article: 'an', hearts: 9, speed: 0.7, power: 3, fireMul: 1.4, crushTier: 1 },
+  gunship: { name: 'Gunship', article: 'a', hearts: 6, speed: FLIGHT.speed, power: 2, fireMul: 0.6, crushTier: 0 },
 };
 
-export type ArsItemKind = 'repair' | 'weapon' | 'missiles' | 'bombs' | 'armour' | 'speed' | 'rapid' | 'upgrade' | SkillId;
+export type ArsItemKind = 'repair' | 'weapon' | 'missiles' | 'bombs' | 'armour' | 'speed' | 'rapid' | 'upgrade' | 'fly' | SkillId;
 export type ArsItem = { id: number; kind: ArsItemKind; pos: Vec2 };
 /** Seconds left on each boost (0 = off). */
 export type Boosts = { armour: number; speed: number; rapid: number };
@@ -40,6 +42,7 @@ export type Arsenal = {
   tier: number; hearts: number; gun: number;
   missiles: number; bombs: number; special: 'missiles' | 'bombs';
   boosts: Boosts;
+  air: Flight;
   /** Seconds spent at the current tier (the upgrade crate comes at UPGRADE_AFTER_SEC). */
   tierSec: number;
   /** Seconds to the next street item, and to the next skill disc (it waits while one is out). */
@@ -79,7 +82,7 @@ export const tierDef = (a: Arsenal): TierDef => SURVIVAL_TIERS[TIERS[a.tier]];
 
 export const newArsenal = (seed: number): Arsenal => ({
   tier: 0, hearts: SURVIVAL_TIERS.scooter.hearts, gun: 1, missiles: 0, bombs: 0, special: 'missiles',
-  boosts: { armour: 0, speed: 0, rapid: 0 }, tierSec: 0, streetIn: STREET_ITEM_SEC, skillIn: SKILL_FIRST_SEC,
+  boosts: { armour: 0, speed: 0, rapid: 0 }, air: newFlight(), tierSec: 0, streetIn: STREET_ITEM_SEC, skillIn: SKILL_FIRST_SEC,
   items: [], shots: [], missileList: [], bombList: [], poofs: [],
   fireCd: 0, kills: 0, nextId: 1, seed: seed >>> 0 || 1, fx: [], banner: null,
   monsters: [], webs: [], stuckSec: 0, monsterIn: MONSTER_FIRST_SEC, bonus: 0, fallen: [], giantAt: GIANT_AFTER_SEC, airshipAt: AIRSHIP_AFTER_SEC, airships: 0, monsterSeed: (seed ^ 0x5f356495) >>> 0 || 1,
@@ -111,6 +114,7 @@ export function pickUp(a: Arsenal, kind: Exclude<ArsItemKind, SkillId>): void {
     case 'missiles': a.missiles = Math.min(AMMO_CAP, a.missiles + AMMO_PER_ITEM); break;
     case 'bombs': a.bombs = Math.min(AMMO_CAP, a.bombs + AMMO_PER_ITEM); break;
     case 'upgrade': if (a.tier < TIERS.length - 1) setTier(a, a.tier + 1); break;
+    case 'fly': a.air.sec = FLIGHT.sec; break;
     // Boosts restart at 10 s; they never add up.
     default: a.boosts[kind] = BOOST_SEC;
   }
@@ -124,7 +128,10 @@ export function tickBoosts(a: Arsenal, dt: number): void {
 }
 
 /** Driving: the tier's speed, ×1.4 while the speed boost lasts. */
-export const arsenalMods = (a: Arsenal) => ({ speedMul: tierDef(a).speed * (a.boosts.speed > 0 ? SPEED_BOOST : 1), grip: 1 });
+export const arsenalMods = (a: Arsenal) => ({ speedMul: (a.air.up ? FLIGHT.speed : tierDef(a).speed) * (a.boosts.speed > 0 ? SPEED_BOOST : 1), grip: 1, air: a.air.up, glide: a.air.glide });
+export const isGunship = (a: Arsenal) => TIERS[a.tier] === 'gunship';
+/** What you drive over at speed (nothing from the air). */
+export const crushTier = (a: Arsenal) => (a.air.up ? 0 : tierDef(a).crushTier);
 
 // ── Combat ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -165,7 +172,7 @@ export function damageShooter(a: Arsenal, f: EnemyField, e: Enemy, n: number, sh
 
 /** What monsters need to know about you, and what happens when one gets you or you get it. */
 export const streetCtx = (a: Arsenal, f: EnemyField, ctx: ArsCtx): StreetCtx => ({
-  pos: ctx.pos, heading: ctx.heading, speed: ctx.speed ?? 0, crushTier: tierDef(a).crushTier, ab: ctx.abilities,
+  pos: ctx.pos, heading: ctx.heading, speed: ctx.speed ?? 0, crushTier: crushTier(a), ab: ctx.abilities, air: a.air.up,
   // Out of hearts on the scooter: it's over, nothing more to lose.
   safe: () => f.invulnSec > 0 || a.hearts <= 0,
   hurtYou: () => {
@@ -229,7 +236,7 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
     pushFx(a.fx, { k: 'shoot', pos: { x: ctx.pos.x + Math.cos(ctx.heading) * MUZZLE_M, y: ctx.pos.y + Math.sin(ctx.heading) * MUZZLE_M }, dir: ctx.heading });
   }
   // Goo flies in ≤ 1 m steps: it splats on buildings and shooters.
-  const overRoofs = anyAbove(f.enemies, ctx.pos);
+  const above = a.air.up, overRoofs = anyAbove(f.enemies, ctx.pos);
   a.shots = a.shots.filter(s => {
     let travel = Math.min(SHOT_SPEED * dt, s.leftM);
     s.leftM -= travel;
@@ -237,7 +244,9 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
       const st = Math.min(1, travel); travel -= st;
       s.pos = { x: s.pos.x + s.dir.x * st, y: s.pos.y + s.dir.y * st }; s.flownM += st;
       // Goo flies on over a roof while something flies near you, but then it can only hit that.
-      if (overRoofs && s.flownM > CLEAR_M && solid(s.pos)) s.high = true;
+      // From the air it passes over everything and hits whatever it meets.
+      if (above) s.high = false;
+      else if (overRoofs && s.flownM > CLEAR_M && solid(s.pos)) s.high = true;
       else if (s.flownM > CLEAR_M && solid(s.pos)) { pushFx(a.fx, { k: 'splash', pos: { ...s.pos }, dir: Math.atan2(s.dir.y, s.dir.x) }); return false; }
       if (!s.high && (shootRocket(f, s.pos) || shootMine(f, s.pos))) return false;
       const mon = s.high ? undefined : monsterAt(a, s.pos);
@@ -263,7 +272,7 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
     while (travel > 0) {
       const st = Math.min(1, travel); travel -= st;
       m.pos = { x: m.pos.x + m.dir.x * st, y: m.pos.y + m.dir.y * st };
-      if ((solid(m.pos) && !overAir) || f.enemies.some(x => dist(x.pos, m.pos) <= bodyR(x)) || monsterAt(a, m.pos)) { blast(a, f, m.pos, MISSILE_R, MISSILE_DMG, street); return false; }
+      if ((solid(m.pos) && !overAir && !above) || f.enemies.some(x => dist(x.pos, m.pos) <= bodyR(x)) || monsterAt(a, m.pos)) { blast(a, f, m.pos, MISSILE_R, MISSILE_DMG, street); return false; }
     }
     if (m.leftM <= 0) { blast(a, f, m.pos, MISSILE_R, MISSILE_DMG, street); return false; }
     return true;

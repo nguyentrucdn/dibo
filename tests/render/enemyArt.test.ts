@@ -21,7 +21,7 @@ describe('warnings for the new enemies', () => {
     expect(tricks({ kind: 'boomBug', fuse: 1 })).toBeGreaterThan(0); expect(tricks({ kind: 'beetle', face: 1 })).toBeGreaterThan(0);
     expect(tricks({ kind: 'frog', hop: { from: { x: 0, y: 0 }, to: { x: 9, y: 0 }, leftSec: 0.3 } })).toBeGreaterThan(0);
     for (const dig of [undefined, { state: 'under', sec: 1 }, { state: 'rise', sec: 0.5 }, { state: 'up', sec: 1 }] as const) expect(tricks({ kind: 'mole', dig })).toBeGreaterThan(0);
-    expect(tricks({ kind: 'witch', brew: { leftSec: 1, kind: 'slime', pos: { x: 20, y: 9 }, skin: 0 } })).toBeGreaterThan(0); expect(tricks({ kind: 'witch' })).toBe(0);
+    expect(tricks({ kind: 'witch', brew: { leftSec: 1, kind: 'slime', pos: { x: 20, y: 9 }, skin: 0 } })).toBeGreaterThan(0); expect(tricks({ kind: 'witch' })).toBe(0); expect(tricks({ wings: true })).toBeGreaterThan(0);
     for (const o of [{}, { kind: 'boomBug' }, { kind: 'beetle' }, { kind: 'frog' }] as const) expect(tricks(o)).toBe(0);
   });
   it('a revving Rammer’s path, a rocket and a shield are drawn; today’s machines add nothing', () => {

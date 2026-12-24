@@ -61,7 +61,7 @@ describe('Survival with the arsenal', () => {
     expect(crates).toHaveLength(1);
     expect(d(crates[0].pos, p)).toBeLessThanOrEqual(200 + 1e-6);
   });
-  it('an upgrade crate appears after 75 s, only one at a time, none on the MBT', () => {
+  it('an upgrade crate appears after 75 s, only one at a time, none on the Gunship', () => {
     const s = fresh(), q = s.quest, a = q.arsenal!;
     a.tierSec = 74; tickFor(q, s.vehicle.pos, 0.5);
     expect(a.items.filter(i => i.kind === 'upgrade')).toHaveLength(0);
@@ -72,7 +72,7 @@ describe('Survival with the arsenal', () => {
     tickFor(q, s.vehicle.pos, 3);
     expect(a.items.filter(i => i.kind === 'upgrade')).toHaveLength(1);
     expect(goalArrows(s).some(r => r.role === 'upgrade')).toBe(true);
-    setTier(a, 3); a.items = []; a.tierSec = 200;
+    setTier(a, 4); a.items = []; a.tierSec = 200;
     tickFor(q, s.vehicle.pos, 2);
     expect(a.items.filter(i => i.kind === 'upgrade')).toHaveLength(0);
   });

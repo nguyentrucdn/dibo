@@ -1,3 +1,4 @@
+import { FLIGHT } from './flight';
 import { hullAt } from './hull';
 import { roadAt, surfaceAt } from '../map/spatial';
 import type { Vec2 } from '../map/types';
@@ -73,6 +74,14 @@ export function startRun(env: QuestEnv, fog: Fog, seed: number, kind: QuestKind,
   };
 }
 
+/** The helicopter takes itself to `to`, a street, whatever you press. */
+function glide(s: RunState, to: Vec2, dt: number) {
+  const { pos, heading } = s.vehicle, dx = to.x - pos.x, dy = to.y - pos.y, m = Math.hypot(dx, dy), st = Math.min(m, FLIGHT.glideSpeed * dt);
+  if (m < 1e-6) return;
+  const turn = Math.atan2(dy, dx) - heading;
+  s.vehicle = { pos: { x: pos.x + (dx / m) * st, y: pos.y + (dy / m) * st }, heading: heading + Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 6), speed: Math.min(FLIGHT.glideSpeed, m * 4), wobbleSec: 0 };
+}
+
 export const isOver = (s: RunState) => s.quest.over !== false;
 export const activeStops = (s: RunState): Stop[] => s.quest.stops.filter(st => st.status === 'active');
 
@@ -98,9 +107,10 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
   let bumped = false;
   const w = WEATHER[s.weather.kind];
   const qm = def.mods?.(s.quest);
-  const mods = { grip: w.grip * (qm?.grip ?? 1), speedMul: w.speedMul * (qm?.speedMul ?? 1) };
+  const mods = { grip: w.grip * (qm?.grip ?? 1), speedMul: w.speedMul * (qm?.speedMul ?? 1), ...(qm?.air ? { air: true } : {}) };
+  if (qm?.glide) glide(s, qm.glide, dt);
   let dashLeft = ab?.dashSec ?? 0;
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < n && !qm?.glide; i++) {
     if (ab && dashLeft > 0) {
       const h = Math.min(dt / n, dashLeft), d = stepVehicle(s.vehicle, input, h, env.index, { ...mods, dash: ABILITY.dash.speed });
       s.vehicle = d.v;
@@ -119,7 +129,7 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
   let shot = false;
   if (s.quest.enemies) {
     const v = s.vehicle, solid = (p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
-    shot = stepEnemies(s.quest.enemies, dt, v.pos, { x: Math.cos(v.heading) * v.speed, y: Math.sin(v.heading) * v.speed }, solid, hullAt(v.pos, v.heading), ab, s.quest.enemies.enemies.some(e => e.kind === 'rammer' || e.kind === 'minelayer') ? roadGraph(env.map) : undefined).hit;
+    shot = stepEnemies(s.quest.enemies, dt, v.pos, { x: Math.cos(v.heading) * v.speed, y: Math.sin(v.heading) * v.speed }, solid, hullAt(v.pos, v.heading), ab, s.quest.enemies.enemies.some(e => e.kind === 'rammer' || e.kind === 'minelayer') ? roadGraph(env.map) : undefined, !!qm?.air).hit;
     if (shot) {
       mood += SHOT_MOOD; s.vehicle = { ...s.vehicle, wobbleSec: SHOT_WOBBLE_SEC };
       // Delivery quests: a heart per hit, knocked out at none (Survival and Breakthrough count their own hearts).

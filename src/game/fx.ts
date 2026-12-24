@@ -29,6 +29,9 @@ export type Fx =
   | { k: 'rocket'; pos: Vec2; dir: number }
   | { k: 'rocketDown'; pos: Vec2 }
   | { k: 'shielded'; pos: Vec2 }
+  /** You take off, and touch down again. */
+  | { k: 'takeOff'; pos: Vec2 }
+  | { k: 'touchDown'; pos: Vec2 }
   /** The ground shakes over a Mole, it bursts out, and a Swamp witch brings a monster back. */
   | { k: 'rumble'; pos: Vec2 }
   | { k: 'burstOut'; pos: Vec2 }

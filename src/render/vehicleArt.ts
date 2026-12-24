@@ -69,3 +69,15 @@ export const IFV_SVG = open + grad('body', '#c5cf9a', '#7d8a4e', '#4b5530') + gr
   '<circle cx="54" cy="58" r="4" fill="#4b5530" stroke="#2c3319" stroke-width="1.5"/>' +
   '<circle cx="114" cy="44" r="3" fill="#fffde7" stroke="#8a6d00" stroke-width="1.2"/><circle cx="114" cy="84" r="3" fill="#fffde7" stroke="#8a6d00" stroke-width="1.2"/>' +
   '</svg>';
+
+/** Your helicopter: a round orange-and-white rescue chopper, clearly not the enemy's; its rotor spins on its own. */
+export const COPTER_SVG = open + grad('body', '#ffcc80', '#ff7a1a', '#b84a00') + glass + '</defs>' +
+  '<path d="M48 58 L10 60 L10 68 L48 70 Z" fill="#fff" stroke="#7a3200" stroke-width="3" stroke-linejoin="round"/><rect x="6" y="46" width="9" height="36" rx="4" fill="#ff7a1a" stroke="#7a3200" stroke-width="3"/>' +
+  '<path d="M46 32 L88 32 M46 96 L88 96" stroke="#455a64" stroke-width="6" stroke-linecap="round"/><path d="M58 32 L58 96 M78 32 L78 96" stroke="#455a64" stroke-width="5"/>' +
+  '<ellipse cx="74" cy="64" rx="40" ry="26" fill="url(#body)" stroke="#7a3200" stroke-width="4"/>' +
+  '<path d="M42 50 Q36 64 42 78 L58 86 Q50 64 58 42 Z" fill="#fff" opacity="0.95"/>' +
+  '<path d="M88 45 Q112 50 112 64 Q112 78 88 83 Q95 64 88 45 Z" fill="url(#glass)" stroke="#263238" stroke-width="3" stroke-linejoin="round"/>' +
+  '<rect x="92" y="24" width="18" height="7" rx="3" fill="#37474f"/><rect x="92" y="97" width="18" height="7" rx="3" fill="#37474f"/><circle cx="68" cy="64" r="8" fill="#37474f" stroke="#14191c" stroke-width="2.5"/></svg>';
+export const ROTOR_SVG = open + '</defs>' +
+  [0, 90].map(a => `<rect x="4" y="60" width="120" height="8" rx="4" fill="#37474f" opacity="0.82" transform="rotate(${a} 64 64)"/><path d="M6 64 L18 64 M110 64 L122 64" stroke="#fff" stroke-width="5" transform="rotate(${a} 64 64)"/>`).join('') +
+  '<circle cx="64" cy="64" r="62" fill="#90a4ae" opacity="0.13"/><circle cx="64" cy="64" r="6" fill="#eceff1" stroke="#14191c" stroke-width="2"/></svg>';

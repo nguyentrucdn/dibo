@@ -7,7 +7,7 @@ export type DriveInput = { throttle: number; steer: number };
  * `fly`: pass over buildings and water (a bat monster in flight). `dash`: go straight ahead at exactly this speed (m/s),
  * whatever the surface or the stick; a wall stops it dead, without a wobble.
  */
-export type Modifiers = { grip: number; speedMul: number; fly?: boolean; dash?: number };
+export type Modifiers = { grip: number; speedMul: number; fly?: boolean; dash?: number; /** Your helicopter: flies, at full speed whatever is below. */ air?: boolean };
 
 export const MAX_SPEED = 20;        // m/s on road (~72 km/h)
 export const OFFROAD_MUL = 0.4;
@@ -42,7 +42,7 @@ export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index:
   const pos = { ...v.pos };
 
   const surface = surfaceAt(index, pos);
-  const cap = MAX_SPEED * mods.speedMul * (surface === 'offroad' ? OFFROAD_MUL : 1);
+  const cap = MAX_SPEED * mods.speedMul * (surface === 'offroad' && !mods.air ? OFFROAD_MUL : 1);
 
   // Longitudinal
   if (throttle > 0) {
@@ -65,7 +65,7 @@ export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index:
   heading += steer * TURN_RATE * mods.grip * turnScale * dt;
 
   // Street assist: when the player isn't steering, ease the heading onto the street's direction.
-  if (!dash && Math.abs(steer) < 0.1 && Math.abs(speed) > 1) {
+  if (!dash && !mods.air && Math.abs(steer) < 0.1 && Math.abs(speed) > 1) {
     const r = roadAt(index, pos);
     if (r) {
       const along = Math.atan2(r.dir.y, r.dir.x);
@@ -82,7 +82,7 @@ export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index:
   let bumped = false, scraped = false;
   const solid = (s: string) => s === 'building' || s === 'water';
   // The edge of the map stops everyone, flying or not: past it there's nothing drawn.
-  const blocked = (q: Vec2) => !insideWorld(index, q) || (!mods.fly && solid(surfaceAt(index, q)));
+  const blocked = (q: Vec2) => !insideWorld(index, q) || (!mods.fly && !mods.air && solid(surfaceAt(index, q)));
   // If we're already inside something solid (bad spawn, map overlap), let the scooter drive out.
   const stuck = solid(surface) || !insideWorld(index, pos);
   for (let i = 0; i < steps; i++) {

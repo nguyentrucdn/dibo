@@ -18,7 +18,7 @@ function arc(g: G, p: Vec2, r: number, from: number, to: number, n: number) {
 const ring = (g: G, p: Vec2, r: number) => arc(g, p, r, 0, Math.PI * 2, r > 12 ? 36 : 20);
 
 /** A Rammer's path (while it revs, and what's left of it while it charges), rockets, and what a Shield tower protects. */
-export function drawNewEnemies(g: G, t: number, f: EnemyField, up: Vec2): void {
+export function drawNewEnemies(g: G, t: number, f: EnemyField, up: Vec2, aloft = false): void {
   for (const e of f.enemies) {
     if (e.kind === 'rammer' && e.ram) drawRam(g, t, e.pos, e.ram, up);
     if (e.heli && (e.heli.state === 'mark' || e.heli.state === 'run')) drawStrip(g, t, e.heli);
@@ -45,10 +45,12 @@ export function drawNewEnemies(g: G, t: number, f: EnemyField, up: Vec2): void {
   }
   for (const m of f.mines) {
     // Amber and blinking until it's live, then red with its reach round it; it fades in its last two seconds.
-    const { x, y } = m.pos, live = m.armSec <= 0, on = live ? Math.sin(t * 5 + m.id) > -0.3 : Math.floor(t * 8) % 2 === 0, a = Math.min(1, m.leftSec / 2), color = live ? RED : 0xffab00;
+    // While you fly they hang in the air, over their shadows.
+    const lift = aloft ? 2.5 + 0.4 * Math.sin(t * 3 + m.id) : 0, x = m.pos.x + up.x * lift, y = m.pos.y + up.y * lift, c = { x, y }, live = m.armSec <= 0, on = live ? Math.sin(t * 5 + m.id) > -0.3 : Math.floor(t * 8) % 2 === 0, a = Math.min(1, m.leftSec / 2), color = live ? RED : 0xffab00;
+    if (aloft) disc(g.fillStyle(0x000000, 0.25 * a), m.pos.x, m.pos.y, 1.5);
     if (live) disc(g.fillStyle(RED, (on ? 0.22 : 0.12) * a), x, y, NEW.minelayer.touchM + 1.4);
     g.lineStyle(0.7, 0x14191c, a);
-    for (let i = 0; i < 4; i++) { const p = ahead(m.pos, (i * Math.PI) / 4, 1.9), q = ahead(m.pos, (i * Math.PI) / 4 + Math.PI, 1.9); g.lineBetween(p.x, p.y, q.x, q.y); }
+    for (let i = 0; i < 4; i++) { const p = ahead(c, (i * Math.PI) / 4, 1.9), q = ahead(c, (i * Math.PI) / 4 + Math.PI, 1.9); g.lineBetween(p.x, p.y, q.x, q.y); }
     disc(disc(g.fillStyle(0x14191c, a), x, y, 1.5).fillStyle(0x546e7a, a), x, y, 1.15);
     disc(g.fillStyle(on ? color : 0x4a1010, a), x, y, 0.55);
   }
@@ -132,6 +134,12 @@ export function drawMonsterTricks(g: G, t: number, monsters: readonly Monster[],
       const half = NEW.beetle.armour / 2, r = 6.1 * MONSTERS.beetle.size;
       arc(g.lineStyle(1.5, 0x0d1538, 0.9), m.pos, r, m.face - half, m.face + half, 10);
       arc(g.lineStyle(0.8, 0x82b1ff, 1), m.pos, r, m.face - half, m.face + half, 10);
+    }
+    if (m.wings) {
+      // Little white wings, flapping.
+      const side = { x: -up.y, y: up.x }, flap = 1.6 + 1.6 * Math.sin(t * 16 + m.id), size = MONSTERS[m.kind].size, at = (s: number, u: number) => ({ x: m.pos.x + side.x * s * size + up.x * (u + 4), y: m.pos.y + side.y * s * size + up.y * (u + 4) });
+      g.fillStyle(0xffffff, 0.95).lineStyle(0.4, 0x5d6d7e, 1);
+      for (const s of [1, -1]) { const w = [at(3.4 * s, 0), at(7.4 * s, flap + 1.6), at(8 * s, flap - 0.6), at(6.2 * s, flap - 1.6), at(3.6 * s, -1.6)]; g.fillPoints(w, true).strokePoints(w, true); }
     }
     if (m.kind === 'mole') drawMole(g, t, m, up);
     if (m.brew) {

@@ -19,6 +19,8 @@ export type Monster = { id: number; kind: MonsterKind; pos: Vec2; hp: number; ne
   leapt?: { goal: Vec2; leftM: number };
   /** A Boom bug's burning fuse (s left), where a Beetle's armour faces (rad), and how long a Splitter's small ones can't hurt you. */
   fuse?: number; face?: number; harmlessSec?: number;
+  /** Flying: you are in the air (Survival), or it hasn't got back to a street since. */
+  wings?: boolean;
   /** What a Mole is doing, and for how long it has (`last`: it has come up its last time before the castle). */
   dig?: { state: 'under' | 'rise' | 'up'; sec: number; last?: boolean };
   /** What a Swamp witch is bringing back, and whether a monster is one it brought back. */
@@ -128,7 +130,7 @@ export interface QuestDef {
   /** Crashes and chaos cost no seconds (races time real driving). */
   noTimePenalties?: boolean;
   /** Driving changes for this quest (multiplied with the weather's). */
-  mods?(q: QuestState): { speedMul: number; grip: number };
+  mods?(q: QuestState): { speedMul: number; grip: number; /** You're flying; `glide`: by itself, to there. */ air?: boolean; glide?: Vec2 | null };
   /** Arriving anywhere doesn't count yet. */
   locked?(q: QuestState): boolean;
   /** Stop radius in metres (default ARRIVE_M). */

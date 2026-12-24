@@ -4,7 +4,7 @@ import { NEW } from './newEnemies';
 import { CHASE_REACH_M, stepOnRoads, type RoadGraph } from './quests/roadGraph';
 
 /** `solid`: where buildings and water are. `target`: you, or the decoy it has fallen for. */
-export type RamCtx = { target: Vec2; roads: RoadGraph; solid: (p: Vec2) => boolean };
+export type RamCtx = { target: Vec2; roads: RoadGraph; solid: (p: Vec2) => boolean; /** You're flying, so it flies straight at you. */ air?: boolean };
 
 /** Whether nothing solid stands between two points (checked every 2 m). */
 function clearLine(a: Vec2, b: Vec2, solid: (p: Vec2) => boolean): boolean {
@@ -19,7 +19,7 @@ export function stallRammer(e: Enemy, pushFrom?: Vec2): void {
     const d = Math.hypot(e.pos.x - pushFrom.x, e.pos.y - pushFrom.y) || 1;
     e.pos = { x: e.pos.x + ((e.pos.x - pushFrom.x) / d) * NEW.rammer.pushM, y: e.pos.y + ((e.pos.y - pushFrom.y) / d) * NEW.rammer.pushM };
   }
-  e.ram = { state: 'stall', leftSec: NEW.rammer.stallSec, dir: e.ram?.dir ?? 0, leftM: 0, next: -1 };
+  e.ram = { state: 'stall', leftSec: NEW.rammer.stallSec, dir: e.ram?.dir ?? 0, leftM: 0, next: -1, ...(e.ram?.flew ? { flew: true } : {}) };
 }
 
 /**
@@ -31,6 +31,11 @@ export function stepRammer(e: Enemy, dt: number, c: RamCtx): boolean {
   const dx = c.target.x - e.pos.x, dy = c.target.y - e.pos.y;
   if (r.state === 'drive') {
     if (Math.hypot(dx, dy) <= N.revAtM && clearLine(e.pos, c.target, c.solid)) { r.state = 'rev'; r.leftSec = N.revSec; r.dir = Math.atan2(dy, dx); return false; }
+    if (c.air) {
+      const m = Math.hypot(dx, dy) || 1, st = Math.min(m, N.speed * dt);
+      e.pos = { x: e.pos.x + (dx / m) * st, y: e.pos.y + (dy / m) * st }; r.dir = Math.atan2(dy, dx); r.next = -1; r.flew = true;
+      return false;
+    }
     const was = e.pos, walker = { pos: { ...e.pos }, next: r.next };
     stepOnRoads(c.roads, walker, c.target, N.speed, dt, CHASE_REACH_M);
     e.pos = walker.pos; r.next = walker.next;
