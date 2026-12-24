@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { CITIES } from '../../src/map/cities';
 import { WORLD_PLACES } from '../../src/game/travel';
-import { STYLE, oldTown, styleAt, type StyleId } from '../../src/render/sky/cityStyle';
+import { STYLE, oldTown, styleAt, type CityStyle, type StyleId } from '../../src/render/sky/cityStyle';
 import { FLY_M, TALLEST_M, buildingMeshes, heightOf } from '../../src/render/sky/houses';
 import { FAMOUS, famousAt, lookOf } from '../../src/render/sky/famous';
 import { LANDMARKS, Sights, landmarkShape } from '../../src/render/sky/landmarks';
@@ -58,6 +58,15 @@ describe('what each place’s houses look like', () => {
     const c = mid('hoi-an-ancient-town'), old = oldTown('hoian', c)!; expect(old({ x: 0, y: 0 })).toBe(true); expect(old({ x: 1500, y: 0 })).toBe(false); expect(oldTown('hanoi', c)).toBeUndefined();
     const list = Array.from({ length: 60 }, (_, i) => box(`o${i}`, 5, 14)), a = buildingMeshes(list, fan, STYLE.hoian), b = buildingMeshes(list, fan, STYLE.hoian, { old: () => false });
     expect(a.roofs[1].index.length).toBeGreaterThan(600); expect(b.roofs[1].index.length).toBe(0); expect(b.roofs[2].index.length).toBeGreaterThan(0);
+  });
+  it('Đà Lạt: small pale houses close together under grey, slate and faded tile roofs; no half-timbered chalets', () => {
+    const st: CityStyle = STYLE.dalat, avg = (s: CityStyle) => Array.from({ length: 200 }, (_, i) => heightOf(box(`b${i}`, 6, 12), s)).reduce((a, b) => a + b) / 200;
+    expect(st.faces.filter(f => f.wall === 'timber')).toEqual([]); expect(st.packed).toBeGreaterThan(1); expect(avg(st)).toBeLessThan(avg(STYLE.hanoi) - 1.5);
+    const light = (hex: string) => [1, 3, 5].reduce((s, i) => s + parseInt(hex.slice(i, i + 2), 16), 0) / 3, walls = [st.walls, ...(st.houses ?? []).map(h => h.walls ?? [])].flat();
+    expect(walls.filter(w => light(w) < 195)).toEqual([]);
+    // Bright red roofs are the exception.
+    const roofs = [st.roofs, ...(st.houses ?? []).map(h => h.roofs ?? [])].flat(), bright = roofs.filter(r => parseInt(r.slice(1, 3), 16) - parseInt(r.slice(3, 5), 16) > 95);
+    expect(bright.length).toBeLessThan(roofs.length / 5);
   });
   it('every city on Travel the world has a look of its own, and something to see on the horizon where it has a sight', () => {
     const got = WORLD_PLACES.map(p => famousAt(p) ?? styleAt(p));

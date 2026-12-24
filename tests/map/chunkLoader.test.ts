@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { ChunkLoader, BACKOFF_SEC, FETCH_TIMEOUT_SEC } from '../../src/map/chunkLoader';
 import { createWorld } from '../../src/map/world';
-import { cellRect, cellBBox } from '../../src/map/chunks';
+import { cellRect, cellBBox, SKY_PREFETCH_M } from '../../src/map/chunks';
 import { makeProjection } from '../../src/map/project';
 import type { BBox, MapData } from '../../src/map/types';
 
@@ -20,11 +20,11 @@ const json = (map: MapData) => {
   ] };
 };
 
-function setup() {
+function setup(reachM?: number) {
   const world = createWorld(base());
   let t = 0;
   const calls: { bbox: BBox; resolve: (v: unknown) => void; reject: (e: unknown) => void }[] = [];
-  const loader = new ChunkLoader(world, bbox => new Promise((resolve, reject) => { calls.push({ bbox, resolve, reject }); }), () => t);
+  const loader = new ChunkLoader(world, bbox => new Promise((resolve, reject) => { calls.push({ bbox, resolve, reject }); }), () => t, reachM);
   return { world, loader, calls, tick: (s: number) => { t += s; }, flush: () => new Promise(r => setTimeout(r, 0)) };
 }
 const nearEast = { x: 510, y: 100 };   // 50 m inside the right edge, by cell (2,1)
@@ -43,6 +43,14 @@ describe('ChunkLoader', () => {
     expect(s.calls[0].bbox).toEqual(cellBBox(s.world.map, cellRect(s.world.grid, 2, 1)));
     s.loader.update(nearEast);
     expect(s.calls).toHaveLength(1);
+  });
+
+  it('3D Survival asks from farther off, before the edge comes into sight', () => {
+    const at = { x: 0, y: 100 };   // some 500 m from the edge
+    const usual = setup(), sky = setup(SKY_PREFETCH_M);
+    usual.loader.update(at); sky.loader.update(at);
+    expect(usual.calls).toHaveLength(0);
+    expect(sky.calls).toHaveLength(1);
   });
 
   it('applies a square and reports it once', async () => {

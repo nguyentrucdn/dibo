@@ -31,14 +31,14 @@ export class ChunkLoader {
   private quietUntil = -Infinity;
   private applied: AppliedChunk[] = [];
 
-  constructor(private world: World, private fetchChunk: FetchChunk, private now: () => number) {}
+  constructor(private world: World, private fetchChunk: FetchChunk, private now: () => number, private reachM = PREFETCH_M) {}
 
   update(pos: Vec2): void {
     if (this.disposed) return;
     const t = this.now();
     if (this.pending && t - this.pending.at > FETCH_TIMEOUT_SEC) { this.fail(this.pending.key); this.pending = null; }
     if (this.pending || t < this.quietUntil) return;
-    const next = cellsNear(this.world.grid, pos, PREFETCH_M)
+    const next = cellsNear(this.world.grid, pos, this.reachM)
       .find(c => !this.world.loaded.has(c.key));
     if (!next) return;
     const { key, cx, cy } = next, { world } = this, rect = cellRect(world.grid, cx, cy);

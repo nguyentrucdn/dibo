@@ -30,6 +30,7 @@ export type CityStyle = Build & {
   /** The ground between houses, where it isn't bare. */
   ground?: string; trees: [TreeKind, number][]; /** Share of the traffic that is on two wheels. */ bikes: number; lanterns?: true;
   /** Power poles with bundles of wires, street stalls under parasols, and what floats on the water. */ poles?: true; stalls?: true; boats?: 'sampan' | 'swan' | 'rowboat';
+  /** Where the map lacks houses: how many rows more to stand behind those along the streets. */ packed?: number;
   /** Hills on the horizon: how high (m), and how steep (0 rolling, 1 rocky peaks). */ hills?: [number, number];
 };
 
@@ -88,19 +89,23 @@ export const STYLE = {
     ],
     awnings: ['#e53935', '#00897b', '#fb8c00', '#1e63c4'], top: 'tank', trees: [['plane', 6], ['palm', 2], ['flame', 2]], bikes: 0.75, poles: true, stalls: true, boats: 'sampan',
   },
-  /** Hill villas: cream and pastel walls under steep red and slate roofs, among pines. */
+  /** After photos of the town: small white, cream and pastel houses close together all over the hills; flat roofs, grey tin, dark slate and faded orange tiles; pines between. */
   dalat: {
-    walls: ['#f5ead0', '#f6dcc0', '#e6e9df', '#f3d79a', '#dfe9e6', '#f2c9b4', '#fbf3e2'], roofs: ['#a83c30', '#8f3a34', '#4a6f8f', '#b5503a', '#4f7a66', '#7d868c'], kinds: [['gable', 5], ['hip', 2], ['flat', 2]], pitch: 0.42, floors: [2, 3], shop: 'sign', shops: 0.75, row: true, cover: 'tin', balconies: 0.75, canopy: 0.5, eave: 0.35,
-    faces: [f(WIDE, { balcony: '#9aa6ab', band: '#ffffff', frame: WHITE }), f(MID, { frame: WHITE, band: '#fffaf0' }), f(MID, { frame: '#5e3f2c', wall: 'timber' }), f(TALL, { shutter: '#7a4a30', frame: WHITE }), f(MID, { arch: true, wall: 'stone', frame: WHITE })],
+    walls: ['#f5f4ef', '#f4ecd8', '#f7f6f2', '#bfdcec', '#f6dd90', '#c4e3cd', '#f3c4b8', '#e4e6e5', '#f0d9b4'], roofs: ['#9aa1a2', '#878f93', '#aeb3b2', '#a3685a', '#55606b', '#6d8fa6', '#6f9080'], kinds: [['gable', 4], ['hip', 2], ['flat', 2]], pitch: 0.32, floors: [0, 3], shop: 'sign', shops: 0.65, row: true, cover: 'tin', balconies: 0.6, canopy: 0.5, eave: 0.35, deck: '#b9b6ae',
+    faces: [f(WIDE, { balcony: '#9aa6ab', band: '#ffffff', frame: WHITE }), f(MID, { frame: WHITE, band: '#fffaf0' }), f(MID, { frame: '#7a4a30' }), f(TALL, { shutter: '#7a4a30', frame: WHITE }), f(TALL, { frame: WHITE, arch: true })],
     houses: [
-      // The town: narrow houses stepping up the hills, under coloured tin.
-      { share: 6, max: 330, face: [0, 1, 3] },
-      // French villas: steep tiled roofs with deep eaves, half-timbered or shuttered, on a stone foot, a chimney.
-      { share: 3, max: 420, walls: ['#f7edd6', '#f3e3c0', '#f6d9a0', '#f1cdb6'], roofs: ['#b0492f', '#a5432e', '#8c4534'], ridge: '#7a3527', kinds: [['gable', 6], ['hip', 3]], pitch: 1.05, floors: [1, 1], cover: 'tiles', eave: 0.9, shops: 0.08, row: undefined, stone: true, chimney: '#8f6f5c', face: [2, 2, 3, 4], balconies: 0.25, vines: 0.4 },
-      // Hotels: tall and pale, with a skirt of red tiles round the roof.
-      { share: 6, min: 260, floors: [2, 4], kinds: [['hip', 2], ['flat', 1]], pitch: 0.6, cover: 'tiles', roofs: ['#b04c34', '#9c4030'], skirt: true, row: undefined, shops: 0.35, face: [0, 1, 3], balconies: 0.5, eave: 0.8 },
+      // The town: narrow, white and pastel, under tin or a flat roof with a tank.
+      { share: 7, max: 330, face: [0, 1, 1, 2] },
+      // Older homes: low and broad, a gentle roof of weathered orange-brown tiles with deep eaves.
+      { share: 4, max: 420, walls: ['#f3e6c4', '#f5efdf', '#efe0b8', '#f4f1e8'], roofs: ['#a9714f', '#9c654a', '#b27a55', '#946352'], kinds: [['hip', 5], ['gable', 3]], pitch: 0.52, floors: [0, 1], cover: 'tiles', eave: 0.9, shops: 0.15, row: undefined, stone: true, face: [2, 3], balconies: 0.35, vines: 0.3, canopy: 0 },
+      // Newer villas and guest houses: white, with a steep roof of dark slate.
+      { share: 2, max: 420, walls: ['#fbfaf6', '#f6f3ea', '#f3efe0'], roofs: ['#4b5058', '#565b62', '#5f5552'], kinds: [['gable', 5], ['hip', 2]], pitch: 0.85, floors: [1, 2], cover: 'slate', eave: 0.6, shops: 0.2, row: undefined, face: [1, 4], balconies: 0.5, canopy: 0 },
+      // The French villas: yellow plaster, brown shutters, steep tiles, a chimney.
+      { share: 1, min: 90, max: 420, walls: ['#f2d58c', '#f3dfa8'], roofs: ['#9c5642', '#8f5040'], kinds: [['hip', 1], ['gable', 1]], pitch: 0.95, floors: [1, 1], cover: 'tiles', eave: 0.8, shops: 0, row: undefined, stone: true, chimney: '#a08672', face: [3], balconies: 0.1, vines: 0.5, canopy: 0 },
+      // Hotels and schools: big, white and cream, rows of windows, some with tiles round the roof.
+      { share: 9, min: 300, walls: ['#f7f6f1', '#f5edd6', '#f3e7c6'], floors: [2, 4], kinds: [['hip', 2], ['flat', 1]], pitch: 0.5, cover: 'tiles', roofs: ['#a5604a', '#8a5a4c', '#5a5c62'], skirt: true, row: undefined, shops: 0.3, face: [1, 1, 4], balconies: 0.3, eave: 0.8 },
     ],
-    awnings: ['#b0413a', '#2f7d5e', '#d98e2b', '#2f5f9e'], top: 'tank', ground: '#a9bf74', trees: [['pine', 7], ['blossom', 3], ['round', 1]], bikes: 0.7, poles: true, stalls: true, boats: 'swan', hills: [130, 0],
+    awnings: ['#b0413a', '#2f7d5e', '#d98e2b', '#2f5f9e'], top: 'tank', ground: '#8fa468', trees: [['pine', 9], ['fir', 1], ['round', 2], ['blossom', 1]], bikes: 0.7, poles: true, stalls: true, boats: 'swan', hills: [130, 0], packed: 3,
   },
   /** Mekong delta: low bright shophouses, tin roofs in red and blue, palms. */
   cantho: {

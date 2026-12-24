@@ -178,8 +178,16 @@ export class SkyView {
   grow(pos: Vec2, all = false) {
     for (const s of this.squares) if (this.drawn.has(s.key) && gap(s.rect, pos) > DROP_M) this.drop(s.key);
     const near = this.squares.filter(s => !this.drawn.has(s.key) && gap(s.rect, pos) < SEE_M).sort((a, b) => gap(a.rect, pos) - gap(b.rect, pos));
-    for (const s of all ? near : near.slice(0, 1)) this.build(s);
+    // (Placing made-up houses and drawing them each take a while: one a frame.)
+    if (all) for (const s of near) this.build(s); else if (near.length && !this.fill(near[0])) this.build(near[0]);
     for (const p of this.greens.values()) { const m = gap(p.rect, pos), close = m < FINE_M && !this.light; p.fine.visible = close; p.far.visible = !close; p.small.visible = m < (this.light ? 50 : SMALL_M); }
+  }
+
+  /** Houses where the map has none, once for each square: coming back finds the same ones. Whether there was anything to do. */
+  private fill(s: Square): boolean {
+    if (!this.place.sparse || this.filled.has(s.key)) return false;
+    this.filled.add(s.key); s.buildings = [...s.buildings, ...fillLots(s.roads, p => p.x > s.rect.x0 && p.x < s.rect.x1 && p.y > s.rect.y0 && p.y < s.rect.y1 && this.place.open(p), [], this.style.packed)];
+    return true;
   }
 
   private build(s: Square) {
@@ -192,8 +200,7 @@ export class SkyView {
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2), groundLook(map, this.time, this.light0, glow)); floor.receiveShadow = true;
     floor.position.set((s.rect.x0 + s.rect.x1) / 2, 0, (s.rect.y0 + s.rect.y1) / 2); floor.userData.own = true;
     g.add(floor);
-    // (Once for each square: coming back finds the same houses.)
-    if (this.place.sparse && !this.filled.has(s.key)) { this.filled.add(s.key); s.buildings = [...s.buildings, ...fillLots(s.roads, p => p.x > s.rect.x0 && p.x < s.rect.x1 && p.y > s.rect.y0 && p.y < s.rect.y1 && this.place.open(p), [])]; }
+    this.fill(s);
     const { walls, shops, roofs, greens } = buildingMeshes(s.buildings, ring => THREE.ShapeUtils.triangulateShape(ring.map(p => new THREE.Vector2(p.x, p.y)), []), this.style, { street: facing(s.roads), old: this.place.old });
     const mesh = (m: Mesh, mat: THREE.Material) => {
       if (!m.index.length) return;

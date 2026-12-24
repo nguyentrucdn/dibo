@@ -28,8 +28,8 @@ export function isSparse(map: Pick<MapData, 'areas' | 'bounds'>): boolean {
   for (const a of map.areas) { const m2 = Math.abs(area2(a.ring)) / 2; if (a.kind === 'building') built += m2; else open += m2; }
   return built < SPARSE * (all - Math.min(open, all * 0.6));
 }
-/** Made-up houses along streets, front to the street, wherever `free` says there is nothing. `taken`: the middles of those already there (added to). They are only for show. */
-export function fillLots(roads: MapData['roads'], free: (p: Vec2) => boolean, taken: Vec2[]): Area[] {
+/** Made-up houses along streets, front to the street, wherever `free` says there is nothing. `taken`: the middles of those already there (added to). They are only for show. `packed`: how many more rows stand behind, as in a crowded town. */
+export function fillLots(roads: MapData['roads'], free: (p: Vec2) => boolean, taken: Vec2[], packed = 0): Area[] {
   const out: Area[] = [];
   for (const r of roads) {
     if (r.cls === 'alley') continue;
@@ -43,6 +43,31 @@ export function fillLots(roads: MapData['roads'], free: (p: Vec2) => boolean, ta
         // One in nine stays a garden.
         if (hash(`${id}g`) > 0.11 && [mid, ...ring, at(m, near + deep / 2), at(m + w, near + deep / 2)].every(free) && !taken.some(t => Math.hypot(t.x - mid.x, t.y - mid.y) < (Math.hypot(w, deep) + 9) / 2 * (Math.abs((t.x - mid.x) * u.y - (t.y - mid.y) * u.x) < 2.5 ? 0.5 : 1))) { taken.push(mid); out.push({ id, kind: 'building', ring }); }
         m += w + (hash(`${id}w`) < 0.25 ? 2 : 0.15);
+      }
+    }
+  }
+  return packed ? fillBehind(roads, free, out, packed) : out;
+}
+/** Whether two four-cornered houses stand clear of each other: some wall of one has the other wholly on its far side. */
+const apart = (a: Vec2[], b: Vec2[]) => [[a, b], [b, a]].some(([r, o]) => r.some((p, i) => { const q = r[(i + 1) % 4], n = { x: q.y - p.y, y: p.x - q.x }, k = Math.sign((r[(i + 2) % 4].x - p.x) * n.x + (r[(i + 2) % 4].y - p.y) * n.y); return o.every(v => ((v.x - p.x) * n.x + (v.y - p.y) * n.y) * k < 0); }));
+/** Smaller houses in rows behind those along the streets, and along the alleys, a little askew. */
+function fillBehind(roads: MapData['roads'], free: (p: Vec2) => boolean, front: Area[], rows: number): Area[] {
+  const CELL = 20, cells = new Map<string, Vec2[][]>(), out = [...front], key = (p: Vec2, i = 0, j = 0) => `${Math.floor(p.x / CELL) + i},${Math.floor(p.y / CELL) + j}`, midOf = (r: Vec2[]) => ({ x: (r[0].x + r[2].x) / 2, y: (r[0].y + r[2].y) / 2 });
+  const keep = (r: Vec2[]) => { const k = key(midOf(r)), l = cells.get(k); if (l) l.push(r); else cells.set(k, [r]); };
+  for (const a of front) keep(a.ring);
+  for (let row = 0; row <= rows; row++) for (const r of roads) {
+    if (row === 0 && r.cls !== 'alley') continue;
+    for (let i = 0; i + 1 < r.pts.length; i++) {
+      const a = r.pts[i], b = r.pts[i + 1], len = Math.hypot(b.x - a.x, b.y - a.y); if (len < 6) continue;
+      const u = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+      for (const s of [1, -1]) for (let m = 0.5, k = 0; ; k++) {
+        const id = `back${Math.round(a.x * 10)},${Math.round(a.y * 10)},${s},${row},${k}`, w = 5 + hash(id) * 4, deep = 7 + hash(`${id}d`) * 4.5; if (m + w > len) break;
+        const near = r.widthM / 2 + 1.6 + (row ? 15 + (row - 1) * 13 : 0) + hash(`${id}n`) * 2, t = (hash(`${id}t`) - 0.5) * 0.24, c = Math.cos(t), z = Math.sin(t), mid = { x: m + w / 2, y: near + deep / 2 };
+        const at = (x: number, y: number) => { const X = mid.x + (x * c - y * z), Y = mid.y + (x * z + y * c); return { x: a.x + u.x * X - u.y * Y * s, y: a.y + u.y * X + u.x * Y * s }; };
+        const W = w / 2, D = deep / 2, ring = [at(-W, -D), at(W, -D), at(W, D), at(-W, D)], wide = [at(-W - 0.6, -D - 0.6), at(W + 0.6, -D - 0.6), at(W + 0.6, D + 0.6), at(-W - 0.6, D + 0.6)];
+        // One in six leaves room for a garden and its trees.
+        if (hash(`${id}g`) > 0.16 && [-1, 0, 1].every(x => [-1, 0, 1].every(y => (cells.get(key(at(0, 0), x, y)) ?? []).every(o => apart(wide, o)))) && [at(0, 0), ...wide, at(-W, 0), at(W, 0), at(0, -D), at(0, D)].every(free)) { keep(ring); out.push({ id, kind: 'building', ring }); }
+        m += w + 1 + hash(`${id}w`) * 1.6;
       }
     }
   }

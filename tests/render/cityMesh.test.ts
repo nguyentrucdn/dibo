@@ -61,6 +61,18 @@ describe('streets with no houses on the map', () => {
     expect(c.filter(p => p.y > 0).length).toBeGreaterThan(12); expect(c.filter(p => p.y < 0).length).toBeGreaterThan(12);
     expect(fillLots([road([{ x: 0, y: 0 }, { x: 200, y: 0 }])], () => true, [])).toEqual(fillLots([road([{ x: 0, y: 0 }, { x: 200, y: 0 }])], () => true, []));
   });
+  it('in a crowded town the land behind is built on too: more rows, none on a street or on another house', () => {
+    const roads = [road([{ x: 0, y: 0 }, { x: 200, y: 0 }]), road([{ x: 100, y: -80 }, { x: 125, y: 80 }]), road([{ x: 0, y: 60 }, { x: 200, y: 75 }], 'alley')];
+    const off = (p: Vec2) => roads.every(r => { const [a, b] = r.pts, l = Math.hypot(b.x - a.x, b.y - a.y); return Math.abs((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / l > 3.4; });
+    const one = fillLots(roads, off, []), many = fillLots(roads, off, [], 3);
+    expect(many.length).toBeGreaterThan(one.length * 1.8); expect(many.slice(0, one.length)).toEqual(one); expect(fillLots(roads, off, [], 3)).toEqual(many);
+    expect(many.flatMap(l => l.ring).filter(p => !off(p))).toEqual([]);
+    // A house behind overlaps no other (tried at points all over it).
+    const within = (p: Vec2, r: Vec2[]) => { const s = r.map((a, i) => { const b = r[(i + 1) % 4]; return Math.sign((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)); }); return s.every(v => v === s[0]); };
+    const spots = (r: Vec2[]) => [0.02, 0.35, 0.65, 0.98].flatMap(u => [0.02, 0.35, 0.65, 0.98].map(v => ({ x: r[0].x + (r[1].x - r[0].x) * u + (r[3].x - r[0].x) * v, y: r[0].y + (r[1].y - r[0].y) * u + (r[3].y - r[0].y) * v })));
+    const clash = many.slice(one.length).filter(a => many.some(b => b !== a && (spots(a.ring).some(p => within(p, b.ring)) || spots(b.ring).some(p => within(p, a.ring)))));
+    expect(clash.map(a => a.id)).toEqual([]);
+  });
   it('but nothing where there is no room, and only where the map really is short of houses', () => {
     expect(fillLots([road([{ x: 0, y: 0 }, { x: 200, y: 0 }])], () => false, [])).toEqual([]);
     const full = Array.from({ length: 40 }, (_, i) => box(`f${i}`, (i % 8) * 12 - 45, Math.floor(i / 8) * 18 - 45, 9, 15)), bounds = { w: 100, h: 100 };

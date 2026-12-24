@@ -14,6 +14,7 @@ import { applyRun, recordSurvival, writeSave } from '../game/save';
 import { isOver, startRun, stepRun, type RunState } from '../game/run';
 import { loadedSpecial } from '../game/weaponData';
 import { ChunkLoader } from '../map/chunkLoader';
+import { SKY_PREFETCH_M } from '../map/chunks';
 import { fetchOverpass } from '../map/places';
 import { pointInRing, streetNameAt, surfaceAt } from '../map/spatial';
 import { createWorld } from '../map/world';
@@ -69,7 +70,7 @@ export class SkyScene extends Phaser.Scene {
     const world = createWorld(ctx.map), calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     this.warp = new TimeWarp(!calm);
     this.env = { map: world.map, index: world.index, featured: new Set(), level: ctx.save.level };
-    this.loader = new ChunkLoader(world, b => fetchOverpass(b, { maxAttempts: 1 }), () => this.time.now / 1000);
+    this.loader = new ChunkLoader(world, b => fetchOverpass(b, { maxAttempts: 1 }), () => this.time.now / 1000, SKY_PREFETCH_M);
     this.state = startRun(this.env, ctx.fog, (Date.now() ^ (Math.random() * 1e9)) >>> 0, 'sky');
     this.state.quest.counters.high = ctx.save.skyHigh?.[ctx.city.id] ?? 0;
     music.play(trackFor('sky'));
