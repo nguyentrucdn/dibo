@@ -68,7 +68,7 @@ export type Enemy = {
   lay?: Lay;
 };
 export type BulletKind = 'bolt' | 'pellet' | 'snipe';
-export type Bullet = { kind: BulletKind; pos: Vec2; vel: Vec2; r: number; leftM: number; flownM: number };
+export type Bullet = { kind: BulletKind; pos: Vec2; vel: Vec2; r: number; leftM: number; flownM: number; /** A sky monster's: what it looks like. */ look?: 'fire' | 'spark' | 'ray' };
 /** A catapult melon in the air: it lands on `to` when `leftSec` runs out. */
 export type Melon = { from: Vec2; to: Vec2; leftSec: number };
 /** `graceSec`: nobody fires until it runs out (a run's first seconds, so you can get going). */

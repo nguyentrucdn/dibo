@@ -3,10 +3,14 @@ import { ABILITY, dashing, deflecting } from '../../game/abilities';
 import { rideAt, tierDef, type Arsenal, type ArsItemKind } from '../../game/arsenal';
 import { isBig } from '../../game/bosses';
 import { UFO } from '../../game/flight';
+import { outOfReach } from '../../game/monsterTricks';
 import { MELON_SEC, ZAP_HALF_W, type Enemy } from '../../game/enemies';
 import type { Fx } from '../../game/fx';
 import { skinOf } from '../../game/looks';
-import type { Monster } from '../../game/quests/types';
+import { MONSTERS } from '../../game/battle/battle';
+import type { MonsterKind } from '../../game/quests/types';
+import { SKY, isSkyKind } from '../../game/skyMonsters';
+import type { StreetMonster } from '../../game/streetMonsters';
 import type { RunState } from '../../game/run';
 import { WEAPON } from '../../game/weaponData';
 import { dronesAt } from '../../game/weapons';
@@ -15,11 +19,12 @@ import type { Vec2 } from '../../map/types';
 import { drawGround } from '../drawMap';
 import type { LatLon } from '../../map/types';
 import { MAP_COLORS } from '../mapStyle';
-import { monsterDataUri, monsterTexture } from '../monsterArt';
+import { monsterColor } from '../monsterArt';
 import { Aircraft, freeAircraft } from './aircraft';
 import { Pool, Puffs, picture } from './bits';
 import { alongStreet, driveAlong, facing, fillLots, type Square } from './cityMesh';
 import { FLY_M, buildingMeshes, type Green, type Mesh } from './houses';
+import { MONSTER_LOOKS, Monster3D, freeMonsters, partsOf } from './monsters3d';
 import { bikeShape, carShape, leafLook, propShape, treeShape, walkerShape } from './nature';
 import { sceneryOf, type Tree } from './scenery';
 import type { CityStyle } from './cityStyle';
@@ -39,6 +44,8 @@ const CAR_COLORS = [0xe53935, 0xfdd835, 0xeceff1, 0x1e88e5, 0x43a047, 0xfb8c00, 
 const CAM = { back: 24, up: 12.5, ahead: 60, down: 4 };
 const AIM_M = 60, AIM_RAD = 0.16;
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
+/** How big each monster is drawn, times its size in the rules (3 if not here): the winged ones are mostly wings. */
+const HEFT: Partial<Record<MonsterKind, number>> = { dragon: 2.3, phoenix: 2.3, gargoyle: 2.7, bat: 2.7, jelly: 2.8 };
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const gap = (r: Square['rect'], p: Vec2) => Math.hypot(Math.max(r.x0 - p.x, 0, p.x - r.x1), Math.max(r.y0 - p.y, 0, p.y - r.y1));
 const pointer = (v: Vec2, heading: number) => Math.abs(wrap(Math.atan2(v.y, v.x) - heading));
@@ -69,8 +76,7 @@ export class SkyView {
   private chunkPool = new Pool(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), 90);
   private chunks: { p: THREE.Vector3; v: THREE.Vector3; spin: number; size: number; age: number; color: number }[] = [];
   private machines = new Map<number, Shown>();
-  private monsters = new Map<number, { sprite: THREE.Sprite; y: number }>();
-  private monsterTex = new Map<string, THREE.Texture>();
+  private monsters = new Map<number, { body: Monster3D; y: number; dir: number; hp: number; hurt: number; lean: number; /** How high its head has been, for a Serpent's body. */ ys: number[]; color: number }>();
   private items = new Map<number, THREE.Sprite>();
   /** The aircraft on offer: the real thing, turning, with its name. */
   private offers = new Map<number, { craft: Aircraft; name: THREE.Sprite }>();
@@ -158,6 +164,15 @@ export class SkyView {
   private fov() { const a = this.W / this.H; return a >= 1.1 ? 60 : Math.min(86, (2 * Math.atan(Math.tan(0.52) / Math.max(0.4, a) * 0.8) * 180) / Math.PI); }
 
   add(squares: Square[]) { this.squares.push(...squares); }
+
+  private warm: Monster3D[] = [];
+  /** Makes every monster ready while the game is loading, so that none makes it stutter when it first turns up. */
+  warmUp() {
+    for (const k of MONSTER_LOOKS) partsOf(k);
+    // (Kept until the view closes: throwing them away would throw their shaders away too.)
+    this.warm = [new Monster3D('slime', 0), new Monster3D('dragon', 0)]; for (const m of this.warm) this.scene.add(m.root);
+    this.gl.compile(this.scene, this.cam); for (const m of this.warm) this.scene.remove(m.root);
+  }
 
   /** Draws the nearest missing square (one a frame, so flying stays smooth) and drops the far ones. `all`: everything in sight, before you start. */
   grow(pos: Vec2, all = false) {
@@ -255,11 +270,13 @@ export class SkyView {
     this.fly(run, dt, realDt);
     const target = this.target(run);
     this.showMachines(f.enemies, v.pos, dt, a);
-    this.showMonsters(a.monsters, dt);
+    this.showMonsters(a.monsters, v.pos, dt, a);
     this.showItems(a.items, a); this.showBeam(a, v.pos);
     this.traffic(v.pos, dt); this.debris(dt);
     // Their shots climb to you; yours dive to whatever is in front of you.
     for (const b of f.bullets) {
+      // A monster's own: fire, sparks, or a ray, all at your height.
+      if (b.look) { const c = { fire: 0xff6d00, spark: 0xfff176, ray: 0xff1744 }[b.look]; if (b.look === 'ray') this.dart(b.pos, FLY_M, Math.atan2(b.vel.y, b.vel.x), 11, 0.5, c); else { this.dot(b.pos.x, FLY_M, b.pos.y, b.look === 'fire' ? 1.25 + Math.sin(this.t * 25) * 0.15 : 0.6, b.look === 'fire' ? 0xffc107 : 0xffffff); this.glow.flash(b.pos.x, FLY_M, b.pos.y, b.look === 'fire' ? 7.5 : 4.5, c, 0.85); if (b.look === 'fire' && dt > 0 && !this.light) this.glow.add({ x: b.pos.x, y: FLY_M, z: b.pos.y, vy: 1, sec: 0.35, size: 2.4, color: 0xff3d00, alpha: 0.6 }); } continue; }
       const p = this.path(b, () => ({ y0: TOWER_M + 2, y1: FLY_M, m: Math.max(12, Math.hypot(b.pos.x - v.pos.x, b.pos.y - v.pos.y)) }));
       const y = this.yAt(p, b.flownM), c = b.kind === 'bolt' ? 0xff3d00 : b.kind === 'pellet' ? 0x00b8d4 : 0xaa00ff, len = b.kind === 'pellet' ? 1.4 : 3.6;
       this.dart(b.pos, y, Math.atan2(b.vel.y, b.vel.x), len, b.kind === 'pellet' ? 0.8 : 0.6, c);
@@ -370,7 +387,7 @@ export class SkyView {
       best = { pos, y, m };
     };
     for (const e of run.quest.enemies!.enemies) see(e.pos, muzzleY(e.kind, FLY_M), isBig(e) ? 6 : 3);
-    for (const m of a.monsters) see(m.pos, this.monsters.get(m.id)?.y ?? FLY_M, 3);
+    for (const m of a.monsters) if (!outOfReach(m)) see(m.pos, this.monsters.get(m.id)?.y ?? FLY_M, 3 * MONSTERS[m.kind].size);
     const t = best as { pos: Vec2; y: number; m: number } | null, r = this.reticle;
     r.visible = this.dead === 0;
     if (t) r.position.set(t.pos.x, t.y, t.pos.y); else r.position.set(v.pos.x + Math.cos(v.heading) * 48, FLY_M - 9, v.pos.y + Math.sin(v.heading) * 48);
@@ -409,33 +426,34 @@ export class SkyView {
     }
   }
 
-  private showMonsters(list: (Monster & { frozenSec?: number })[], dt: number) {
+  private showMonsters(list: StreetMonster[], me: Vec2, dt: number, a: Arsenal) {
     const live = new Set(list.map(m => m.id));
-    for (const [id, s] of this.monsters) if (!live.has(id)) { this.scene.remove(s.sprite); s.sprite.material.dispose(); this.monsters.delete(id); }
+    for (const [id, s] of this.monsters) if (!live.has(id)) {
+      const { x, y, z } = s.body.root.position; if (Math.hypot(x - me.x, z - me.y) < 150) { this.burst({ x, y: z }, y, 26, 15, s.color, 1.2, 0.6); this.wave({ x, y: z }, y, 8, s.color, 0.4); }
+      this.scene.remove(s.body.root, s.body.tail); s.body.dispose(); this.monsters.delete(id);
+    }
     for (const m of list) {
-      const skin = skinOf(m), key = monsterTexture(m.kind, skin);
-      let map = this.monsterTex.get(key);
-      if (!map) {
-        const el = document.createElement('canvas'); el.width = 256; el.height = 192; map = new THREE.CanvasTexture(el); map.colorSpace = THREE.SRGBColorSpace; this.monsterTex.set(key, map);
-        const img = new Image(), made = map;
-        img.onload = () => {
-          const c = el.getContext('2d')!;
-          // Wings: they are up here with you.
-          for (const s of [-1, 1]) { c.save(); c.translate(128 + s * 62, 84); c.scale(s, 1); c.rotate(-0.35); c.fillStyle = '#ffffffee'; c.strokeStyle = '#5d6b78'; c.lineWidth = 5; for (const [y, r] of [[-16, 58], [6, 50], [24, 38]]) { c.beginPath(); c.ellipse(24, y, r, 15, -0.2 + y * 0.012, 0, 7); c.fill(); c.stroke(); } c.restore(); }
-          c.drawImage(img, 40, 10, 176, 176); made.needsUpdate = true;
-        };
-        img.src = monsterDataUri(m.kind, skin);
-      }
-      let s = this.monsters.get(m.id);
-      if (!s) { this.monsters.set(m.id, (s = { sprite: new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, alphaTest: 0.05 })), y: 4 })); this.scene.add(s.sprite); }
-      if (s.sprite.material.map !== map) s.sprite.material.map = map;
-      s.y += ((m.wings || m.hop ? FLY_M : 4) - s.y) * Math.min(1, dt * 2.5);
-      const size = m.kind === 'brute' || m.kind === 'king' ? 14 : m.kind === 'mini' ? 6 : 10, flap = 1 + Math.sin(this.t * 14 + m.id) * 0.06, frozen = (m.frozenSec ?? 0) > 0 || (m.stunSec ?? 0) > 0;
-      s.sprite.visible = m.dig?.state !== 'under';
-      s.sprite.position.set(m.pos.x, s.y + Math.sin(this.t * 5 + m.id) * 0.5, m.pos.y);
-      s.sprite.scale.set(size * 1.33 * flap, size / flap, 1);
-      s.sprite.material.color.set(frozen ? 0x9be7ff : 0xffffff);
-      if (m.fuse !== undefined) this.ring(m.pos.x, s.y, m.pos.y, 6, Math.floor(this.t * 12) % 2 ? 0xff1744 : 0xffea00);
+      let s = this.monsters.get(m.id); const skin = skinOf(m), size = (HEFT[m.kind] ?? 3) * MONSTERS[m.kind].size;
+      if (!s) { const body = new Monster3D(m.kind, skin); body.root.rotation.order = 'YZX'; this.monsters.set(m.id, (s = { body, y: m.sky || isSkyKind(m.kind) ? FLY_M : 6, dir: Math.atan2(me.y - m.pos.y, me.x - m.pos.x), hp: m.hp, hurt: 9, lean: 0, ys: [], color: monsterColor(m.kind, skin) })); this.scene.add(body.root, body.tail); }
+      const { body } = s, k = m.sky, frozen = (m.stunSec ?? 0) > 0, held = a.grab?.m === m.id, t = this.t + m.id * 1.7;
+      if (m.hp < s.hp) s.hurt = 0; s.hp = m.hp; s.hurt += dt;
+      const to = k ? (k.state === 'wind' && k.aim !== undefined ? k.aim : k.dir) : m.face ?? Math.atan2(me.y - m.pos.y, me.x - m.pos.x), turn = wrap(to - s.dir);
+      if (!frozen) s.dir += turn * Math.min(1, dt * (k ? 9 : 5)); s.lean += ((k && k.state !== 'stone' ? Math.max(-0.7, Math.min(0.7, turn * 3)) : 0) - s.lean) * Math.min(1, dt * 5);
+      s.y += (FLY_M - s.y) * Math.min(1, dt * 2.5);
+      const y = held ? this.heldY(a) : s.y + (frozen ? 0 : Math.sin(t * 2.3) * 0.6), rise = m.dig?.state === 'rise' ? 0.4 : 1, grow = size * rise * (held ? 0.6 : 1);
+      body.root.visible = m.dig?.state !== 'under'; body.root.position.set(m.pos.x, y, m.pos.y); body.root.scale.setScalar(grow); body.root.rotation.set(s.lean, -s.dir, k?.state === 'dive' ? -0.12 : 0.05);
+      const wind = k?.state === 'wind' ? Math.min(1, k.sec / { jelly: SKY.jelly.chargeSec, eye: SKY.eye.aimSec, phoenix: SKY.phoenix.windSec, dragon: SKY.dragon.windSec }[m.kind as 'jelly']) : 0;
+      body.pose({ t, wind, shut: k?.state === 'stone' || k?.state === 'egg', frozen, hurt: s.hurt, busy: m.fuse !== undefined || !!m.brew || k?.state === 'dive', trail: m.trail });
+      if (m.trail) { s.ys.unshift(y); s.ys.length = Math.min(s.ys.length, 90); const ys = s.ys; body.follow(m.pos, m.trail, i => (i < 0 ? y : (ys[Math.min(ys.length - 1, (i + 1) * 7)] ?? y) + Math.sin(this.t * 2.4 - i * 0.6) * 0.7), size); }
+      if (m.frozenSec > 0 && !frozen) this.dome(m.pos, y, grow * 1.2, 0x80d8ff);
+      if (m.fuse !== undefined) this.ring(m.pos.x, y, m.pos.y, 6, Math.floor(this.t * 12) % 2 ? 0xff1744 : 0xffea00);
+      // What each is about to do, or trails behind it.
+      const at = (f: number, up = 0) => [m.pos.x + Math.cos(s.dir) * f * size, y + up * size, m.pos.y + Math.sin(s.dir) * f * size] as const, puff = (f: number, color: number, z: number, sec: number) => { const [x, py, pz] = at(f), j = () => (Math.random() - 0.5) * size; this.glow.add({ x: x + j(), y: py + j() * 0.5, z: pz + j(), vy: 2, sec, size: z, color, alpha: 0.8 }); };
+      if (m.kind === 'eye' && wind) { const [x, , z] = at(1), hot = k!.sec > SKY.eye.aimSec - SKY.eye.lockSec; this.beam({ x, y: z }, y, { x: m.pos.x + Math.cos(k!.aim!) * SKY.eye.rayM, y: m.pos.y + Math.sin(k!.aim!) * SKY.eye.rayM }, FLY_M, hot ? 0.6 : 0.3, 0xff1744, hot ? this.beams : this.faint); }
+      if (m.kind === 'jelly') { this.glow.flash(m.pos.x, y, m.pos.y, 6 + wind * 9, 0xff8be0, 0.35 + wind * 0.5); if (wind) this.ring(m.pos.x, y, m.pos.y, 3 + (1 - wind) * 9, 0xfff59d); }
+      if (m.kind === 'dragon' && wind) { const [x, py, z] = at(1.75, 0.9); this.glow.flash(x, py, z, 3 + wind * 6, 0xff9100, 0.9); }
+      if (m.kind === 'phoenix') { if (k?.state === 'wind') this.beam(m.pos, y, { x: m.pos.x + Math.cos(k.aim!) * 80, y: m.pos.y + Math.sin(k.aim!) * 80 }, FLY_M, 3.2, 0xff6d00, this.faint, 0.3); if (dt > 0 && !this.light) puff(-1.2, Math.random() < 0.5 ? 0xff6d00 : 0xffd54f, 1.5, k?.state === 'dive' ? 0.9 : 0.45); this.glow.flash(m.pos.x, y, m.pos.y, k?.state === 'dive' ? 16 : 10, 0xff7a1f, 0.4); }
+      if (m.golden && dt > 0 && Math.random() < 0.25) puff(0, 0xffe082, 0.9, 0.6);
     }
   }
 
@@ -581,7 +599,7 @@ export class SkyView {
     else { this.explode(p, FLY_M, 5); this.shakeM = 1.8; }
   }
   /** A monster popped. */
-  pop(p: Vec2) { this.burst(p, FLY_M, 16, 13, 0x76ff03, 1.1, 0.5); this.wave(p, FLY_M, 7, 0x76ff03, 0.35); }
+  pop(p: Vec2) { this.wave(p, FLY_M, 6, 0xffffff, 0.3); }
   /** The last moments: you spin down (`k`: 0 to 1). */
   fall(k: number, p: Vec2) { if (this.dead === 0) { this.explode(p, FLY_M, 8); this.shakeM = 2; } this.dead = Math.max(0.001, k); if (Math.random() < 0.5) this.smoke.add({ x: p.x, y: FLY_M - k * 14, z: p.y, vy: 4, sec: 1.2, size: 3, grow: 4, color: 0x424242, alpha: 0.7 }); }
 
@@ -595,8 +613,10 @@ export class SkyView {
     for (const k of [...this.drawn.keys()]) this.drop(k);
     this.scene.traverse(o => { if (o instanceof THREE.Mesh && !(o.material === PAINT)) o.geometry.dispose(); });
     for (const id of [...this.offers.keys()]) this.dropOffer(id);
-    for (const t of [...this.monsterTex.values(), ...this.itemTex.values(), ...this.names.values()]) t.dispose();
-    this.sights?.dispose(); freeAircraft(); for (const g of this.shapes.values()) g.dispose(); for (const m of [this.leafMat, this.propMat, this.silk, this.wireMat]) m.dispose();
+    for (const t of [...this.itemTex.values(), ...this.names.values()]) t.dispose();
+    for (const s of this.monsters.values()) s.body.dispose();
+    for (const m of this.warm) m.dispose();
+    this.sights?.dispose(); freeAircraft(); freeMonsters(); for (const g of this.shapes.values()) g.dispose(); for (const m of [this.leafMat, this.propMat, this.silk, this.wireMat]) m.dispose();
     this.look.dispose(); this.mirror?.dispose(); this.craft.dispose(); this.fake.dispose(); this.gl.dispose(); this.gl.forceContextLoss(); this.gl.domElement.remove();
   }
 }

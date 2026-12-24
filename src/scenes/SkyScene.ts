@@ -8,6 +8,8 @@ import { percentRevealed, revealedKeys } from '../game/fog';
 import type { Fx } from '../game/fx';
 import { QUESTS, type QuestEnv } from '../game/quests';
 import { SURVIVAL_BEST_COINS, survivalScore } from '../game/quests/survival';
+import type { SkyMonsterKind } from '../game/quests/types';
+import { isSkyKind } from '../game/skyMonsters';
 import { applyRun, recordSurvival, writeSave } from '../game/save';
 import { isOver, startRun, stepRun, type RunState } from '../game/run';
 import { loadedSpecial } from '../game/weaponData';
@@ -54,6 +56,9 @@ export class SkyScene extends Phaser.Scene {
   private falling: number | null = null;
   private lastBanner: Arsenal['banner'] = null;
   private tier = 0;
+  /** Those you've been told about since you opened the game; seconds until the next tip may show. */
+  private static met = new Set<SkyMonsterKind>();
+  private tipIn = 0;
   private charging = new Map<number, number>();
 
   constructor() { super('sky'); }
@@ -106,6 +111,7 @@ export class SkyScene extends Phaser.Scene {
       view.add(squaresOf(ctx.map, { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }));
       view.resize(this.scale.width, this.scale.height);
       view.grow(this.state.vehicle.pos, true);
+      view.warmUp();
       this.view = view;
       this.hud.setNight(hour === 'night');
       this.hud.setNotice(null);
@@ -124,6 +130,7 @@ export class SkyScene extends Phaser.Scene {
       if (this.falling >= FALL_SEC) this.finish();
       return;
     }
+    this.tipIn -= real;
     const s = this.state, rot = followRotation(view.heading);
     this.hud.controls.setActionLabel(STRINGS.fire);
     const input = this.hud.controls.read(s.vehicle.heading, 'follow', rot, true, real);
@@ -151,6 +158,8 @@ export class SkyScene extends Phaser.Scene {
     const q = this.state.quest, a = q.arsenal!, ab = q.abilities!, v = this.state.vehicle, kind = loadedSpecial(a), c = this.hud.controls;
     if (a.banner && a.banner !== this.lastBanner) this.hud.showBanner(a.banner.text);
     this.lastBanner = a.banner;
+    // The first time you meet each of the sky's own monsters: what to watch for.
+    if (!a.banner) { const m = a.monsters.find(x => isSkyKind(x.kind) && !SkyScene.met.has(x.kind) && Math.hypot(x.pos.x - v.pos.x, x.pos.y - v.pos.y) < 75); if (m && isSkyKind(m.kind) && this.tipIn <= 0) { SkyScene.met.add(m.kind); this.tipIn = 4; this.hud.showTip(STRINGS.skyMonster[m.kind]); } }
     if (a.tier !== this.tier) { view.change(v.pos, a.tier > this.tier); sfx.play(a.tier > this.tier ? 'fanfare' : 'sad'); if (a.tier > this.tier) this.warp.slow(); this.tier = a.tier; }
     c.setSpecial(STRINGS.special(STRINGS.specialIcon[kind], a[kind]), a[kind] > 0);
     c.setAbilities({ icon: (ab.uses ?? 0) > 0 ? STRINGS.special(STRINGS.skillIcon[ab.skill], ab.uses!) : null, ...rechargeShare(ab) });

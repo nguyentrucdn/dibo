@@ -1,5 +1,5 @@
 import type { Skin } from '../game/looks';
-import type { MonsterKind } from '../game/quests/types';
+import type { MonsterKind, StreetMonsterKind } from '../game/quests/types';
 import { BURST } from './fight/burst';
 import { gild, recolor, shiftHue } from './recolor';
 
@@ -25,7 +25,7 @@ const radial = (id: string, stops: [number, string][], cx = '38%', cy = '30%') =
 
 const blob = 'M14 98 C14 62 36 26 64 26 C92 26 114 62 114 98 C114 110 98 112 64 112 C30 112 14 110 14 98 Z';
 
-export const MONSTER_SVG: Record<MonsterKind, string> = {
+export const MONSTER_SVG: Record<StreetMonsterKind, string> = {
   slime: svg(
     radial('g', [[0, '#d4ffb0'], [0.45, '#6fd64a'], [1, '#2c8a1c']]),
     shadow +
@@ -221,12 +221,17 @@ export const MONSTER_SVG: Record<MonsterKind, string> = {
 const TURN: Record<MonsterKind, [number, number] | null> = {
   slime: [110, 225], ghost: [100, -90], zombie: [45, -55], brute: [-50, 100], king: null, bat: [85, -60], frog: [-60, 110], spider: [-85, 115],
   splitter: [120, 40], mini: [120, 40], boomBug: [-30, 25], beetle: [-85, 60], mole: [-25, 190], witch: [-60, 75],
+  // (3D Survival's own; they have no picture here.)
+  wasp: [-25, 150], jelly: [-110, 60], eye: [120, -120], gargoyle: [40, -60], phoenix: [-25, 190], dragon: [-110, 130], serpent: [110, -120],
 };
+/** How far a skin turns a kind's colours (degrees). */
+export const turnOf = (kind: MonsterKind, skin: Skin): number => (skin === 'gold' || skin === 0 ? 0 : TURN[kind]?.[skin - 1] ?? 0);
+const art = (kind: MonsterKind): string => (MONSTER_SVG as Partial<Record<MonsterKind, string>>)[kind] ?? MONSTER_SVG.bat;
 /** The King only ever looks like himself. */
 const only = (kind: MonsterKind, skin: Skin): Skin => (TURN[kind] ? skin : 0);
 export function monsterSkin(kind: MonsterKind, skin: Skin): string {
   const s = only(kind, skin);
-  return s === 'gold' ? gild(MONSTER_SVG[kind]) : s === 0 ? MONSTER_SVG[kind] : recolor(MONSTER_SVG[kind], TURN[kind]![s - 1]);
+  return s === 'gold' ? gild(art(kind)) : s === 0 ? art(kind) : recolor(art(kind), TURN[kind]![s - 1]);
 }
 /** What it bursts into, in its own colour. */
 export function monsterColor(kind: MonsterKind, skin: Skin): number {
@@ -263,5 +268,6 @@ export function monsterPose(kind: MonsterKind, t: number, phase: number): { sx: 
     case 'frog': return { sx: 1 + Math.max(0, Math.sin(t * 2.5 + phase)) * 0.06, sy: 1 - Math.max(0, Math.sin(t * 2.5 + phase)) * 0.04, dy: 0, rot: 0, alpha: 1 };
     // A spider scuttles: quick little shakes.
     case 'spider': return { sx: 1, sy: 1 + Math.sin(t * 14 + phase) * 0.03, dy: Math.abs(Math.sin(t * 7 + phase)) * 0.15, rot: Math.sin(t * 14 + phase) * 0.04, alpha: 1 };
+    default: return { sx: 1, sy: 1, dy: 0, rot: 0, alpha: 1 };
   }
 }

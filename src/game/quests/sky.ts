@@ -1,6 +1,7 @@
 import { SKY_RIDES } from '../arsenal';
 import { STRINGS } from '../../strings';
 import { startSurvival, survival } from './survival';
+import { stepSkyMonsters } from '../skyMonsters';
 import type { QuestDef } from './types';
 
 const START_SHOOTERS = 3;
@@ -24,6 +25,7 @@ export const sky: QuestDef = {
     // They only aim ahead of you once you're in something fast.
     q.enemies!.leads = q.arsenal!.tier > 0;
     survival.tick!(q, dt, env, ctx);
+    if (!q.over) stepSkyMonsters(q.arsenal!.monsters, q.enemies!, dt, ctx);
   },
   hud(q) {
     const h = survival.hud(q);

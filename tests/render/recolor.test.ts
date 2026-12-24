@@ -1,7 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import type { Skin } from '../../src/game/looks';
-import { MONSTERS } from '../../src/game/battle/battle';
-import type { MonsterKind } from '../../src/game/quests/types';
 import { MONSTER_SVG, monsterColor, monsterSkin, monsterTexture } from '../../src/render/monsterArt';
 import { paintMachine, shiftHue } from '../../src/render/recolor';
 import { SHOOTER_ART } from '../../src/render/shooterArt';
@@ -13,7 +11,7 @@ describe('recoloured art', () => {
     for (const c of ['#ffffff', '#1d1d1d', '#808080']) expect(shiftHue(c, 90)).toBe(c);
   });
   it('every monster but the King has three different skins and a golden one, all sound SVG', () => {
-    for (const k of Object.keys(MONSTERS) as MonsterKind[]) {
+    for (const k of Object.keys(MONSTER_SVG) as (keyof typeof MONSTER_SVG)[]) {
       const all = SKINS.map(s => monsterSkin(k, s));
       expect(all[0]).toBe(MONSTER_SVG[k]);
       expect(new Set(all).size, k).toBe(k === 'king' ? 1 : 4);

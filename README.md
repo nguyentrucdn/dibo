@@ -16,7 +16,7 @@ A casual browser game: deliver food, race and fight cartoon monsters on the real
 **Battle**
 - **Defend the castle**: keep 4 waves of monsters off the walls.
 - **Survival**: start on a scooter, collect weapons (even lasers and black holes), skills and better rides (from a car to a hover tank or a Starfighter), and last as long as you can. Time and everything you destroy count towards your high score in each city.
-- **3D Survival**: fly over the city in 3D, by day, at sunset or at night. You start in a helicopter, and each upgrade lets you choose one of two aircraft: a Jet or a Racer, then a Starfighter or a Stealth wing, then a Nova or a Saucer. Houses look the way they do in each country. Same enemies, weapons and scoring as Survival, with its own high scores.
+- **3D Survival**: fly over the city in 3D, by day, at sunset or at night. You start in a helicopter, and each upgrade lets you choose one of two aircraft: a Jet or a Racer, then a Starfighter or a Stealth wing, then a Nova or a Saucer. Houses look the way they do in each country. Survival's enemies and weapons, plus monsters of the sky: wasps, jellyfish, a flying eye, gargoyles, a phoenix, a dragon and a serpent. It has its own high scores.
 - **Breakthrough**: fight your way across the city to the flag, then on to the next city.
 - **Destroy the HQ**: take out the outposts, then blow up the headquarters.
 

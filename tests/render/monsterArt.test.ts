@@ -1,9 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { MONSTER_SVG, monsterDataUri, monsterPose, monsterTexture } from '../../src/render/monsterArt';
-import { MONSTERS } from '../../src/game/quests/fight';
-import type { MonsterKind } from '../../src/game/quests/types';
 
-const kinds = Object.keys(MONSTERS) as MonsterKind[];
+const kinds = Object.keys(MONSTER_SVG) as (keyof typeof MONSTER_SVG)[];
 
 describe('monster art', () => {
   it('every monster kind has its own 128×128 SVG with a unique texture key', () => {

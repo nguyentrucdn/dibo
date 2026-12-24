@@ -232,6 +232,8 @@ export const STRINGS = {
   mapRetrying: 'Map server busy — retrying…',
   questSky: '3D Survival',
   questSkyBlurb: 'Start in a helicopter over the city in 3D and work your way up to jets and spaceships. How long can you last?',
+  /** Shown the first time you meet each. */
+  skyMonster: { wasp: '🐝 Wasps! They come in threes', jelly: '🪼 Jellyfish: keep away when it glows', eye: '👁️ Eye: turn when its beam goes bright', gargoyle: '🗿 Gargoyle: shoot it when it isn’t stone', phoenix: '🔥 Phoenix: dodge its dive, then break the egg', dragon: '🐉 Dragon: slip between the fireballs', serpent: '🐍 Serpent: hit it anywhere, mind the head' },
   skyTask: 'Stay in the air! Shoot what shoots at you',
   skyHint: '← → turn · ↑ faster · hold Space to fire · X = missile / bomb / black hole (hold to switch) · Z = barrel roll · C = skill · M = sound · B = music',
   skyLoading: 'Getting the 3D city ready…',

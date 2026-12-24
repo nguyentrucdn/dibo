@@ -4,12 +4,16 @@ import type { Battle } from '../battle/types';
 import type { EnemyField } from '../enemies';
 import type { BreakState, Carry } from '../breakthrough';
 import type { Arsenal } from '../arsenal';
+import type { SkyMind } from '../skyMonsters';
 import type { RaidState } from '../raid/raid';
 import type { Abilities, SkillId } from '../abilities';
 
 export type QuestKind = 'classic' | 'batch' | 'combo' | 'fight' | 'taxi' | 'pup' | 'race' | 'survival' | 'breakthrough' | 'raid' | 'sky';
 
-export type MonsterKind = 'slime' | 'ghost' | 'zombie' | 'brute' | 'king' | 'bat' | 'frog' | 'spider' | 'splitter' | 'mini' | 'boomBug' | 'beetle' | 'mole' | 'witch';
+/** Only in 3D Survival (skyMonsters.ts); the others are drawn in 2D too. */
+export type SkyMonsterKind = 'wasp' | 'jelly' | 'eye' | 'gargoyle' | 'phoenix' | 'dragon' | 'serpent';
+export type StreetMonsterKind = 'slime' | 'ghost' | 'zombie' | 'brute' | 'king' | 'bat' | 'frog' | 'spider' | 'splitter' | 'mini' | 'boomBug' | 'beetle' | 'mole' | 'witch';
+export type MonsterKind = StreetMonsterKind | SkyMonsterKind;
 /**
  * `next`: road node it's walking to (−1 = not chosen yet). `cd`: seconds until a frog's next hop or a spider's next web.
  * `stunSec`: stopped by an EMP for this long (solo only).
@@ -27,7 +31,9 @@ export type Monster = { id: number; kind: MonsterKind; pos: Vec2; hp: number; ne
   /** What a Swamp witch is bringing back, and whether a monster is one it brought back. */
   brew?: { leftSec: number; kind: MonsterKind; pos: Vec2; skin: 0 | 1 | 2 }; back?: true;
   /** Solo fights: always drops an item. `skin`: its colour, when it isn't the one its number gives (a Splitter's small ones). */
-  golden?: true; skin?: 0 | 1 | 2 };
+  golden?: true; skin?: 0 | 1 | 2;
+  /** Sky monsters: what one is up to, a Serpent's body behind its head, and whether a Phoenix has had its second life. */
+  sky?: SkyMind; trail?: Vec2[]; reborn?: true };
 /** `by`: id of the player who fired it (their zap if it lands). `high`: it has flown over a rooftop, so only flying monsters can be hit now. */
 export type Shot = { pos: Vec2; dir: Vec2; leftM: number; big?: boolean; power: number; by: string; high?: boolean };
 export type PowerUp = { id: number; pos: Vec2; ttl: number };

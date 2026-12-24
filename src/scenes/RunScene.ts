@@ -5,7 +5,7 @@ import { QUESTS, type QuestEnv } from '../game/quests';
 import type { Castle, Monster, MonsterKind, QuestKind } from '../game/quests/types';
 import { lookOf, skinOf, type Skin } from '../game/looks';
 import { paintMachine } from '../render/recolor';
-import { monsterColor, monsterDataUri, monsterPose, monsterTexture } from '../render/monsterArt';
+import { MONSTER_SVG, monsterColor, monsterDataUri, monsterPose, monsterTexture } from '../render/monsterArt';
 import { RIDER_SVG, TAXI_SVG, riderTexture } from '../render/taxiArt';
 import { SCOOTER_SVG } from '../render/scooterArt';
 import { pickWeather, weatherCoins } from '../game/weather';
@@ -198,7 +198,7 @@ export class RunScene extends Phaser.Scene {
       }
     }
     // The monster art is SVG, rasterised once into crisp 256 px textures.
-    for (const k of Object.keys(MONSTERS) as MonsterKind[]) {
+    for (const k of Object.keys(MONSTER_SVG) as MonsterKind[]) {
       for (const s of looks && k !== 'king' ? SKINS : [0 as const]) if (!this.textures.exists(monsterTexture(k, s))) this.load.svg(monsterTexture(k, s), monsterDataUri(k, s), { width: 256, height: 256 });
     }
     // The tank, in layers (hull, barrel, turret), rasterised at 4× for crisp zoom.

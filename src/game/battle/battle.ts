@@ -6,7 +6,8 @@ import type { Vec2 } from '../../map/types';
 import { createRng, pick, type Rng } from '../rng';
 import { dist, takeRng } from '../quests/common';
 import { nearestNode, roadGraph, stepOnRoads, stepToward } from '../quests/roadGraph';
-import type { Castle, Monster, MonsterKind, QuestEnv } from '../quests/types';
+import { SKY } from '../skyMonsters';
+import type { Castle, Monster, MonsterKind, QuestEnv, SkyMonsterKind } from '../quests/types';
 import { pushFx } from '../fx';
 import { armourStops, chainBlast, splitInto, stepFuse, turnBeetle, mourn, outOfReach, roomForMonster, stepBrew, stepMole, stunned } from '../monsterTricks';
 import { goldenAt } from '../looks';
@@ -58,6 +59,7 @@ export const SKILL_OF: Record<MonsterKind, Skill> = {
   zombie: 'roar', brute: 'charge', ghost: 'vanish', slime: 'goo', king: 'roar', bat: 'fly', frog: 'jump', spider: 'web',
   // Never an attacker's look: here only to complete the list.
   splitter: 'goo', mini: 'goo', boomBug: 'charge', beetle: 'charge', mole: 'charge', witch: 'goo',
+  wasp: 'fly', jelly: 'fly', eye: 'fly', gargoyle: 'fly', phoenix: 'fly', dragon: 'fly', serpent: 'fly',
 };
 export const SKILL_COOLDOWN_SEC = 10, ROAR_M = 25, STUN_SEC = 1.5, CHARGE_SEC = 2.5, CHARGE_SPEED_MUL = 1.6, VANISH_SEC = 3;
 export const PUDDLE_R = 8, PUDDLE_SEC = 6, PUDDLE_SPEED_MUL = 0.5, MAX_PUDDLES = 8;
@@ -122,6 +124,8 @@ export const MONSTERS: Record<MonsterKind, { tier: number; hp: number; speed: nu
   mole: { tier: 2, hp: NEW.mole.hp, speed: NEW.mole.speed, size: 1.1 },
   witch: { tier: 2, hp: NEW.witch.hp, speed: NEW.witch.speed, size: 1.1 },
   beetle: { tier: 2, hp: NEW.beetle.hp, speed: NEW.beetle.speed, size: 1.2 },
+  // 3D Survival only.
+  ...(Object.fromEntries(Object.entries(SKY).map(([k, { tier, hp, speed, size }]) => [k, { tier, hp, speed, size }])) as Record<SkyMonsterKind, { tier: number; hp: number; speed: number; size: number }>),
 };
 export const WAVES: { count: number; kinds: MonsterKind[]; boss?: MonsterKind }[] = [
   { count: 9, kinds: ['slime', 'bat'] },

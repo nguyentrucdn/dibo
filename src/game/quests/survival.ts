@@ -18,7 +18,8 @@ import { survivalKinds, survivalMachines, survivalMonsters } from './survivalKin
 import { nearestNode, roadGraph, type RoadGraph } from './roadGraph';
 import { MONSTERS } from '../battle/battle';
 import { fmtTime } from './race';
-import type { QuestDef, QuestEnv, QuestState } from './types';
+import { SKY, roomInSky, skyKinds } from '../skyMonsters';
+import type { MonsterKind, QuestDef, QuestEnv, QuestState } from './types';
 
 export { survivalKinds, survivalMachines, survivalMonsters } from './survivalKinds';
 
@@ -40,7 +41,7 @@ export const unlockSec = (sec: number) => sec / 1.5;
 /** 3D Survival: how much faster everything comes, by your aircraft: a fast one covers more ground, and can always get away. */
 export const SKY_PACE = [1, 1.5, 2, 2.4];
 /** And faster and faster the longer you last: twice as fast after this long, three times after twice as long, and so on. */
-export const SKY_RUSH_SEC = 80;
+export const SKY_RUSH_SEC = 110;
 const START_MIN_M = 70, START_MAX_M = 130, SPAWN_MIN_M = 80, SPAWN_MAX_M = 140, LEFT_BEHIND_M = 250, AHEAD_M = 110;
 const ENDLESS_SEC = 1e6;
 const SUCCESS_SEC = 60, STAR_SEC = [60, 120, 180] as const;
@@ -53,14 +54,22 @@ const CAP_PER_TIER = 3;
 
 /** At most this many monsters at once, and in the IFV and MBT. */
 const MAX_MONSTERS = 6, MAX_MONSTERS_ARMOURED = 8;
+/** How often a new monster in 3D Survival is one of the sky's own. */
+const SKY_SHARE = 0.65;
+/** Those are worth several street ones, so they come this much less often. */
+const SKY_MONSTERS_EVERY = 1.5;
 
 function spawnMonster(a: Arsenal, g: RoadGraph, at: Vec2, sec: number) {
-  const kinds = survivalMonsters(unlockSec(sec)).filter(k => roomForMonster(a.monsters, k, at)), rng = monsterRng(a);
+  // In 3D Survival the sky's own come more and more often.
+  const rng = monsterRng(a), street: MonsterKind[] = survivalMonsters(unlockSec(sec)), own: MonsterKind[] = a.sky ? skyKinds(sec) : [], room = (l: MonsterKind[]) => l.filter(k => roomForMonster(a.monsters, k, at) && roomInSky(a.monsters, k));
+  const sky = room(own), kinds = sky.length && rng() < SKY_SHARE ? sky : room(street).length ? room(street) : sky;
   if (!kinds.length || a.monsters.length >= (a.tier >= 2 ? MAX_MONSTERS_ARMOURED : MAX_MONSTERS)) return;
   const kind = pick(kinds, rng()), pos = streetSpot(g, rng, at, at, SPAWN_MIN_M, SPAWN_MAX_M);
   if (!pos) return;
-  const id = a.nextId++;
-  a.monsters.push({ id, kind, pos, hp: MONSTERS[kind].hp, next: -1, awake: true, frozenSec: 0, ...(goldenAt(kind, id, pos) ? { golden: true as const } : {}) });
+  for (let i = 0; i < (kind === 'wasp' ? SKY.wasp.swarm : 1); i++) {
+    const id = a.nextId++;
+    a.monsters.push({ id, kind, pos: { x: pos.x + i * 5, y: pos.y + (i % 2) * 5 }, hp: MONSTERS[kind].hp, next: -1, awake: true, frozenSec: 0, ...(goldenAt(kind, id, pos) ? { golden: true as const } : {}) });
+  }
 }
 
 /** A giant, then an Airship, by the clock; never while another big one is still about. */
@@ -146,7 +155,7 @@ export const survival: QuestDef = {
       if (f.enemies.length < MAX_SHOOTERS + CAP_PER_TIER * a.tier) spawn(f, takeRng(q)() * 2 ** 31, ctx.pos, c.sec, env.map, SPAWN_MIN_M, SPAWN_MAX_M, a);
     }
     a.monsterIn -= pace;
-    if (a.monsterIn <= 0) { a.monsterIn += monsterEvery(c.sec); spawnMonster(a, roadGraph(env.map), ctx.pos, c.sec); }
+    if (a.monsterIn <= 0) { a.monsterIn += monsterEvery(c.sec) * (a.sky ? SKY_MONSTERS_EVERY : 1); spawnMonster(a, roadGraph(env.map), ctx.pos, c.sec); }
     streetSupplies(a, dt, env.map, ctx.pos);
     // Shooters you've left far behind move up ahead of you (checked twice a second: finding a spot scans the streets).
     c.moveIn = (c.moveIn ?? 0) - dt;
@@ -161,7 +170,7 @@ export const survival: QuestDef = {
     for (const m of a.monsters) {
       if (m.hop || dist(m.pos, ctx.pos) <= LEFT_BEHIND_M) continue;
       const g = roadGraph(env.map), rng = monsterRng(a), spot = streetSpot(g, rng, ctx.pos, ahead, 0, 40) ?? streetSpot(g, rng, ctx.pos, ctx.pos, SPAWN_MIN_M, SPAWN_MAX_M);
-      if (spot) { m.pos = spot; m.next = -1; m.fuse = undefined; m.cd = undefined; m.dig = undefined; m.brew = undefined; }
+      if (spot) { m.pos = spot; m.next = -1; m.fuse = undefined; m.cd = undefined; m.dig = undefined; m.brew = undefined; m.sky = undefined; m.trail = undefined; }
     }
     for (const e of f.enemies) {
       if (dist(e.pos, ctx.pos) <= LEFT_BEHIND_M) continue;

@@ -7,6 +7,7 @@ import { pushFx, type Fx } from './fx';
 import { HULL, distToHull, hullAt, monsterTouches } from './hull';
 import { armourStops, chainBlast, mourn, outOfReach, splitInto, stepBrew, stepFuse, stepMole, stunned, turnBeetle } from './monsterTricks';
 import { NEW } from './newEnemies';
+import { bumped, isSkyKind, isStone, risesAgain, tailAt } from './skyMonsters';
 import { CHASE_REACH_M, nearestNode, type RoadGraph, roadGraph, stepAway, stepOnRoads } from './quests/roadGraph';
 import type { Monster, Poof, QuestEnv } from './quests/types';
 import { CRUSH_SPEED } from './vehicles';
@@ -74,15 +75,16 @@ function explode(s: Street, first: StreetMonster, c: StreetCtx) {
 
 /** A shot at a Beetle's armour does nothing (but wakes it). */
 export function clonks(s: Street, m: StreetMonster, shotDir: Vec2): boolean {
-  if (!armourStops(m, shotDir)) return false;
+  if (!armourStops(m, shotDir) && !isStone(m)) return false;
   m.awake = true; pushFx(s.fx, { k: 'clonk', pos: { ...m.pos } });
   return true;
 }
 
 /** `m` loses `n` hit points (its armour or the shot's way don't matter any more). */
 export function hurtStreetMonster(s: Street, m: StreetMonster, n: number, c: StreetCtx): void {
+  if (isStone(m)) return;
   m.hp -= n; m.awake = true; m.brew = undefined;
-  if (m.hp <= 0) kill(s, m, c, true);
+  if (m.hp <= 0 && !risesAgain(m)) kill(s, m, c, true);
 }
 
 /** Deflect throws it away from you, never into a building (bats fly over). */
@@ -132,7 +134,7 @@ function digs(s: Street, m: StreetMonster, dt: number, env: QuestEnv, c: StreetC
 
 /** The monster a shot at `p` meets, if any (one in the air or under the ground is missed). */
 export const monsterAt = (s: Street, p: Vec2): StreetMonster | undefined =>
-  s.monsters.find(x => !outOfReach(x) && dist(x.pos, p) <= MONSTER_HIT_R * MONSTERS[x.kind].size);
+  s.monsters.find(x => !outOfReach(x) && (dist(x.pos, p) <= MONSTER_HIT_R * MONSTERS[x.kind].size || tailAt(x, p, MONSTER_HIT_R)));
 
 /** One step: monsters wake when you come close, then chase you (bats fly straight); touching one hurts, unless you drive over it. */
 export function stepStreetMonsters(s: Street, dt: number, env: QuestEnv, c: StreetCtx): void {
@@ -167,6 +169,7 @@ export function stepStreetMonsters(s: Street, dt: number, env: QuestEnv, c: Stre
     const speed = MONSTERS[m.kind].speed * CHASE_MUL * (m.frozenSec > 0 ? 0.5 : 1);
     if (m.stunSec > 0) { /* an EMP has it: it stays where it is */ }
     else if (m.kind === 'mole' || m.brew) { /* dazed, or stirring its pot */ }
+    else if (isSkyKind(m.kind)) { /* it steers itself: stepSkyMonsters */ }
     else if (m.wings) wing(g, m, goal, speed * dt, c);
     else if (m.kind === 'witch') {
       const away = dist(m.pos, c.pos), { keepM, slackM } = NEW.witch;
@@ -187,7 +190,7 @@ export function stepStreetMonsters(s: Street, dt: number, env: QuestEnv, c: Stre
     if (m.kind === 'boomBug') { explode(s, m, c); continue; }
     // A dazed Mole and a Swamp witch do you no harm.
     if (c.safe() || m.harmlessSec || m.kind === 'mole' || m.kind === 'witch') continue;
-    pop(s, m);
+    if (!bumped(m)) pop(s, m);
     c.hurtYou();
   }
 }
