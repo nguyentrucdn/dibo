@@ -7,7 +7,7 @@ import type { Arsenal } from '../arsenal';
 import type { RaidState } from '../raid/raid';
 import type { Abilities, SkillId } from '../abilities';
 
-export type QuestKind = 'classic' | 'batch' | 'combo' | 'fight' | 'taxi' | 'pup' | 'race' | 'survival' | 'breakthrough' | 'raid';
+export type QuestKind = 'classic' | 'batch' | 'combo' | 'fight' | 'taxi' | 'pup' | 'race' | 'survival' | 'breakthrough' | 'raid' | 'sky';
 
 export type MonsterKind = 'slime' | 'ghost' | 'zombie' | 'brute' | 'king' | 'bat' | 'frog' | 'spider' | 'splitter' | 'mini' | 'boomBug' | 'beetle' | 'mole' | 'witch';
 /**

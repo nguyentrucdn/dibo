@@ -1,0 +1,52 @@
+import { describe, it, expect } from 'vitest';
+import { CITIES } from '../../src/map/cities';
+import { WORLD_PLACES } from '../../src/game/travel';
+import { STYLE, styleAt, type StyleId } from '../../src/render/sky/cityStyle';
+import { FLY_M, TALLEST_M, buildingMeshes, heightOf } from '../../src/render/sky/cityMesh';
+import type { Area, Vec2 } from '../../src/map/types';
+
+const mid = (id: string) => { const b = CITIES.find(c => c.id === id)!.bbox; return { lat: (b.south + b.north) / 2, lon: (b.west + b.east) / 2 }; };
+const box = (id: string, w: number, h: number, at = 0): Area => ({ id, kind: 'building', ring: [{ x: at, y: 0 }, { x: at + w, y: 0 }, { x: at + w, y: h }, { x: at, y: h }] });
+const fan = (r: Vec2[]) => r.slice(2).map((_, i) => [0, i + 1, i + 2]);
+
+describe('what each place’s houses look like', () => {
+  it('each of the game’s own cities has its own style', () => {
+    const got = CITIES.map(c => styleAt(mid(c.id)));
+    expect(got).toEqual(['hanoi', 'amsterdam', 'lisbon', 'hoian', 'saigon', 'hagiang', 'dalat', 'cantho']);
+  });
+  it('anywhere else gets its country’s or region’s', () => {
+    const want: Record<string, StyleId> = {
+      'paris-marais': 'france', 'rome-trastevere': 'mediterranean', 'barcelona-gotic': 'mediterranean', 'prague-old-town': 'centralEurope', 'istanbul-sultanahmet': 'turkey', 'kyoto-gion': 'japan', 'tokyo-asakusa': 'japan', 'seoul-insadong': 'eastAsia',
+      'bangkok-old-town': 'southeastAsia', 'singapore-chinatown': 'southeastAsia', 'hong-kong-central': 'eastAsia', 'saigon-district-1': 'saigon', 'mexico-city-centro': 'latin', 'new-york-greenwich': 'northAmerica', 'rio-lapa': 'latin', 'cusco': 'latin', 'havana-vieja': 'latin',
+      'cairo-downtown': 'desert', 'fez-medina': 'desert', 'marrakesh-medina': 'desert', 'mumbai-fort': 'india', 'jaipur-old-city': 'india', 'kathmandu-thamel': 'nepal', 'sydney-surry-hills': 'australia', 'wellington': 'australia',
+      'edinburgh-old-town': 'britain', 'london-soho': 'britain', 'dublin-temple-bar': 'britain', 'copenhagen-indre-by': 'nordic', 'stockholm-gamla-stan': 'nordic', 'berlin-kreuzberg': 'centralEurope', 'porto-ribeira': 'lisbon', 'athens-plaka': 'greece', 'nairobi-cbd': 'africa', 'cape-town-city-bowl': 'africa',
+    };
+    for (const [id, style] of Object.entries(want)) { const p = WORLD_PLACES.find(x => x.id === `w-${id}`)!; expect(styleAt(p), id).toBe(style); }
+    // Across Vietnam, but not over the border.
+    for (const [lat, lon] of [[16.46, 107.59], [20.86, 106.68], [12.24, 109.19], [10.35, 107.08], [22.33, 103.84]]) expect(['vietnam', 'hagiang', 'hoian']).toContain(styleAt({ lat, lon }));
+    for (const [lat, lon] of [[17.97, 102.6], [11.56, 104.92], [19.89, 102.13]]) expect(styleAt({ lat, lon })).toBe('southeastAsia');
+    expect(styleAt({ lat: -75, lon: 0 })).toBe('plain');
+  });
+  it('heights are right for the place: Hội An low, Hanoi’s tube houses tall, Amsterdam in between', () => {
+    const avg = (id: StyleId) => Array.from({ length: 200 }, (_, i) => heightOf(box(`b${i}`, 5, 14), STYLE[id])).reduce((a, b) => a + b) / 200;
+    expect(avg('hoian')).toBeLessThan(7.5); expect(avg('hanoi')).toBeGreaterThan(11); expect(avg('amsterdam')).toBeGreaterThan(avg('hoian') + 4); expect(avg('japan')).toBeLessThan(avg('eastAsia'));
+  });
+  it('every style: walls out, roofs up, nothing near your flying height, and most small houses with the roof it is known for', () => {
+    for (const [id, st] of Object.entries(STYLE)) {
+      let sloped = 0;
+      for (let i = 0; i < 60; i++) {
+        const w = 5 + (i % 4) * 3, h = 9 + (i % 5) * 3, m = buildingMeshes([box(`${id}${i}`, w, h)], fan, st);
+        const tri = (x: typeof m.roofs) => Array.from({ length: x.index.length / 3 }, (_, t) => { const p = [0, 1, 2].map(k => x.pos.slice(x.index[t * 3 + k] * 3, x.index[t * 3 + k] * 3 + 3)), u = p[1].map((v, j) => v - p[0][j]), v = p[2].map((q, j) => q - p[0][j]), k = x.index[t * 3] * 3; return { n: [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], normal: x.normal.slice(k, k + 3) }; });
+        for (const mesh of [...m.walls, m.shops, m.roofs]) {
+          expect(mesh.pos.every(Number.isFinite), id).toBe(true); expect(mesh.uv.length / 2).toBe(mesh.pos.length / 3); expect(mesh.color.length).toBe(mesh.pos.length);
+          for (let k = 1; k < mesh.pos.length; k += 3) expect(mesh.pos[k], id).toBeLessThanOrEqual(FLY_M - 5);
+          for (const f of tri(mesh)) expect(f.n[0] * f.normal[0] + f.n[1] * f.normal[1] + f.n[2] * f.normal[2], id).toBeGreaterThan(-1e-6);
+        }
+        if (tri(m.roofs).some(f => f.normal[1] > 0.1 && f.normal[1] < 0.99)) sloped++;
+      }
+      if (['hoian', 'amsterdam', 'japan', 'centralEurope', 'lisbon', 'france', 'dalat'].includes(id)) expect(sloped, id).toBeGreaterThan(40);
+      if (['desert', 'greece', 'india'].includes(id)) expect(sloped, id).toBeLessThan(15);
+    }
+    expect(TALLEST_M).toBeLessThanOrEqual(FLY_M - 10);
+  });
+});

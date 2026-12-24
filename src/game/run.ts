@@ -21,7 +21,7 @@ export { poiTarget } from './quests/common';
 /** `special`/`swap`: Survival's SPECIAL button (tap fires, a long press switches missiles and bombs). `dash`/`ability`: pressed this frame. */
 export type RunInput = DriveInput & { honk: boolean; special?: boolean; swap?: boolean; dash?: boolean; ability?: boolean };
 /** The solo quests with Dash and a chosen skill. */
-const ABILITY_QUESTS: readonly QuestKind[] = ['fight', 'breakthrough', 'survival', 'raid'];
+const ABILITY_QUESTS: readonly QuestKind[] = ['fight', 'breakthrough', 'survival', 'raid', 'sky'];
 /** Everything that isn't quest-specific: the quest plug-in owns stops, clock and scoring. */
 export type RunState = {
   quest: QuestState;
@@ -63,7 +63,7 @@ export function startRun(env: QuestEnv, fog: Fog, seed: number, kind: QuestKind,
   }
   if (ABILITY_QUESTS.includes(kind)) quest.abilities = newAbilities(env.skill ?? DEFAULT_SKILL);
   // In Survival and Destroy the HQ you collect your skill on the way.
-  if (kind === 'survival' || kind === 'raid') quest.abilities!.uses = 0;
+  if (kind === 'survival' || kind === 'raid' || kind === 'sky') quest.abilities!.uses = 0;
   return {
     quest,
     vehicle: { pos: { ...start }, heading, speed: 0, wobbleSec: 0 },

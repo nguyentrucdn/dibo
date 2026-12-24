@@ -8,12 +8,12 @@ const SEAM_M = 1;   // tiles overlap by this much so no hairline gap shows betwe
 export const MARGIN_M = MAP_MARGIN_M;
 const TILE_KEY = 'maptile-';
 
-type BBox = { x0: number; y0: number; x1: number; y1: number };
-const bboxOf = (pts: Vec2[], pad = 0): BBox => ({
+export type BBox = { x0: number; y0: number; x1: number; y1: number };
+export const bboxOf = (pts: Vec2[], pad = 0): BBox => ({
   x0: Math.min(...pts.map(p => p.x)) - pad, y0: Math.min(...pts.map(p => p.y)) - pad,
   x1: Math.max(...pts.map(p => p.x)) + pad, y1: Math.max(...pts.map(p => p.y)) + pad,
 });
-const hits = (a: BBox, b: BBox) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+export const hits = (a: BBox, b: BBox) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
 
 export const worldBounds = (map: MapData) => ({
   x: -map.bounds.w / 2 - MARGIN_M, y: -map.bounds.h / 2 - MARGIN_M,
@@ -79,10 +79,17 @@ const linePath = (ctx: CanvasRenderingContext2D, pts: Vec2[]) => {
   for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
 };
 
-function drawTile(ctx: CanvasRenderingContext2D, t: BBox, areas: Area[], roads: Road[], trees: Map<string, (Vec2 & { r: number })[]>, PX: number) {
+/** The same map for the 3D city's ground: no buildings (they stand on it) and no trees. */
+export function drawGround(ctx: CanvasRenderingContext2D, rect: BBox, areas: Area[], roads: Road[], w: number, h: number, ground?: string): void {
+  const PX = w / (rect.x1 - rect.x0);
+  ctx.setTransform(PX, 0, 0, h / (rect.y1 - rect.y0), -rect.x0 * PX, (-rect.y0 * h) / (rect.y1 - rect.y0));
+  drawTile(ctx, rect, areas.filter(a => a.kind !== 'building'), roads, new Map(), PX, ground);
+}
+
+function drawTile(ctx: CanvasRenderingContext2D, t: BBox, areas: Area[], roads: Road[], trees: Map<string, (Vec2 & { r: number })[]>, PX: number, ground = C.ground) {
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
   // Ground, with a faint speckle so it isn't flat.
-  ctx.fillStyle = C.ground; ctx.fillRect(t.x0, t.y0, t.x1 - t.x0, t.y1 - t.y0);
+  ctx.fillStyle = ground; ctx.fillRect(t.x0, t.y0, t.x1 - t.x0, t.y1 - t.y0);
   ctx.fillStyle = C.speck;
   for (let i = 0; i < 900; i++) {
     const x = t.x0 + ((i * 127.1 + t.x0 * 3.7) % (t.x1 - t.x0)), y = t.y0 + ((i * 311.7 + t.y0 * 1.3) % (t.y1 - t.y0));

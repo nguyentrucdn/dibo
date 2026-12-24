@@ -10,11 +10,13 @@ export type TileId = GroupId | 'travel' | 'friends' | 'records';
 /** The games under each tile: deliveries, fighting, and the odd city challenges. */
 export const GROUPS: Record<GroupId, QuestChoice[]> = {
   deliveries: ['classic', 'batch', 'combo', 'taxi', 'surprise'],
-  battle: ['fight', 'survival', 'breakthrough', 'raid'],
+  battle: ['fight', 'survival', 'sky', 'breakthrough', 'raid'],
   challenges: ['race', 'pup'],
 };
 export const groupOf = (kind: QuestChoice): GroupId =>
   (Object.keys(GROUPS) as GroupId[]).find(g => GROUPS[g].includes(kind)) ?? 'deliveries';
+/** The scene a game is played in. */
+export const playScene = (c: QuestChoice): 'run' | 'sky' => (c === 'sky' ? 'sky' : 'run');
 /** Games that ask for a skill before the city (Breakthrough asks after its vehicle; in Survival and Destroy the HQ you collect one). */
 export const needsSkill = (c: QuestChoice): c is 'fight' => c === 'fight';
 export type Tile = { id: TileId; icon: string; title: string; sub: string };
@@ -46,7 +48,7 @@ export function recordRows(s: SaveData, cityName: (id: string) => string): Recor
   if (s.travel?.cities) rows.push({ label: `✈️ ${STRINGS.travel}`, value: STRINGS.recTravel(s.travel.cities) });
   const ids = new Set([
     ...Object.entries(s.explored ?? {}).filter(([, v]) => v > 0).map(([k]) => k),
-    ...Object.keys(s.survivalBest ?? {}), ...Object.keys(s.survivalHigh ?? {}), ...Object.keys(s.raidBest ?? {}), ...Object.keys(s.bestChain ?? {}), ...Object.keys(s.raceBest ?? {}),
+    ...Object.keys(s.survivalBest ?? {}), ...Object.keys(s.survivalHigh ?? {}), ...Object.keys(s.skyHigh ?? {}), ...Object.keys(s.raidBest ?? {}), ...Object.keys(s.bestChain ?? {}), ...Object.keys(s.raceBest ?? {}),
   ]);
   for (const id of [...ids].sort((a, b) => cityName(a).localeCompare(cityName(b)))) {
     rows.push({ label: cityName(id), value: '', header: true });
@@ -56,6 +58,8 @@ export function recordRows(s: SaveData, cityName: (id: string) => string): Recor
     if (hi !== undefined) rows.push({ label: STRINGS.recSurvivalHigh, value: points(hi) });
     const sv = s.survivalBest?.[id];
     if (sv !== undefined) rows.push({ label: STRINGS.recSurvival, value: fmtTime(sv) });
+    const sk = s.skyHigh?.[id];
+    if (sk !== undefined) rows.push({ label: STRINGS.recSkyHigh, value: points(sk) });
     const rd = s.raidBest?.[id];
     if (rd !== undefined) rows.push({ label: STRINGS.recRaid, value: fmtTime(rd) });
     const ch = s.bestChain?.[id];

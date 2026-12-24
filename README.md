@@ -16,6 +16,7 @@ A casual browser game: deliver food, race and fight cartoon monsters on the real
 **Battle**
 - **Defend the castle**: keep 4 waves of monsters off the walls.
 - **Survival**: start on a scooter, collect weapons (even lasers and black holes), skills and better rides (from a car to a hover tank or a Starfighter), and last as long as you can. Time and everything you destroy count towards your high score in each city.
+- **3D Survival**: fly a Starfighter over the city in 3D, by day, at sunset or at night. Houses look the way they do in each country. Same enemies, weapons and scoring as Survival, with its own high scores.
 - **Breakthrough**: fight your way across the city to the flag, then on to the next city.
 - **Destroy the HQ**: take out the outposts, then blow up the headquarters.
 
@@ -53,8 +54,8 @@ Hold a drive key longer to go faster.
 | Space (hold) | Fire | All battle modes |
 | Z | Dash (a jet also drops bombs, a Mech jumps and slams the ground) | All battle modes, except castle matches with friends |
 | C | Use your skill | Same as Z |
-| X (tap) | Fire a missile, drop a bomb or throw a black hole | Survival, Destroy the HQ |
-| X (hold) | Switch between them | Survival, Destroy the HQ |
+| X (tap) | Fire a missile, drop a bomb or throw a black hole | Survival, 3D Survival, Destroy the HQ |
+| X (hold) | Switch between them | Survival, 3D Survival, Destroy the HQ |
 
 When you play as an attacker in *Defenders vs attackers*, Space uses your skill.
 
@@ -92,7 +93,7 @@ Every push to `main` runs the tests, builds the game and publishes it to GitHub 
 | `tests` | Tests |
 | `docs/superpowers` | Designs and plans |
 
-Built with [Phaser](https://phaser.io), TypeScript and Vite. Friends' games connect through [PeerJS](https://peerjs.com).
+Built with [Phaser](https://phaser.io), [three.js](https://threejs.org) (3D Survival), TypeScript and Vite. Friends' games connect through [PeerJS](https://peerjs.com).
 
 ## Credits
 

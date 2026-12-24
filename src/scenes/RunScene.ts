@@ -46,6 +46,7 @@ import { matchClock, matchHud, rankLines, resultTitle, skillButton } from '../ne
 import type { DrawnBattle } from '../net/protocol';
 import { AIR_SCALE, PUDDLE_R, ROAR_M, SKILL_CUE_SEC, SKILL_OF, VANISH_ALPHA, WAVES, leaping, vanished } from '../game/battle/battle';
 import type { BattlePlayer, Puddle, Web } from '../game/battle/types';
+import { ITEM_COLOR, ITEM_ICON } from './itemLook';
 import { getCtx } from './context';
 import { ABILITY, dashing, rechargeShare, type Decoy } from '../game/abilities';
 import { Blasts } from '../render/fight/blasts';
@@ -66,7 +67,7 @@ import { afterStage, nextName, recordBreakthrough, retryRun } from '../game/brea
 import { CITIES } from '../map/cities';
 import { COPTER_TEXTURE, CRAFT_TEXTURE, ROTOR_TEXTURE, VEHICLE_TEXTURE, loadVehicleArt, rideTexture } from './vehicleTextures';
 import { FLIGHT, STOMP } from '../game/flight';
-import { TIERS, craftOf, rideAt, spent, tierDef, type Arsenal, type ArsItemKind } from '../game/arsenal';
+import { TIERS, craftOf, rideAt, spent, tierDef, type Arsenal } from '../game/arsenal';
 import type { ResultData } from './ResultScene';
 import { MatchRun, type MatchEnd } from './runMatch';
 import { RaidRun } from './runRaid';
@@ -104,14 +105,6 @@ const machineSize = (e: { kind: EnemyKind; giant?: true }) => (e.kind === 'fortr
 const ENDING_SEC = 0.9, HQ_ENDING_SEC = 2.4;
 const LOOK_MOST = 28;               // m/s
 const LOOK_AHEAD_S = 1.6;           // camera leads the scooter by this many seconds of travel
-
-/** Survival's items: the emoji on each disc, and the disc's colour. */
-const ITEM_ICON: Record<ArsItemKind, string> = { repair: '❤️', weapon: '⬆️', missiles: '🚀', bombs: '💣', armour: '🛡️', speed: '⏩', rapid: '🔥', upgrade: '🔧', scifi: '🌟', swap: '🔁', fly: '🚁', jet: '✈️', ufo: '🛸', laser: '🔆', tesla: '⚡', drones: '🛰️', holes: '🌀', ...STRINGS.skillIcon };
-const ITEM_COLOR: Record<ArsItemKind, number> = {
-  repair: 0xe53935, weapon: 0xffb300, missiles: 0xff6d00, bombs: 0x455a64, armour: 0x1e88e5, speed: 0xfdd835, rapid: 0xd84315, upgrade: 0x1565c0, scifi: 0x6200ea, swap: 0x6200ea, fly: 0x00897b, jet: 0x00897b, ufo: 0x00897b,
-  laser: 0xd5006d, tesla: 0xd5006d, drones: 0xd5006d, holes: 0xd5006d,
-  deflect: 0x8e24aa, emp: 0x8e24aa, decoy: 0x8e24aa,
-};
 
 export class RunScene extends Phaser.Scene {
   private state!: RunState;

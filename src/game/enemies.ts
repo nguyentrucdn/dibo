@@ -73,7 +73,7 @@ export type Bullet = { kind: BulletKind; pos: Vec2; vel: Vec2; r: number; leftM:
 export type Melon = { from: Vec2; to: Vec2; leftSec: number };
 /** `graceSec`: nobody fires until it runs out (a run's first seconds, so you can get going). */
 /** `fx`: what happened, for effects and sound only. */
-export type EnemyField = { enemies: Enemy[]; bullets: Bullet[]; melons: Melon[]; /** Rockets in flight (solo fights only). */ rockets: Rocket[]; /** Mines on the streets, and where some have just gone off (solo fights only). */ mines: Mine[]; mineBlasts: Vec2[]; invulnSec: number; hits: number; nextId: number; seed: number; graceSec: number; fx: Fx[]; keepSec?: number; /** You glide over mines without setting them off. */ overMines?: boolean };
+export type EnemyField = { enemies: Enemy[]; bullets: Bullet[]; melons: Melon[]; /** Rockets in flight (solo fights only). */ rockets: Rocket[]; /** Mines on the streets, and where some have just gone off (solo fights only). */ mines: Mine[]; mineBlasts: Vec2[]; invulnSec: number; hits: number; nextId: number; seed: number; graceSec: number; fx: Fx[]; keepSec?: number; /** You glide over mines without setting them off. */ overMines?: boolean; /** Turrets aim at where you will be, not where you are (3D Survival: a plane outruns the rest). */ leads?: true };
 export const START_GRACE_SEC = 3;
 
 export const newField = (seed: number, graceSec = 0): EnemyField => ({ enemies: [], bullets: [], melons: [], rockets: [], mines: [], mineBlasts: [], invulnSec: 0, hits: 0, nextId: 1, seed: seed >>> 0 || 1, graceSec, fx: [] });
@@ -100,6 +100,13 @@ function distToSeg(p: Vec2, a: Vec2, b: Vec2): number {
 }
 const shoot = (f: EnemyField, kind: BulletKind, from: Vec2, dir: number, spec: { speed: number; r: number }, leftM: number) =>
   f.bullets.push({ kind, pos: { ...from }, vel: { x: Math.cos(dir) * spec.speed, y: Math.sin(dir) * spec.speed }, r: spec.r, leftM, flownM: 0 });
+
+/** Where a bolt from `a` meets someone at `p` going at `vel` (worked out in a few rounds; at most 2 s ahead). */
+function ahead(a: Vec2, p: Vec2, vel: Vec2): Vec2 {
+  let q = p;
+  for (let i = 0; i < 5; i++) { const t = Math.min(2, dist(a, q) / BOLT.speed); q = { x: p.x + vel.x * t, y: p.y + vel.y * t }; }
+  return q;
+}
 
 /** The one Helicopter (or Minelayer) that comes at you: the nearest, once it's near enough. */
 function nearestOf(f: EnemyField, kind: EnemyKind, you: Vec2): Enemy | undefined {
@@ -158,7 +165,7 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
         else { for (let k = 0; k < BIG.giant.fan; k++) shoot(f, 'bolt', e.pos, e.wind.dir + (k - (BIG.giant.fan - 1) / 2) * BIG.giant.fanStep, BOLT, spec.rangeM + 15); fired(e.wind.dir); }
         e.wind = undefined; e.cd = spec.everySec;
       }
-    } else if (e.kind === 'turret' && ready) { const d = toward(e.pos, target); shoot(f, 'bolt', e.pos, d, BOLT, spec.rangeM + 15); fired(d); e.cd = spec.everySec; }
+    } else if (e.kind === 'turret' && ready) { const d = toward(e.pos, f.leads && !fooled ? ahead(e.pos, target, vel) : target); shoot(f, 'bolt', e.pos, d, BOLT, spec.rangeM + 15); fired(d); e.cd = spec.everySec; }
     if ((e.kind === 'catapult' || e.kind === 'outpost') && ready) {
       const to = { x: target.x + vel.x * lead, y: target.y + vel.y * lead }, a = toward(e.pos, to) + Math.PI / 2;
       f.melons.push({ from: { ...e.pos }, to, leftSec: MELON_SEC });

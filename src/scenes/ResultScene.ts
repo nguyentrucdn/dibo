@@ -9,6 +9,8 @@ import type { Fact } from './context';
 export type ResultData = {
   delivered: boolean; title: string; lines: string[]; stars: number; coins: number; totalCoins: number; explored: number; areaName: string; fact?: Fact;
   match?: boolean; noCoins?: boolean;
+  /** The scene it was played in ('run' if not given). */
+  play?: 'run' | 'sky';
   /** Travel the world: how the level went, and (when the city is done) where you fly next. */
   travel?: { outcome: 'retry' | 'next' | 'city'; next?: string };
   /** Breakthrough: on to the next city, or the run is over. */
@@ -22,7 +24,7 @@ export class ResultScene extends Phaser.Scene {
   constructor() { super('result'); }
 
   create(d: ResultData) {
-    const W = this.scale.width, H = this.scale.height;
+    const W = this.scale.width, H = this.scale.height, play = d.play ?? 'run';
     this.add.rectangle(0, 0, W, H, 0x000000, 0.35).setOrigin(0).setDepth(-2);
     const panelW = Math.min(360, W - 32);
     const cx = W / 2;
@@ -61,7 +63,7 @@ export class ResultScene extends Phaser.Scene {
       this.add.text(cx, btnY, STRINGS.menu, { fontFamily: FONT, fontSize: '18px', color: '#fff', fontStyle: 'bold' }).setOrigin(0.5);
       y = btnY + 23 + 16;
       panel.fillStyle(0xffffff, 0.97).fillRoundedRect(cx - panelW / 2, top, panelW, y - top, 16).setDepth(-1);
-      const toMenu = () => { this.scene.stop('run'); this.scene.start('menu'); };
+      const toMenu = () => { this.scene.stop(play); this.scene.start('menu'); };
       btn.on('pointerdown', toMenu);
       this.input.keyboard?.once('keydown-ESC', toMenu);
       this.input.keyboard?.once('keydown-ENTER', toMenu);
@@ -90,18 +92,18 @@ export class ResultScene extends Phaser.Scene {
     // Breakthrough: on to the next city, or (knocked out) the same stage again.
     const next = bt ? () => { this.scene.stop('run'); this.scene.start('breakthrough', {}); }
       : tr?.outcome === 'city' ? () => { this.scene.stop('run'); this.scene.start('travel'); }
-      : () => { this.scene.stop(); this.scene.start('run'); };
+      : () => { this.scene.stop(); this.scene.start(play); };
     // City done: fly on by yourself after a short countdown (the button flies now).
     if (flying) {
       const base = btnLabel.text;
       btnLabel.setText(`${base} (${left})`);
       this.time.addEvent({ delay: 1000, repeat: AUTO_FLY_SEC - 1, callback: () => { left -= 1; btnLabel.setText(`${base} (${left})`); if (left === 0) next(); } });
     }
-    const toMenu = () => { this.scene.stop('run'); this.scene.start('menu'); };
+    const toMenu = () => { this.scene.stop(play); this.scene.start('menu'); };
     btn.on('pointerdown', next);
     menuBtn.on('pointerdown', toMenu);
     questBtn.on('pointerdown', () => {
-      this.scene.stop('run');
+      this.scene.stop(play);
       if (bt) {
         // New run: forget the saved one and pick a vehicle.
         const st = safeStorage(), { breakthrough: _gone, ...rest } = loadSave(st);

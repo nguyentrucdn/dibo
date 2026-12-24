@@ -1,0 +1,514 @@
+import * as THREE from 'three';
+import { ABILITY, dashing, deflecting } from '../../game/abilities';
+import type { ArsItemKind } from '../../game/arsenal';
+import { isBig } from '../../game/bosses';
+import { MELON_SEC, ZAP_HALF_W, type Enemy } from '../../game/enemies';
+import type { Fx } from '../../game/fx';
+import { skinOf } from '../../game/looks';
+import type { Monster } from '../../game/quests/types';
+import type { RunState } from '../../game/run';
+import { WEAPON } from '../../game/weaponData';
+import { dronesAt } from '../../game/weapons';
+import { pointInRing } from '../../map/spatial';
+import type { Vec2 } from '../../map/types';
+import { drawGround } from '../drawMap';
+import { MAP_COLORS, treesIn } from '../mapStyle';
+import { monsterDataUri, monsterTexture } from '../monsterArt';
+import { Pool, Puffs, picture } from './bits';
+import { FLY_M, alongStreet, buildingMeshes, driveAlong, fillLots, type Mesh, type Square } from './cityMesh';
+import type { CityStyle } from './cityStyle';
+import { LIGHT, cityLook, groundLook, skyBall, type CityLook, type Hour, type Light } from './look';
+import { PAINT, TOWER_M, bikeShape, carShape, machine, muzzleY, starfighter, treeShape, type Model } from './models';
+
+/** Squares are drawn this near, and dropped a little farther out; the haze hides both. */
+const SEE_M = 560, DROP_M = 700;
+/** Shadows: this far round the point ahead of you. */
+const SHADE_M = 150;
+const LANTERNS = [0xff3b30, 0xffb300, 0xff7a1a, 0xe91e63, 0x7cb342, 0x26a6d1, 0xffd54f];
+const CAR_COLORS = [0xe53935, 0xfdd835, 0xeceff1, 0x1e88e5, 0x43a047, 0xfb8c00, 0x37474f];
+/** Camera: how far behind and above you, and the point ahead it looks at. */
+const CAM = { back: 24, up: 12.5, ahead: 60, down: 4 };
+const AIM_M = 60, AIM_RAD = 0.16;
+const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const gap = (r: Square['rect'], p: Vec2) => Math.hypot(Math.max(r.x0 - p.x, 0, p.x - r.x1), Math.max(r.y0 - p.y, 0, p.y - r.y1));
+/** Near enough to be worth a closer look. */
+const near2 = (a: Vec2, b: Vec2) => Math.abs(a.x - b.x) < 60 && Math.abs(a.y - b.y) < 60;
+const pointer = (v: Vec2, heading: number) => Math.abs(wrap(Math.atan2(v.y, v.x) - heading));
+
+type Car = { key: string; pts: Vec2[]; len: number; at: number; speed: number; color: number; lane: number; bike: boolean };
+type Shown = { model: Model; last: Vec2; dir: number };
+
+/** The 3D picture of a 3D Survival run. It only reads the run's state; what happens is decided by the game's rules. */
+export class SkyView {
+  private gl: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private cam = new THREE.PerspectiveCamera(60, 1, 0.5, 1500);
+  private me = starfighter();
+  private shadow: THREE.Mesh;
+  private shield: THREE.Mesh;
+  private squares: Square[] = [];
+  private drawn = new Map<string, THREE.Group>();
+  private filled = new Set<string>();
+  private look: CityLook;
+  private light0: Light;
+  private sun: THREE.DirectionalLight;
+  private time = { value: 0 };
+  private treeGeo: THREE.BufferGeometry;
+  private cars: Car[] = [];
+  private carPool = new Pool(carShape(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 90);
+  private bikePool = new Pool(bikeShape(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 130);
+  private lanternGeo = new THREE.SphereGeometry(0.62, 8, 6).scale(1, 1.15, 1);
+  private lanternMat = new THREE.MeshBasicMaterial();
+  private chunkPool = new Pool(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), 90);
+  private chunks: { p: THREE.Vector3; v: THREE.Vector3; spin: number; size: number; age: number; color: number }[] = [];
+  private machines = new Map<number, Shown>();
+  private monsters = new Map<number, { sprite: THREE.Sprite; y: number }>();
+  private monsterTex = new Map<string, THREE.Texture>();
+  private items = new Map<number, THREE.Sprite>();
+  private itemTex = new Map<ArsItemKind, THREE.Texture>();
+  private decoy = starfighter();
+  private reticle: THREE.Sprite;
+  private balls = new Pool(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial(), 400);
+  private beams = new Pool(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.82, depthWrite: false }), 200);
+  private faint = new Pool(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.28, depthWrite: false }), 80);
+  private rings = new Pool(new THREE.RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false }), 80);
+  private domes = new Pool(new THREE.IcosahedronGeometry(1, 3), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.16, depthWrite: false }), 20);
+  private glow = new Puffs(700, true);
+  private smoke = new Puffs(260, false);
+  private waves: { x: number; y: number; z: number; r: number; age: number; sec: number; color: number }[] = [];
+  private arcs: { pts: Vec2[]; age: number }[] = [];
+  /** How far a shot is from what it was meant for, worked out when it is first seen, so it climbs or dives to it. */
+  private paths = new WeakMap<object, { y0: number; y1: number; m: number }>();
+  private flown = new WeakMap<object, { last: Vec2; m: number }>();
+  private camH = 0; private bank = 0; private lastH = 0; private roll = 0; private shakeM = 0; private kick = 0; private t = 0; private dead = 0;
+  private W = 1; private H = 1;
+  private m4 = new THREE.Matrix4(); private q = new THREE.Quaternion(); private v = new THREE.Vector3(); private s = new THREE.Vector3(); private w = new THREE.Vector3();
+  /** Fewer sparks and no shaking (slow phones, or people who asked for less movement). */
+  light = false; calm = false;
+
+  constructor(host: HTMLElement, heading: number, private icon: (k: ArsItemKind) => { icon: string; color: number }, hour: Hour, private style: CityStyle, /** Where the map has too few houses: whether a spot is empty, so that one can go there. */ private free?: (p: Vec2) => boolean) {
+    this.treeGeo = treeShape(style.tree);
+    this.gl = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const el = this.gl.domElement;
+    el.style.cssText = 'position:absolute;inset:0;z-index:0;pointer-events:none'; el.dataset.sky = '1';
+    host.prepend(el);
+    this.camH = this.lastH = heading;
+    const light = this.light0 = LIGHT[hour];
+    this.skyBall = skyBall(light); this.scene.add(this.skyBall);
+    this.scene.fog = new THREE.Fog(light.haze, 170, light.far);
+    this.scene.add(new THREE.HemisphereLight(light.air, light.ground, light.airK));
+    this.sun = new THREE.DirectionalLight(light.sun, light.sunK); this.scene.add(this.sun, this.sun.target);
+    // Real shadows; a slow device does without (see `resize`).
+    this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = THREE.PCFShadowMap;
+    this.sun.castShadow = true; this.sun.shadow.mapSize.setScalar(matchMedia('(pointer: coarse)').matches ? 1024 : 2048);
+    Object.assign(this.sun.shadow.camera, { left: -SHADE_M, right: SHADE_M, top: SHADE_M, bottom: -SHADE_M, near: 10, far: 700 }); this.sun.shadow.bias = -0.0008; this.sun.shadow.normalBias = 0.6;
+    const land = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: style.ground ?? MAP_COLORS.ground }));
+    land.position.y = -0.4; this.scene.add(land);
+    this.look = cityLook(light, style);
+    const soft = picture(64, 64, c => { const g = c.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,0.5)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); });
+    this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(13, 13).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false }));
+    this.shield = new THREE.Mesh(new THREE.IcosahedronGeometry(7.5, 2), new THREE.MeshBasicMaterial({ color: 0x40c4ff, transparent: true, opacity: 0.3, depthWrite: false }));
+    this.reticle = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true, map: picture(128, 128, c => { c.lineWidth = 9; c.strokeStyle = '#ffffff'; for (let i = 0; i < 4; i++) { c.beginPath(); c.arc(64, 64, 50, i * Math.PI / 2 + 0.35, (i + 1) * Math.PI / 2 - 0.35); c.stroke(); } c.fillStyle = '#ffffff'; c.beginPath(); c.arc(64, 64, 6, 0, 7); c.fill(); }) }));
+    this.reticle.renderOrder = 9;
+    this.decoy.visible = false; this.me.rotation.order = this.decoy.rotation.order = 'YZX';
+    this.scene.add(this.me, this.decoy, this.shadow, this.shield, this.reticle, this.balls.mesh, this.beams.mesh, this.faint.mesh, this.rings.mesh, this.domes.mesh, this.carPool.mesh, this.bikePool.mesh, this.chunkPool.mesh, this.smoke.points, this.glow.points);
+    this.addClouds();
+  }
+
+  private skyBall: THREE.Group;
+  private clouds: THREE.Sprite[] = [];
+  private addClouds() {
+    const map = picture(256, 128, c => { for (const [x, y, r] of [[70, 80, 34], [110, 60, 44], [160, 66, 40], [195, 84, 28]]) { const g = c.createRadialGradient(x, y, 4, x, y, r); g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, 256, 128); } });
+    const mat = new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, fog: false, opacity: 0.85, color: this.light0.cloud });
+    for (let i = 0; i < 14; i++) { const s = new THREE.Sprite(mat); s.scale.set(190 + (i % 4) * 50, 85 + (i % 3) * 20, 1); this.clouds.push(s); this.scene.add(s); }
+  }
+
+  resize(w: number, h: number) {
+    this.W = w; this.H = h;
+    this.gl.setPixelRatio(this.light ? 1 : Math.min(window.devicePixelRatio || 1, 1.75));
+    if (this.light) this.sun.castShadow = false;
+    this.shadow.visible = !this.sun.castShadow;
+    this.gl.setSize(w, h);
+    this.cam.aspect = w / h;
+    this.cam.updateProjectionMatrix();
+  }
+  /** Upright phones see less to the sides, so they get a taller view. */
+  private fov() { const a = this.W / this.H; return a >= 1.1 ? 60 : Math.min(86, (2 * Math.atan(Math.tan(0.52) / Math.max(0.4, a) * 0.8) * 180) / Math.PI); }
+
+  add(squares: Square[]) { this.squares.push(...squares); }
+
+  /** Draws the nearest missing square (one a frame, so flying stays smooth) and drops the far ones. `all`: everything in sight, before you start. */
+  grow(pos: Vec2, all = false) {
+    for (const s of this.squares) if (this.drawn.has(s.key) && gap(s.rect, pos) > DROP_M) this.drop(s.key);
+    const near = this.squares.filter(s => !this.drawn.has(s.key) && gap(s.rect, pos) < SEE_M).sort((a, b) => gap(a.rect, pos) - gap(b.rect, pos));
+    for (const s of all ? near : near.slice(0, 1)) this.build(s);
+  }
+
+  private build(s: Square) {
+    const g = new THREE.Group(), w = s.rect.x1 - s.rect.x0, h = s.rect.y1 - s.rect.y0, px = Math.min(1024, Math.round(Math.max(w, h) * (this.light ? 1.5 : 2.4)));
+    const map = picture(px, px, c => drawGround(c, s.rect, s.areas, s.roads, px, px, this.style.ground));
+    map.anisotropy = 8;
+    const lamps = s.roads.filter(r => r.cls !== 'alley').flatMap(r => alongStreet(r.pts, 26, r.widthM / 2 + 1.4)).filter(p => p.x >= s.rect.x0 && p.x < s.rect.x1 && p.y >= s.rect.y0 && p.y < s.rect.y1);
+    // Lamplight in pools along the streets.
+    const glow = this.light0.lit ? picture(256, 256, c => { c.fillStyle = '#000'; c.fillRect(0, 0, 256, 256); c.globalCompositeOperation = 'lighter'; for (const p of lamps) { const x = ((p.x - s.rect.x0) / w) * 256, y = ((p.y - s.rect.y0) / h) * 256, d = c.createRadialGradient(x, y, 0, x, y, 13); d.addColorStop(0, 'rgba(255,190,105,0.6)'); d.addColorStop(1, 'rgba(255,170,80,0)'); c.fillStyle = d; c.fillRect(x - 13, y - 13, 26, 26); } }) : undefined;
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2), groundLook(map, this.time, this.light0, glow)); floor.receiveShadow = true;
+    floor.position.set((s.rect.x0 + s.rect.x1) / 2, 0, (s.rect.y0 + s.rect.y1) / 2); floor.userData.own = true;
+    g.add(floor);
+    // (Once for each square: coming back finds the same houses.)
+    if (this.free && !this.filled.has(s.key)) { this.filled.add(s.key); s.buildings = [...s.buildings, ...fillLots(s.roads, p => p.x > s.rect.x0 && p.x < s.rect.x1 && p.y > s.rect.y0 && p.y < s.rect.y1 && this.free!(p), [])]; }
+    const { walls, shops, roofs } = buildingMeshes(s.buildings, ring => THREE.ShapeUtils.triangulateShape(ring.map(p => new THREE.Vector2(p.x, p.y)), []), this.style);
+    const mesh = (m: Mesh, mat: THREE.Material) => {
+      if (!m.index.length) return;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(m.normal, 3));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(m.color.map(v => v ** 2.2), 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(m.uv, 2)); geo.setIndex(m.index);
+      const o = new THREE.Mesh(geo, mat); o.castShadow = o.receiveShadow = true; g.add(o);
+    };
+    walls.forEach((m, i) => mesh(m, this.look.walls[i])); mesh(shops, this.look.shops); mesh(roofs, this.look.roofs);
+    const mine = (p: Vec2) => p.x >= s.rect.x0 && p.x < s.rect.x1 && p.y >= s.rect.y0 && p.y < s.rect.y1, free = (p: Vec2) => !s.buildings.some(b => near2(b.ring[0], p) && pointInRing(p, b.ring));
+    const trees = [...s.areas.filter(a => a.kind === 'park').flatMap(a => treesIn(a.ring, a.id)).filter(mine).slice(0, 220),
+      ...s.roads.filter(r => r.cls !== 'alley').flatMap(r => alongStreet(r.pts, 19, r.widthM / 2 + 2.3)).filter(p => mine(p) && free(p)).slice(0, this.light ? 30 : 90).map(p => ({ ...p, r: 2 + Math.abs(Math.sin(p.x * 3 + p.y)) * 1.1 }))];
+    if (trees.length) {
+      const im = new THREE.InstancedMesh(this.treeGeo, PAINT, trees.length);
+      trees.forEach((p, i) => im.setMatrixAt(i, this.m4.compose(this.v.set(p.x, 0, p.y), this.q.setFromAxisAngle(UP, i * 1.7), this.s.setScalar(p.r * 1.35))));
+      im.castShadow = true; g.add(im);
+    }
+    if (this.style.lanterns) {
+      // Silk lanterns on strings over the streets.
+      const at = s.roads.flatMap(r => alongStreet(r.pts, 5, Math.min(1.8, r.widthM / 3))).filter(mine).slice(0, 320);
+      if (at.length) {
+        const im = new THREE.InstancedMesh(this.lanternGeo, this.lanternMat, at.length), c = new THREE.Color();
+        at.forEach((p, i) => { im.setMatrixAt(i, this.m4.compose(this.v.set(p.x, 4.6 + Math.sin(i * 2.3) * 0.5, p.y), this.q.identity(), this.s.setScalar(1))); im.setColorAt(i, c.set(LANTERNS[i % LANTERNS.length])); });
+        g.add(im);
+      }
+    }
+    for (const r of s.roads) {
+      const len = r.pts.slice(1).reduce((m, p, i) => m + Math.hypot(p.x - r.pts[i].x, p.y - r.pts[i].y), 0);
+      if (r.cls === 'alley' || len < 60 || !mine(r.pts[0])) continue;
+      // Streets full of motorbikes hold more of them than of cars.
+      for (let i = 0; i < Math.min(8, (len / 70) * (1 + this.style.bikes * 1.5)); i++) { const bike = Math.random() < this.style.bikes; this.cars.push({ key: s.key, pts: r.pts, len, at: Math.random() * len * 2, speed: 7 + Math.random() * 6, color: CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)], lane: Math.max(1.2, r.widthM / 4) + (bike ? Math.random() * 1.6 - 0.4 : 0), bike }); }
+    }
+    this.scene.add(g); this.drawn.set(s.key, g);
+  }
+
+  private drop(key: string) {
+    const g = this.drawn.get(key);
+    if (!g) return;
+    g.traverse(o => {
+      if (o instanceof THREE.InstancedMesh) { o.dispose(); return; }
+      if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.dispose();
+      if (o.userData.own) { const m = o.material as THREE.MeshLambertMaterial; m.map?.dispose(); m.emissiveMap?.dispose(); m.dispose(); }
+    });
+    this.scene.remove(g); this.drawn.delete(key); this.cars = this.cars.filter(c => c.key !== key);
+  }
+
+  // ── Each frame ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  frame(run: RunState, dt: number, realDt: number) {
+    this.t += dt; this.time.value = this.t;
+    const q = run.quest, v = run.vehicle, f = q.enemies!, a = q.arsenal!, ab = q.abilities;
+    for (const p of [this.balls, this.beams, this.faint, this.rings, this.domes, this.carPool, this.bikePool, this.chunkPool]) p.clear();
+    this.fly(run, dt, realDt);
+    const target = this.target(run);
+    this.showMachines(f.enemies, v.pos, dt);
+    this.showMonsters(a.monsters, dt);
+    this.showItems(a.items);
+    this.traffic(v.pos, dt); this.debris(dt);
+    // Their shots climb to you; yours dive to whatever is in front of you.
+    for (const b of f.bullets) {
+      const p = this.path(b, () => ({ y0: TOWER_M + 2, y1: FLY_M, m: Math.max(12, Math.hypot(b.pos.x - v.pos.x, b.pos.y - v.pos.y)) }));
+      const y = this.yAt(p, b.flownM), c = b.kind === 'bolt' ? 0xff3d00 : b.kind === 'pellet' ? 0x00b8d4 : 0xaa00ff, len = b.kind === 'pellet' ? 1.4 : 3.6;
+      this.dart(b.pos, y, Math.atan2(b.vel.y, b.vel.x), len, b.kind === 'pellet' ? 0.8 : 0.6, c);
+    }
+    for (const s of a.shots) {
+      const p = this.path(s, () => ({ y0: FLY_M - 0.6, y1: target ? target.y : TOWER_M * 0.6, m: target ? Math.max(8, target.m) : AIM_M }));
+      this.dart(s.pos, this.yAt(p, s.flownM ?? 0), Math.atan2(s.dir.y, s.dir.x), s.big ? 4 : 3, s.big ? 0.65 : 0.45, 0x64dd17);
+    }
+    for (const m of a.missileList) { const y = this.follow(m, m.pos, target ? target.y : TOWER_M, 60); this.dart(m.pos, y, Math.atan2(m.dir.y, m.dir.x), 3.4, 0.7, 0xff6d00); this.puffTrail(m.pos, y); }
+    for (const r of f.rockets) { const y = this.follow(r, r.pos, FLY_M, 45, TOWER_M + 2); this.dart(r.pos, y, r.dir, 3.6, 0.8, 0xd50000); this.puffTrail(r.pos, y); }
+    for (const m of f.melons) {
+      const k = 1 - m.leftSec / MELON_SEC, y = TOWER_M + 2 + (FLY_M - TOWER_M - 2) * k + Math.sin(k * Math.PI) * 13;
+      this.dot(m.from.x + (m.to.x - m.from.x) * k, y, m.from.y + (m.to.y - m.from.y) * k, 1.3, 0x33691e);
+      this.warn(m.to, 4, k);
+    }
+    for (const b of a.bombList) this.dot(b.pos.x, Math.max(1, FLY_M * Math.min(1, b.fuse / 1.5) ** 0.5), b.pos.y, 1.2, 0x263238);
+    for (const m of f.mines) this.dot(m.pos.x, 0.5, m.pos.y, 0.9, 0xb71c1c);
+    for (const h of a.holeList) {
+      if (h.flySec > 0) { const k = 1 - h.flySec / WEAPON.holes.flySec; this.dot(h.from.x + (h.pos.x - h.from.x) * k, FLY_M - 8 * k, h.from.y + (h.pos.y - h.from.y) * k, 1, 0x4a148c); continue; }
+      const y = FLY_M - 8; this.dot(h.pos.x, y, h.pos.y, 3.6, 0x120024);
+      for (let i = 0; i < 3; i++) this.ring(h.pos.x, y, h.pos.y, WEAPON.holes.r * (((1 - (this.t * 1.4 + i / 3) % 1)) || 0.01), i % 2 ? 0x7c4dff : 0xd500f9, 0.35 * Math.sin(this.t * 3 + i));
+    }
+    this.showWeapons(run, target);
+    if (ab) for (const b of ab.bounces) this.dot(b.pos.x, FLY_M - 4, b.pos.y, 1, 0x00b0ff);
+    this.decoy.visible = !!ab?.decoy;
+    if (ab?.decoy) { this.decoy.position.set(ab.decoy.pos.x, FLY_M, ab.decoy.pos.y); this.decoy.rotation.y = -ab.decoy.heading; this.decoy.visible = ab.decoy.leftSec > 1 || Math.floor(this.t * 10) % 2 === 0; }
+    this.shield.visible = (deflecting(ab) || a.boosts.armour > 0) && this.dead === 0;
+    this.shield.position.copy(this.me.position);
+    (this.shield.material as THREE.MeshBasicMaterial).color.set(deflecting(ab) ? 0x40c4ff : 0xffd54f);
+    this.waves = this.waves.filter(w => (w.age += dt) < w.sec);
+    for (const w of this.waves) { const k = w.age / w.sec; this.ring(w.x, w.y, w.z, w.r * (1 - (1 - k) ** 2), w.color); }
+    this.arcs = this.arcs.filter(x => (x.age += dt) < 0.18);
+    for (const x of this.arcs) for (let i = 0; i + 1 < x.pts.length; i++) this.bolt(x.pts[i], i ? TOWER_M + 3 : FLY_M, x.pts[i + 1], this.aimY(run, x.pts[i + 1]));
+    for (const p of [this.balls, this.beams, this.faint, this.rings, this.domes, this.carPool, this.bikePool, this.chunkPool]) p.done();
+    this.glow.step(dt); this.smoke.step(dt);
+    this.gl.render(this.scene, this.cam);
+  }
+
+  /** Cars about their business below. */
+  private traffic(me: Vec2, dt: number) {
+    for (const c of this.cars) {
+      c.at += c.speed * dt;
+      const p = driveAlong(c.pts, c.len, c.at, c.lane), m = Math.hypot(p.x - me.x, p.y - me.y);
+      if (m > (c.bike ? 230 : 330)) continue;
+      (c.bike ? this.bikePool : this.carPool).add(this.m4.compose(this.v.set(p.x, 0.05, p.y), this.q.setFromAxisAngle(UP, -p.dir), this.s.setScalar(1.25)), c.color);
+      if (this.light0.lit && m < 170 && !this.light) { const x = Math.cos(p.dir), z = Math.sin(p.dir); this.glow.flash(p.x + x * 3.2, 1, p.y + z * 3.2, 3.4, 0xfff0c0, 0.7); this.glow.flash(p.x - x * 2.9, 1.1, p.y - z * 2.9, 1.7, 0xff1744, 0.8); }
+    }
+  }
+  /** Bits of what blew up, tumbling down. */
+  private debris(dt: number) {
+    this.chunks = this.chunks.filter(c => (c.age += dt) < 1.8 && c.p.y > 0);
+    for (const c of this.chunks) { c.v.y -= 26 * dt; c.p.addScaledVector(c.v, dt); this.chunkPool.add(this.m4.compose(c.p, this.q.setFromAxisAngle(this.w.set(0.6, 0.5, 0.62), c.age * c.spin), this.s.set(c.size, c.size * 0.5, c.size * 0.8)), c.color); }
+  }
+
+  /** You and the camera behind you. */
+  private fly(run: RunState, dt: number, realDt: number) {
+    const v = run.vehicle, ab = run.quest.abilities, roll = dashing(ab), side = { x: -Math.sin(v.heading), z: Math.cos(v.heading) };
+    const rate = dt > 0 ? wrap(v.heading - this.lastH) / dt : 0; this.lastH = v.heading;
+    this.bank += (Math.max(-1.05, Math.min(1.05, rate * 0.5)) - this.bank) * Math.min(1, dt * 7);
+    // A dash is a barrel roll, the way you were turning.
+    this.roll = roll ? (1 - ab!.dashSec / ABILITY.dash.sec) * Math.PI * 2 * (this.bank < 0 ? -1 : 1) : 0;
+    const bob = Math.sin(this.t * 1.7) * 0.35 + (v.wobbleSec > 0 ? Math.sin(v.wobbleSec * 40) * 0.6 : 0);
+    this.me.position.set(v.pos.x, FLY_M + bob - this.dead * 14, v.pos.y);
+    this.me.rotation.set(this.bank + this.roll + this.dead * 5, -v.heading, 0.03 - this.dead * 0.5);
+    const safe = (run.quest.enemies?.invulnSec ?? 0) > 0;
+    this.me.visible = !(safe && !roll && this.dead === 0 && Math.floor(performance.now() / 90) % 2);
+    const push = 0.7 + v.speed / 40 + (roll ? 1.6 : 0);
+    for (const o of this.me.children) if (o.name === 'fire') o.scale.set(push * (0.85 + Math.random() * 0.3), 1, 1);
+    // Glowing engines, and the air rushing by when you dash.
+    const c0 = Math.cos(v.heading), s0 = Math.sin(v.heading);
+    if (this.me.visible) for (const s of [-1.6, 1.6]) this.glow.flash(v.pos.x - c0 * 5.2 + side.x * s, FLY_M + bob, v.pos.y - s0 * 5.2 + side.z * s, 1.7 + push * 0.6, 0x40c4ff, 0.7);
+    if (!this.calm && (roll || run.quest.arsenal!.boosts.speed > 0)) for (let i = 0; i < 12; i++) {
+      const a = i * 2.4, r = 9 + (i % 4) * 4, m = 40 - ((this.t * 150 + i * 23) % 80), x = v.pos.x + c0 * m + side.x * Math.cos(a) * r, z = v.pos.y + s0 * m + side.z * Math.cos(a) * r, y = FLY_M + 2 + Math.sin(a) * r * 0.7;
+      this.beam({ x, y: z }, y, { x: x - c0 * 11, y: z - s0 * 11 }, y, 0.12, 0xffffff, this.faint);
+    }
+    // The light (and so the shadows) comes along, in whole steps so that shadow edges don't shimmer.
+    const snap = (n: number) => Math.round(n / 4) * 4, sx = snap(v.pos.x + c0 * 85), sz = snap(v.pos.y + s0 * 85), sun = this.light0.sunAt;
+    this.sun.target.position.set(sx, 0, sz); this.sun.position.set(sx, 0, sz).addScaledVector(this.w.set(...sun).normalize(), 330);
+    this.shadow.position.set(v.pos.x + 5, 0.25, v.pos.y + 4);
+    // Streaks off the wing tips when it turns hard or dashes.
+    if (!this.light && dt > 0 && (Math.abs(this.bank) > 0.55 || roll)) for (const s of [-6, 6]) this.glow.add({ x: v.pos.x + side.x * s * Math.cos(this.bank), y: FLY_M + bob + Math.sin(this.bank) * s, z: v.pos.y + side.z * s * Math.cos(this.bank), sec: 0.45, size: 0.7, color: 0xffffff, alpha: 0.35 });
+    this.camH += wrap(v.heading - this.camH) * (1 - Math.exp(-realDt * 5.5));
+    this.kick += ((roll ? 12 : Math.max(0, v.speed - 24) * 0.5) - this.kick) * Math.min(1, realDt * 6);
+    this.shakeM = Math.max(0, this.shakeM - realDt * 2.6);
+    const c = { x: Math.cos(this.camH), z: Math.sin(this.camH) }, j = () => (this.calm ? 0 : (Math.random() - 0.5) * this.shakeM);
+    this.cam.position.set(v.pos.x - c.x * CAM.back + j(), FLY_M + CAM.up + j(), v.pos.y - c.z * CAM.back + j());
+    this.cam.up.set(0, 1, 0);
+    this.cam.lookAt(v.pos.x + c.x * CAM.ahead, FLY_M - CAM.down, v.pos.y + c.z * CAM.ahead);
+    if (!this.calm) this.cam.rotateZ(-this.bank * 0.16);
+    const fov = this.fov() + (this.calm ? 0 : this.kick);
+    if (Math.abs(fov - this.cam.fov) > 0.05) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
+    this.cam.updateMatrixWorld();
+    const px = this.H * this.gl.getPixelRatio() / (2 * Math.tan((this.cam.fov * Math.PI) / 360));
+    this.glow.scale.value = this.smoke.scale.value = px;
+    this.skyBall.position.copy(this.cam.position);
+    this.clouds.forEach((s, i) => { const at = i * 0.4488 + 0.2, far = 760 + (i % 3) * 90; s.position.set(v.pos.x + Math.cos(at) * far, 135 + (i % 5) * 38, v.pos.y + Math.sin(at) * far); });
+  }
+
+  /** What your gun is pointing at: the nearest one almost straight ahead, in range. */
+  private target(run: RunState): { pos: Vec2; y: number; m: number } | null {
+    const v = run.vehicle, a = run.quest.arsenal!; let best: { pos: Vec2; y: number; m: number } | null = null;
+    const see = (pos: Vec2, y: number, r: number) => {
+      const d = { x: pos.x - v.pos.x, y: pos.y - v.pos.y }, m = Math.hypot(d.x, d.y);
+      if (m > AIM_M + 3 || m < 1 || pointer(d, v.heading) > Math.max(AIM_RAD, Math.atan(r / m)) || (best && best.m < m)) return;
+      best = { pos, y, m };
+    };
+    for (const e of run.quest.enemies!.enemies) see(e.pos, muzzleY(e.kind, FLY_M), isBig(e) ? 6 : 3);
+    for (const m of a.monsters) see(m.pos, this.monsters.get(m.id)?.y ?? FLY_M, 3);
+    const t = best as { pos: Vec2; y: number; m: number } | null, r = this.reticle;
+    r.visible = this.dead === 0;
+    if (t) r.position.set(t.pos.x, t.y, t.pos.y); else r.position.set(v.pos.x + Math.cos(v.heading) * 48, FLY_M - 9, v.pos.y + Math.sin(v.heading) * 48);
+    const far = r.position.distanceTo(this.cam.position); r.scale.setScalar(far * (t ? 0.13 + Math.sin(this.t * 9) * 0.008 : 0.055));
+    r.material.color.set(t ? 0xff1744 : 0xffffff); r.material.opacity = t ? 1 : 0.65;
+    return t;
+  }
+  private aimY(run: RunState, p: Vec2) { const e = run.quest.enemies!.enemies.find(x => Math.hypot(x.pos.x - p.x, x.pos.y - p.y) < 4); return e ? muzzleY(e.kind, FLY_M) : FLY_M; }
+
+  private showMachines(list: Enemy[], me: Vec2, dt: number) {
+    const live = new Set(list.map(e => e.id));
+    for (const [id, s] of this.machines) if (!live.has(id)) { this.scene.remove(s.model.root); this.machines.delete(id); }
+    for (const e of list) {
+      let s = this.machines.get(e.id);
+      if (!s) { this.machines.set(e.id, (s = { model: machine(e.kind), last: { ...e.pos }, dir: 0 })); this.scene.add(s.model.root); }
+      const { root, gun, spin } = s.model, high = muzzleY(e.kind, FLY_M) === FLY_M, moved = Math.hypot(e.pos.x - s.last.x, e.pos.y - s.last.y), to = Math.atan2(me.y - e.pos.y, me.x - e.pos.x), frozen = (e.frozenSec ?? 0) > 0;
+      const want = e.boss?.heading ?? e.heli?.heading ?? (e.ram && e.ram.state !== 'drive' ? e.ram.dir : moved > 0.02 ? Math.atan2(e.pos.y - s.last.y, e.pos.x - s.last.x) : s.dir);
+      s.dir += wrap(want - s.dir) * Math.min(1, dt * 8); s.last = { ...e.pos };
+      root.position.set(e.pos.x + (e.ram?.state === 'rev' ? Math.sin(this.t * 60) * 0.3 : 0), high ? FLY_M + (e.kind === 'airship' ? 3 : 0) + Math.sin(this.t * 2 + e.id) * 0.5 : 0, e.pos.y);
+      root.scale.setScalar(e.giant ? 1.5 : 1);
+      if (high) root.rotation.y = -s.dir;
+      if (gun && !frozen) { const m = Math.hypot(me.x - e.pos.x, me.y - e.pos.y); gun.rotation.set(0, -(e.aim?.dir ?? e.wind?.dir ?? to), Math.atan2(FLY_M - TOWER_M - 2, Math.max(6, m))); }
+      if (spin && !frozen) spin.rotation.y += dt * (e.kind === 'helicopter' ? 26 : 1.6);
+      const y = muzzleY(e.kind, FLY_M);
+      if (frozen) this.dome(e.pos, y, 4.5, 0x80d8ff);
+      if (e.kind === 'shieldTower' && !frozen) this.dome(e.pos, TOWER_M, 25, 0x2979ff);
+      if (e.wind) this.ring(e.pos.x, y, e.pos.y, 3 + e.wind.leftSec * 9, 0xff1744);
+      // Warnings: a sniper's line, and a Tesla pylon's strip, drawn at your height because that's where they reach you.
+      if (e.aim) this.beam(e.pos, y, { x: e.pos.x + Math.cos(e.aim.dir) * 80, y: e.pos.y + Math.sin(e.aim.dir) * 80 }, FLY_M + (FLY_M - y) * 0.6, 0.35, e.aim.leftSec < 0.25 ? 0xff1744 : 0xd500f9);
+      if (e.zap) { const z = e.zap, hot = z.warnSec <= 0; this.beam(z.a, FLY_M, z.b, FLY_M, ZAP_HALF_W * 2, hot ? 0x00e5ff : 0xffea00, hot ? this.beams : this.faint, hot ? 2 : 0.4); this.beam(z.a, TOWER_M + 6, z.a, FLY_M, 0.6, hot ? 0x00e5ff : 0xffea00); if (hot) this.bolt(z.a, FLY_M, z.b, FLY_M); }
+      if (e.heli && (e.heli.state === 'mark' || e.heli.state === 'run')) this.beam(e.heli.a, FLY_M - 1, e.heli.b, FLY_M - 1, 4, 0xff5252, this.faint, 0.3);
+      for (const m of e.boss?.marks ?? []) { const k = 1 - m.leftSec / m.ofSec; this.warn(m.to, m.r, k); this.dot(m.to.x, FLY_M + 34 * (1 - k), m.to.y, 1.4, 0x3e2723); }
+      if (e.giant && Math.random() < dt * 5 && (e.hp ?? 0) < (e.maxHp ?? 1) / 2) this.smoke.add({ x: e.pos.x, y: TOWER_M + 5, z: e.pos.y, vy: 5, sec: 1.4, size: 3, grow: 5, color: 0x424242, alpha: 0.6 });
+    }
+  }
+
+  private showMonsters(list: (Monster & { frozenSec?: number })[], dt: number) {
+    const live = new Set(list.map(m => m.id));
+    for (const [id, s] of this.monsters) if (!live.has(id)) { this.scene.remove(s.sprite); s.sprite.material.dispose(); this.monsters.delete(id); }
+    for (const m of list) {
+      const skin = skinOf(m), key = monsterTexture(m.kind, skin);
+      let map = this.monsterTex.get(key);
+      if (!map) {
+        const el = document.createElement('canvas'); el.width = 256; el.height = 192; map = new THREE.CanvasTexture(el); map.colorSpace = THREE.SRGBColorSpace; this.monsterTex.set(key, map);
+        const img = new Image(), made = map;
+        img.onload = () => {
+          const c = el.getContext('2d')!;
+          // Wings: they are up here with you.
+          for (const s of [-1, 1]) { c.save(); c.translate(128 + s * 62, 84); c.scale(s, 1); c.rotate(-0.35); c.fillStyle = '#ffffffee'; c.strokeStyle = '#5d6b78'; c.lineWidth = 5; for (const [y, r] of [[-16, 58], [6, 50], [24, 38]]) { c.beginPath(); c.ellipse(24, y, r, 15, -0.2 + y * 0.012, 0, 7); c.fill(); c.stroke(); } c.restore(); }
+          c.drawImage(img, 40, 10, 176, 176); made.needsUpdate = true;
+        };
+        img.src = monsterDataUri(m.kind, skin);
+      }
+      let s = this.monsters.get(m.id);
+      if (!s) { this.monsters.set(m.id, (s = { sprite: new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, alphaTest: 0.05 })), y: 4 })); this.scene.add(s.sprite); }
+      if (s.sprite.material.map !== map) s.sprite.material.map = map;
+      s.y += ((m.wings || m.hop ? FLY_M : 4) - s.y) * Math.min(1, dt * 2.5);
+      const size = m.kind === 'brute' || m.kind === 'king' ? 14 : m.kind === 'mini' ? 6 : 10, flap = 1 + Math.sin(this.t * 14 + m.id) * 0.06, frozen = (m.frozenSec ?? 0) > 0 || (m.stunSec ?? 0) > 0;
+      s.sprite.visible = m.dig?.state !== 'under';
+      s.sprite.position.set(m.pos.x, s.y + Math.sin(this.t * 5 + m.id) * 0.5, m.pos.y);
+      s.sprite.scale.set(size * 1.33 * flap, size / flap, 1);
+      s.sprite.material.color.set(frozen ? 0x9be7ff : 0xffffff);
+      if (m.fuse !== undefined) this.ring(m.pos.x, s.y, m.pos.y, 6, Math.floor(this.t * 12) % 2 ? 0xff1744 : 0xffea00);
+    }
+  }
+
+  private showItems(list: { id: number; kind: ArsItemKind; pos: Vec2 }[]) {
+    const live = new Set(list.map(i => i.id));
+    for (const [id, s] of this.items) if (!live.has(id)) { this.scene.remove(s); s.material.dispose(); this.items.delete(id); }
+    for (const it of list) {
+      let s = this.items.get(it.id);
+      const { icon, color } = this.icon(it.kind);
+      if (!s) {
+        let map = this.itemTex.get(it.kind);
+        if (!map) this.itemTex.set(it.kind, (map = picture(128, 128, c => { c.fillStyle = `#${color.toString(16).padStart(6, '0')}`; c.beginPath(); c.arc(64, 64, 56, 0, 7); c.fill(); c.lineWidth = 9; c.strokeStyle = '#ffffff'; c.stroke(); c.font = '62px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(icon, 64, 69); })));
+        s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, alphaTest: 0.05 })); this.items.set(it.id, s); this.scene.add(s);
+      }
+      s.position.set(it.pos.x, FLY_M + Math.sin(this.t * 2.5 + it.id) * 0.7, it.pos.y); s.scale.setScalar(7.5);
+      this.ring(it.pos.x, FLY_M, it.pos.y, 5.4, color, 0.5);
+      this.w.set(it.pos.x, FLY_M / 2, it.pos.y); this.faint.add(this.m4.compose(this.w, this.q.identity(), this.s.set(1.2, FLY_M, 1.2)), color);
+    }
+  }
+
+  /** Laser, drones. */
+  private showWeapons(run: RunState, target: { y: number } | null) {
+    const a = run.quest.arsenal!, v = run.vehicle;
+    if (a.beam > 0) { const to = { x: v.pos.x + Math.cos(v.heading) * a.beam, y: v.pos.y + Math.sin(v.heading) * a.beam }, y = target ? target.y : TOWER_M; this.beam(v.pos, FLY_M, to, y, 1.5, 0xff4081); this.beam(v.pos, FLY_M, to, y, 0.6, 0xffffff); for (let i = 1; i < 9; i++) this.glow.flash(v.pos.x + (to.x - v.pos.x) * i / 8, FLY_M + (y - FLY_M) * i / 8, v.pos.y + (to.y - v.pos.y) * i / 8, 7, 0xff4081, 0.5); }
+    if (a.power?.kind === 'drones') for (const d of dronesAt(a.power, v.pos)) { this.dot(d.x, FLY_M + 1.5, d.y, 1.1, 0xffffff); this.ring(d.x, FLY_M + 1.5, d.y, 2, 0xd5006d); }
+  }
+
+  // ── Shapes ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  private path(o: object, make: () => { y0: number; y1: number; m: number }) { let p = this.paths.get(o); if (!p) this.paths.set(o, (p = make())); return p; }
+  private yAt(p: { y0: number; y1: number; m: number }, m: number) { return p.y0 + (p.y1 - p.y0) * Math.min(1, m / p.m); }
+  /** Height of something that steers: it levels off after `m` metres. */
+  private follow(o: object, pos: Vec2, y1: number, m: number, y0 = FLY_M) {
+    const f = this.flown.get(o) ?? { last: { ...pos }, m: 0 };
+    f.m += Math.hypot(pos.x - f.last.x, pos.y - f.last.y); f.last = { ...pos }; this.flown.set(o, f);
+    return y0 + (y1 - y0) * Math.min(1, f.m / m);
+  }
+  private dot(x: number, y: number, z: number, r: number, c: number) { this.balls.add(this.m4.compose(this.v.set(x, y, z), this.q.identity(), this.s.setScalar(r)), c); }
+  private dart(p: Vec2, y: number, dir: number, len: number, r: number, c: number) {
+    this.q.setFromAxisAngle(UP, -dir);
+    this.balls.add(this.m4.compose(this.v.set(p.x, y, p.y), this.q, this.s.set(len / 2, r, r)), c);
+    this.balls.add(this.m4.compose(this.v, this.q, this.s.set(len / 2.1, r * 0.5, r * 1.25)), 0xffffff);
+    this.glow.flash(p.x, y, p.y, r * 7, c, 0.75);
+  }
+  private ring(x: number, y: number, z: number, r: number, c: number, tilt = 0) { this.rings.add(this.m4.compose(this.v.set(x, y, z), this.q.setFromAxisAngle(X, tilt), this.s.setScalar(Math.max(0.01, r))), c); }
+  private dome(p: Vec2, y: number, r: number, c: number) { this.domes.add(this.m4.compose(this.v.set(p.x, y, p.y), this.q.identity(), this.s.setScalar(r)), c); }
+  private beam(a: Vec2, ya: number, b: Vec2, yb: number, w: number, c: number, pool = this.beams, tall = w) {
+    this.v.set(a.x, ya, a.y); this.w.set(b.x, yb, b.y).sub(this.v); const len = this.w.length();
+    if (len < 0.01) return;
+    this.v.addScaledVector(this.w, 0.5); this.q.setFromUnitVectors(X, this.w.normalize());
+    pool.add(this.m4.compose(this.v, this.q, this.s.set(len, tall, w)), c);
+  }
+  /** Lightning: a crooked line. */
+  private bolt(a: Vec2, ya: number, b: Vec2, yb: number) {
+    let px = a.x, py = ya, pz = a.y;
+    for (let i = 1; i <= 5; i++) { const k = i / 5, j = i < 5 ? 2.4 : 0, x = a.x + (b.x - a.x) * k + (Math.random() - 0.5) * j, y = ya + (yb - ya) * k + (Math.random() - 0.5) * j, z = a.y + (b.y - a.y) * k + (Math.random() - 0.5) * j; this.beam({ x: px, y: pz }, py, { x, y: z }, y, 0.4, i % 2 ? 0xffffff : 0x40c4ff); px = x; py = y; pz = z; }
+  }
+  /** Where something is about to go off: the circle, filling as the time runs out. */
+  private warn(p: Vec2, r: number, k: number) { this.ring(p.x, FLY_M, p.y, r, 0xff1744); this.ring(p.x, FLY_M, p.y, r * k, 0xff9100); this.dome(p, FLY_M, r, 0xff1744); }
+  private puffTrail(p: Vec2, y: number) { this.smoke.add({ x: p.x, y, z: p.y, sec: 0.6, size: 1.2, grow: 2, color: 0xeceff1, alpha: 0.6 }); }
+
+  // ── What just happened ────────────────────────────────────────────────────────────────────────────────────────
+
+  private burst(p: Vec2, y: number, n: number, speed: number, color: number, size = 1, sec = 0.6, fall = 14) {
+    for (let i = 0; i < (this.light ? n / 2 : n); i++) { const a = Math.random() * 6.283, up = Math.random() * 1.6 - 0.5, s = speed * (0.4 + Math.random() * 0.8); this.glow.add({ x: p.x, y, z: p.y, vx: Math.cos(a) * s, vy: up * s, vz: Math.sin(a) * s, sec: sec * (0.6 + Math.random() * 0.7), size, color, fall }); }
+  }
+  /** Fire, smoke, sparks and a ring, `r` metres big. */
+  private explode(p: Vec2, y: number, r: number) {
+    for (let i = 0; i < (this.light ? 6 : 12); i++) { const a = Math.random() * 6.283, s = r * (0.3 + Math.random()); this.smoke.add({ x: p.x, y, z: p.y, vx: Math.cos(a) * s, vy: (Math.random() - 0.2) * s, vz: Math.sin(a) * s, sec: 0.35 + Math.random() * 0.35, size: r * 0.7, grow: r * 0.6, color: [0xff6d00, 0xffab00, 0xffee58, 0xff3d00][i % 4], alpha: 1 }); }
+    for (let i = 0; i < (this.light ? 2 : 6); i++) this.smoke.add({ x: p.x + (Math.random() - 0.5) * r, y, z: p.y + (Math.random() - 0.5) * r, vy: 3 + Math.random() * 4, sec: 1 + Math.random(), size: r * 0.7, grow: r, color: 0x5d5650, alpha: 0.5 });
+    this.burst(p, y, 22, r * 4, 0xffc400, r * 0.16, 0.8);
+    this.glow.add({ x: p.x, y, z: p.y, sec: 0.28, size: r * 3.4, grow: r * 1.5, color: 0xff9a3d, alpha: 0.55 });
+    for (let i = 0; i < (this.light ? 3 : 8) && this.chunks.length < 90; i++) this.chunks.push({ p: new THREE.Vector3(p.x, y, p.y), v: new THREE.Vector3((Math.random() - 0.5) * r * 5, 6 + Math.random() * r * 2, (Math.random() - 0.5) * r * 5), spin: 5 + Math.random() * 9, size: 0.5 + Math.random() * r * 0.16, age: 0, color: [0x37474f, 0x546e7a, 0xe64a19, 0x263238][i % 4] });
+    this.wave(p, y, r * 1.7, 0xffffff, 0.4);
+  }
+  private wave(p: Vec2, y: number, r: number, color: number, sec = 0.5) { this.waves.push({ x: p.x, y, z: p.y, r, age: 0, sec, color }); if (this.waves.length > 24) this.waves.shift(); }
+  private shake(m: number, p: Vec2, me: Vec2) { this.shakeM = Math.min(2.2, Math.max(this.shakeM, m * Math.max(0, 1 - Math.hypot(p.x - me.x, p.y - me.y) / 70))); }
+
+  event(e: Fx, run: RunState) {
+    const me = run.vehicle.pos;
+    // What fell or was hit is where its body was: on a tower, or up here with you.
+    const at = (p: Vec2) => { const m = [...this.machines.values()].find(x => Math.hypot(x.last.x - p.x, x.last.y - p.y) < 3); return m ? (m.model.root.position.y > 1 ? m.model.root.position.y : TOWER_M + 2) : FLY_M; };
+    switch (e.k) {
+      case 'fire': if (e.kind !== 'spinner') this.burst({ x: e.pos.x + Math.cos(e.dir) * 5, y: e.pos.y + Math.sin(e.dir) * 5 }, at(e.pos), 5, 7, 0xffab40, 1.6, 0.18, 0); break;
+      case 'land': this.explode(e.pos, FLY_M, 4); this.shake(1, e.pos, me); break;
+      case 'hurt': this.burst(e.pos, FLY_M, 24, 18, 0xff8a65, 0.8); this.shakeM = 1.6; break;
+      case 'block': case 'bounce': this.wave(e.pos, FLY_M, 11, 0x40c4ff); this.burst(e.pos, FLY_M, 10, 14, 0x80d8ff, 0.7); break;
+      case 'shoot': for (const s of [-2.5, 2.5]) this.glow.add({ x: e.pos.x - Math.sin(e.dir) * s, y: FLY_M - 0.4, z: e.pos.y + Math.cos(e.dir) * s, sec: 0.07, size: 2.4, color: 0xb2ff59 }); break;
+      case 'boom': this.explode(e.pos, at(e.pos), 7); this.shake(1.2, e.pos, me); break;
+      case 'bigDown': for (let i = 0; i < 5; i++) this.explode({ x: e.pos.x + (Math.random() - 0.5) * 16, y: e.pos.y + (Math.random() - 0.5) * 16 }, at(e.pos) + (Math.random() - 0.5) * 8, e.boss ? 13 : 9); this.wave(e.pos, FLY_M, 45, 0xffd54f, 0.9); this.shakeM = 2.2; break;
+      case 'blast': this.explode(e.pos, at(e.pos), e.r); this.shake(1.4, e.pos, me); break;
+      case 'bugBlast': this.explode(e.pos, FLY_M, 5); this.shake(1, e.pos, me); break;
+      case 'rocketDown': this.explode(e.pos, FLY_M, 3.5); break;
+      case 'bossPhase': this.explode(e.pos, FLY_M, 9); this.wave(e.pos, FLY_M, 32, 0xff9100, 0.7); this.shakeM = 1.8; break;
+      case 'ding': case 'clonk': this.burst(e.pos, at(e.pos), 7, 12, 0xeeff41, 0.7, 0.35); break;
+      case 'shielded': this.wave(e.pos, at(e.pos), 6, 0x2979ff); break;
+      case 'pickup': this.wave(e.pos, FLY_M, 9, 0xffd54f); this.burst(e.pos, FLY_M, 16, 12, 0xffe082, 0.9, 0.5, 4); break;
+      case 'emp': this.wave(e.pos, FLY_M, e.r, 0x2979ff, 0.6); this.wave(e.pos, FLY_M, e.r * 0.7, 0x80d8ff, 0.5); break;
+      case 'arc': this.arcs.push({ pts: e.pts, age: 0 }); break;
+      case 'beam': this.burst(e.pos, at(e.pos), 2, 8, 0xff80ab, 0.8, 0.25); break;
+      case 'holeOpen': this.wave(e.pos, FLY_M - 8, 20, 0x7c4dff, 0.8); break;
+      case 'crunch': this.burst(e.pos, FLY_M, 14, 15, 0xffd180, 0.8); break;
+      case 'decoyPop': case 'brewed': case 'splash': this.burst(e.pos, FLY_M, 10, 10, 0xffd54f, 0.8); break;
+    }
+  }
+  /** A monster popped. */
+  pop(p: Vec2) { this.burst(p, FLY_M, 16, 13, 0x76ff03, 1.1, 0.5); this.wave(p, FLY_M, 7, 0x76ff03, 0.35); }
+  /** The last moments: you spin down (`k`: 0 to 1). */
+  fall(k: number, p: Vec2) { if (this.dead === 0) { this.explode(p, FLY_M, 8); this.shakeM = 2; } this.dead = Math.max(0.001, k); if (Math.random() < 0.5) this.smoke.add({ x: p.x, y: FLY_M - k * 14, z: p.y, vy: 4, sec: 1.2, size: 3, grow: 4, color: 0x424242, alpha: 0.7 }); }
+
+  /** Where you are on screen, for the arrows round you. */
+  screen(): { x: number; y: number } { this.v.copy(this.me.position).project(this.cam); return { x: ((this.v.x + 1) / 2) * this.W, y: ((1 - this.v.y) / 2) * this.H }; }
+  onScreen(p: Vec2): boolean { this.v.set(p.x, FLY_M, p.y).project(this.cam); return this.v.z < 1 && Math.abs(this.v.x) < 1 && Math.abs(this.v.y) < 1; }
+  get heading() { return this.camH; }
+  get stats() { return this.gl.info.render; }
+
+  dispose() {
+    for (const k of [...this.drawn.keys()]) this.drop(k);
+    this.scene.traverse(o => { if (o instanceof THREE.Mesh && !(o.material === PAINT)) o.geometry.dispose(); });
+    for (const t of [...this.monsterTex.values(), ...this.itemTex.values()]) t.dispose();
+    this.look.dispose(); this.gl.dispose(); this.gl.forceContextLoss(); this.gl.domElement.remove();
+  }
+}

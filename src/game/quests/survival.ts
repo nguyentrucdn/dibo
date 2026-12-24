@@ -18,7 +18,7 @@ import { survivalKinds, survivalMachines, survivalMonsters } from './survivalKin
 import { nearestNode, roadGraph, type RoadGraph } from './roadGraph';
 import { MONSTERS } from '../battle/battle';
 import { fmtTime } from './race';
-import type { QuestDef, QuestState } from './types';
+import type { QuestDef, QuestEnv, QuestState } from './types';
 
 export { survivalKinds, survivalMachines, survivalMonsters } from './survivalKinds';
 
@@ -37,6 +37,8 @@ const shrink = (from: number, to: number) => (sec: number) => from + (to - from)
 export const spawnEvery = shrink(16, 10), monsterEvery = shrink(14, 8);
 /** New kinds unlock at two thirds of the pace of Destroy the HQ, which shares the lists. */
 export const unlockSec = (sec: number) => sec / 1.5;
+/** 3D Survival: how much faster everything comes (you cover more ground, and can always get away). */
+export const SKY_PACE = 2;
 const START_MIN_M = 70, START_MAX_M = 130, SPAWN_MIN_M = 80, SPAWN_MAX_M = 140, LEFT_BEHIND_M = 250, AHEAD_M = 110;
 const ENDLESS_SEC = 1e6;
 const SUCCESS_SEC = 60, STAR_SEC = [60, 120, 180] as const;
@@ -50,9 +52,12 @@ const CAP_PER_TIER = 3;
 /** At most this many monsters at once, and in the IFV and MBT. */
 const MAX_MONSTERS = 6, MAX_MONSTERS_ARMOURED = 8;
 
+/** How far up the ladder you are: enemies get tougher with it (in 3D Survival there is no ladder). */
+const rankOf = (a: Arsenal) => (a.only ? 0 : a.tier);
+
 function spawnMonster(a: Arsenal, g: RoadGraph, at: Vec2, sec: number) {
   const kinds = survivalMonsters(unlockSec(sec)).filter(k => roomForMonster(a.monsters, k, at)), rng = monsterRng(a);
-  if (!kinds.length || a.monsters.length >= (a.tier >= 2 ? MAX_MONSTERS_ARMOURED : MAX_MONSTERS)) return;
+  if (!kinds.length || a.monsters.length >= (rankOf(a) >= 2 ? MAX_MONSTERS_ARMOURED : MAX_MONSTERS)) return;
   const kind = pick(kinds, rng()), pos = streetSpot(g, rng, at, at, SPAWN_MIN_M, SPAWN_MAX_M);
   if (!pos) return;
   const id = a.nextId++;
@@ -71,18 +76,19 @@ function bigOnes(a: Arsenal, f: EnemyField, map: Parameters<typeof roadsideSpot>
     const rng = monsterRng(a), kind = pick(GIANTS, rng()), spot = roadsideSpot(map, rng, at, 60, 110) ?? roadsideSpot(map, rng, at, 30, 200);
     if (!spot) return;
     a.giantAt = Infinity;
-    const e = addEnemy(f, kind, spot); e.hp = SHOOTER_HP[kind] + a.tier; makeGiant(e);
+    const e = addEnemy(f, kind, spot); e.hp = SHOOTER_HP[kind] + rankOf(a); makeGiant(e);
     pushFx(a.fx, { k: 'bigIn', pos: { ...e.pos }, kind });
   }
 }
 
 /** A new shooter near `at`, of a kind unlocked by now. */
-function spawn(f: EnemyField, seed: number, at: Vec2, sec: number, map: Parameters<typeof roadsideSpot>[0], minM: number, maxM: number, tier: number) {
+function spawn(f: EnemyField, seed: number, at: Vec2, sec: number, map: Parameters<typeof roadsideSpot>[0], minM: number, maxM: number, a: Arsenal) {
   const rng = createRng(seed);
   const spot = roadsideSpot(map, rng, at, minM, maxM) ?? roadsideSpot(map, rng, at, 30, 300);
   if (spot) {
-    const all = survivalMachines(unlockSec(sec)), kind = pick(all, rng());
-    const e = addEnemy(f, roomFor(f, kind, spot) ? kind : pick(survivalKinds(unlockSec(sec)), rng()), spot); e.hp = SHOOTER_HP[e.kind] + tier;
+    // Its mines are for the streets: no use against someone who never lands.
+    const all = survivalMachines(unlockSec(sec)).filter(k => !a.only || k !== 'minelayer'), kind = pick(all, rng());
+    const e = addEnemy(f, roomFor(f, kind, spot) ? kind : pick(survivalKinds(unlockSec(sec)), rng()), spot); e.hp = SHOOTER_HP[e.kind] + rankOf(a);
   }
 }
 
@@ -93,31 +99,34 @@ export const survivalScore = (q: QuestState): number =>
 /** The task stays up this long, then the score takes its place. */
 const TASK_SEC = 5;
 
+/** A run near the middle of the city, with `shooters` to begin with. */
+export function startSurvival(env: QuestEnv, seed: number, shooters: number): { quest: QuestState; start: Vec2 } {
+  const g = roadGraph(env.map), rng = createRng(seed);
+  // Somewhere central, so there's city all around you.
+  const near = { x: (rng() - 0.5) * 300, y: (rng() - 0.5) * 300 };
+  const start = { ...g.nodes[nearestNode(g, near)] };
+  const enemies = newField(seed ^ 0x6d2b79f5, START_GRACE_SEC);
+  for (let i = 0; i < shooters * 10 && enemies.enemies.length < shooters; i++) {
+    // Sparse maps: widen the ring rather than start with nobody to dodge.
+    const spot = roadsideSpot(env.map, rng, start, START_MIN_M, START_MAX_M) ?? roadsideSpot(env.map, rng, start, 30, 300);
+    if (spot) { const e = addEnemy(enemies, enemies.enemies.length % 2 ? 'catapult' : 'turret', spot); e.hp = SHOOTER_HP[e.kind]; }
+  }
+  return {
+    quest: {
+      kind: 'survival', stops: [], timeLeftSec: ENDLESS_SEC, totalTimeSec: ENDLESS_SEC, over: false, seed,
+      counters: { hearts: SURVIVAL_HEARTS, sec: 0, spawnIn: spawnEvery(0), moveIn: 0 }, enemies,
+      arsenal: newArsenal(seed ^ 0x2545f491),
+    },
+    start,
+  };
+}
+
 export const survival: QuestDef = {
   kind: 'survival',
   noChaos: true,
   // Hits cost hearts, not seconds.
   noTimePenalties: true,
-  start(env, seed) {
-    const g = roadGraph(env.map), rng = createRng(seed);
-    // Somewhere central, so there's city all around you.
-    const near = { x: (rng() - 0.5) * 300, y: (rng() - 0.5) * 300 };
-    const start = { ...g.nodes[nearestNode(g, near)] };
-    const enemies = newField(seed ^ 0x6d2b79f5, START_GRACE_SEC);
-    for (let i = 0; i < START_SHOOTERS * 10 && enemies.enemies.length < START_SHOOTERS; i++) {
-      // Sparse maps: widen the ring rather than start with nobody to dodge.
-      const spot = roadsideSpot(env.map, rng, start, START_MIN_M, START_MAX_M) ?? roadsideSpot(env.map, rng, start, 30, 300);
-      if (spot) { const e = addEnemy(enemies, enemies.enemies.length % 2 ? 'catapult' : 'turret', spot); e.hp = SHOOTER_HP[e.kind]; }
-    }
-    return {
-      quest: {
-        kind: 'survival', stops: [], timeLeftSec: ENDLESS_SEC, totalTimeSec: ENDLESS_SEC, over: false, seed,
-        counters: { hearts: SURVIVAL_HEARTS, sec: 0, spawnIn: spawnEvery(0), moveIn: 0 }, enemies,
-        arsenal: newArsenal(seed ^ 0x2545f491),
-      },
-      start,
-    };
-  },
+  start: (env, seed) => startSurvival(env, seed, START_SHOOTERS),
   onArrive() { return {}; },
   stuck(q) { return q.arsenal!.stuckSec > 0; },
   unstick(q) { q.arsenal!.stuckSec = 0; },
@@ -131,11 +140,11 @@ export const survival: QuestDef = {
     leavings(a, f, env.map, ctx.pos, c.sec);
     bigOnes(a, f, env.map, ctx.pos, ctx.heading, c.sec);
     // While one is about, everything else comes half as often.
-    const pace = f.enemies.some(isBig) ? dt / 2 : dt;
+    const pace = (f.enemies.some(isBig) ? dt / 2 : dt) * (a.only ? SKY_PACE : 1);
     c.spawnIn -= pace;
     if (c.spawnIn <= 0) {
       c.spawnIn = spawnEvery(c.sec);
-      if (f.enemies.length < MAX_SHOOTERS + CAP_PER_TIER * a.tier) spawn(f, takeRng(q)() * 2 ** 31, ctx.pos, c.sec, env.map, SPAWN_MIN_M, SPAWN_MAX_M, a.tier);
+      if (f.enemies.length < MAX_SHOOTERS + CAP_PER_TIER * rankOf(a)) spawn(f, takeRng(q)() * 2 ** 31, ctx.pos, c.sec, env.map, SPAWN_MIN_M, SPAWN_MAX_M, a);
     }
     a.monsterIn -= pace;
     if (a.monsterIn <= 0) { a.monsterIn += monsterEvery(c.sec); spawnMonster(a, roadGraph(env.map), ctx.pos, c.sec); }

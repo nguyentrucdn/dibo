@@ -135,6 +135,8 @@ export class HudScene extends Phaser.Scene {
     this.arsBanner = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '34px', color: '#ff7a1a', fontStyle: 'bold', align: 'center' })
       .setOrigin(0.5).setStroke('#7a3200', 7).setVisible(false);
     this.setView(this.pendingView);
+    this.setViewButton(this.viewOn);
+    this.setNight(this.night);
     this.setTravel(this.pendingTravel);
     this.setNotice(this.pendingNotice);
   }
@@ -265,6 +267,18 @@ export class HudScene extends Phaser.Scene {
 
   private pendingView: 'map' | 'follow' = 'map';
 
+  /** White writing with a dark edge, for a night sky. Call it once the HUD is up. */
+  private night = false;
+  setNight(on: boolean) {
+    this.night = on;
+    if (!this.task?.scene) return;
+    for (const [t, w] of [[this.timer, 5], [this.task, 4]] as const) t.setColor(on ? '#ffffff' : '#222').setStroke(on ? '#10183a' : '#fff', w);
+  }
+
+  /** 3D Survival has only one view. May arrive before create(). */
+  setViewButton(on: boolean) { this.viewOn = on; if (this.viewBtn?.scene) this.viewBtn.setVisible(on); }
+  private viewOn = true;
+
   /** Called by the run scene; may arrive before create() has built the button. */
   setView(view: 'map' | 'follow') {
     this.pendingView = view;
@@ -374,7 +388,7 @@ export class HudScene extends Phaser.Scene {
   /** Timer, task and badge at the top; corner buttons, credit, hint and street name at the bottom. */
   private layout(timerText: string, timerRed: boolean, task: string, badge: string | undefined, street: string | null) {
     const W = this.scale.width, H = this.scale.height;
-    this.timer.setPosition(W / 2, 14).setText(timerText).setColor(timerRed ? '#d33' : '#222');
+    this.timer.setPosition(W / 2, 14).setText(timerText).setColor(timerRed ? '#d33' : this.night ? '#ffffff' : '#222');
     // Narrow screens (phones): short button labels so they don't cover the timer.
     const narrow = W < 520;
     const menuLabel = narrow ? '☰' : `☰ ${STRINGS.menu}`;
@@ -388,7 +402,7 @@ export class HudScene extends Phaser.Scene {
       this.soundBtn.setOrigin(0, 0).setPosition(12, 14);
       this.musicBtn.setOrigin(0, 0).setPosition(12 + this.soundBtn.width + 6, 14);
     } else {
-      this.soundBtn.setOrigin(1, 0).setPosition(this.viewBtn.x - this.viewBtn.width - 8, 14);
+      this.soundBtn.setOrigin(1, 0).setPosition(this.viewBtn.visible ? this.viewBtn.x - this.viewBtn.width - 8 : this.viewBtn.x, 14);
       this.musicBtn.setOrigin(1, 0).setPosition(this.soundBtn.x - this.soundBtn.width - 8, 14);
     }
     // The badge sits beside the timer when it fits before the buttons; otherwise (phones, long badges) under it.
@@ -438,7 +452,7 @@ export class HudScene extends Phaser.Scene {
     g.clear();
     const f = s.quest.fight, pup = s.quest.pup;
     // Survival: shooters show as red blips so you can steer clear.
-    const shooters = s.quest.kind === 'survival' || s.quest.kind === 'breakthrough' || s.quest.kind === 'raid' ? (s.quest.enemies?.enemies ?? []).filter(e => !e.tower || !e.idle) : [];
+    const shooters = s.quest.kind === 'survival' || s.quest.kind === 'sky' || s.quest.kind === 'breakthrough' || s.quest.kind === 'raid' ? (s.quest.enemies?.enemies ?? []).filter(e => !e.tower || !e.idle) : [];
     const rockets = s.quest.enemies?.rockets ?? [], hunters = s.quest.arsenal?.monsters ?? [], disc = s.quest.arsenal?.items.find(it => isSkill(it.kind));
     if (!f && !pup && !shooters.length && !rockets.length && !hunters.length && !disc) return;
     this.radarBase(s.vehicle.pos, s.vehicle.heading, camRot, narrow, (at, R) => {

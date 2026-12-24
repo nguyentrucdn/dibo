@@ -19,6 +19,9 @@ export type SaveData = {
   survivalBest?: Record<string, number>;
   /** Best Survival score per city/place. */
   survivalHigh?: Record<string, number>;
+  /** 3D Survival's own records. */
+  skyBest?: Record<string, number>;
+  skyHigh?: Record<string, number>;
   /** Breakthrough: the run in progress, and the best run so far. */
   breakthrough?: BtSave;
   breakthroughBest?: { stages: number; zaps: number };
@@ -94,9 +97,9 @@ function cleanRaceBest(s: SaveData): SaveData {
 
 const cleanNumbers = (r: Record<string, number> | undefined) => (r && typeof r === 'object' && !Array.isArray(r) ? Object.fromEntries(Object.entries(r).filter(([, v]) => typeof v === 'number' && Number.isFinite(v))) : undefined);
 /** Raid records and Survival's high scores likewise: only what makes sense is kept. */
-function cleanRaid({ raidLevel, raidBest, survivalHigh, ...rest }: SaveData): SaveData {
-  const best = cleanNumbers(raidBest), high = cleanNumbers(survivalHigh);
-  return { ...rest, ...(Number.isInteger(raidLevel) && raidLevel! >= 1 ? { raidLevel } : {}), ...(best ? { raidBest: best } : {}), ...(high ? { survivalHigh: high } : {}) };
+function cleanRaid({ raidLevel, raidBest, survivalHigh, skyBest, skyHigh, ...rest }: SaveData): SaveData {
+  const best = cleanNumbers(raidBest), high = cleanNumbers(survivalHigh), sb = cleanNumbers(skyBest), sh = cleanNumbers(skyHigh);
+  return { ...rest, ...(Number.isInteger(raidLevel) && raidLevel! >= 1 ? { raidLevel } : {}), ...(best ? { raidBest: best } : {}), ...(high ? { survivalHigh: high } : {}), ...(sb ? { skyBest: sb } : {}), ...(sh ? { skyHigh: sh } : {}) };
 }
 
 /** A raid won on your own: on to the next level, and this city's fastest time. */
@@ -158,7 +161,7 @@ export function cleanName(v: unknown): string | undefined {
   return n.length >= 1 && [...n].length <= NAME_MAX ? n : undefined;
 }
 export const SETTINGS_KEY = 'dibo.settings';
-const QUEST_KINDS: QuestKind[] = ['classic', 'batch', 'combo', 'fight', 'taxi', 'pup', 'race', 'survival', 'raid'];
+const QUEST_KINDS: QuestKind[] = ['classic', 'batch', 'combo', 'fight', 'taxi', 'pup', 'race', 'survival', 'raid', 'sky'];
 const QUEST_CHOICES: readonly string[] = [...QUEST_KINDS, 'surprise'];
 
 /** Each field falls back on its own, so an unknown quest never costs you your view choice. */
@@ -199,8 +202,8 @@ export function recordChain(s: SaveData, cityId: string, chain: number): { save:
 }
 
 /** Keep a Survival run's time if it's this city's longest, and its score if it's the highest. */
-export function recordSurvival(s: SaveData, cityId: string, sec: number, score: number): { save: SaveData; best: number; isNewBest: boolean; high: number; isNewHigh: boolean } {
-  const time = s.survivalBest?.[cityId] ?? 0, top = s.survivalHigh?.[cityId] ?? 0, isNewBest = sec > time, isNewHigh = score > top;
-  const save = { ...s, ...(isNewBest ? { survivalBest: { ...s.survivalBest, [cityId]: sec } } : {}), ...(isNewHigh ? { survivalHigh: { ...s.survivalHigh, [cityId]: score } } : {}) };
+export function recordSurvival(s: SaveData, cityId: string, sec: number, score: number, mode: 'survival' | 'sky' = 'survival'): { save: SaveData; best: number; isNewBest: boolean; high: number; isNewHigh: boolean } {
+  const time = s[`${mode}Best`]?.[cityId] ?? 0, top = s[`${mode}High`]?.[cityId] ?? 0, isNewBest = sec > time, isNewHigh = score > top;
+  const save = { ...s, ...(isNewBest ? { [`${mode}Best`]: { ...s[`${mode}Best`], [cityId]: sec } } : {}), ...(isNewHigh ? { [`${mode}High`]: { ...s[`${mode}High`], [cityId]: score } } : {}) };
   return { save, best: Math.max(sec, time), isNewBest, high: Math.max(score, top), isNewHigh };
 }

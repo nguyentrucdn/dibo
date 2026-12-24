@@ -15,6 +15,7 @@ import { MenuScene } from './scenes/MenuScene';
 import { PlaceScene } from './scenes/PlaceScene';
 import { QuestScene } from './scenes/QuestScene';
 import { SkillScene } from './scenes/SkillScene';
+import { SkyScene } from './scenes/SkyScene';
 import { RunScene } from './scenes/RunScene';
 import { ResultScene } from './scenes/ResultScene';
 import { HudScene } from './ui/hud';
@@ -22,10 +23,11 @@ import { HudScene } from './ui/hud';
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'app',
-  backgroundColor: '#e9e1c9',
+  // See-through, so that 3D Survival's picture can show from under it; the page has the background colour.
+  transparent: true,
   antialias: true,
   scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },
-  scene: [MenuScene, CitiesScene, RecordsScene, QuestScene, SkillScene, PlaceScene, FriendsScene, LobbyScene, BootScene, TravelScene, BreakthroughScene, RunScene, HudScene, ResultScene],
+  scene: [MenuScene, CitiesScene, RecordsScene, QuestScene, SkillScene, PlaceScene, FriendsScene, LobbyScene, BootScene, TravelScene, BreakthroughScene, RunScene, SkyScene, HudScene, ResultScene],
 });
 
 // An invite link (?join=CODE) opens the join screen with the code filled in. The code is taken out of the address

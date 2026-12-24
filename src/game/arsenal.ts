@@ -59,6 +59,8 @@ export type Grab = { e?: number; m?: number; sec: number; at: Vec2; to?: Vec2 };
 export type Arsenal = {
   /** Index into TIERS. */
   tier: number; hearts: number; gun: number;
+  /** 3D Survival: this is the only ride there is, so the last heart ends the run. */
+  only?: true;
   /** Which steps of the ladder you have the sci-fi ride on. */
   scifi: boolean[];
   /** The swap disc you used last (each is for once). */
@@ -137,7 +139,7 @@ export function hurtArsenal(a: Arsenal, pos: Vec2): 'ok' | 'dropped' | 'dead' {
   if (a.boosts.armour > 0) { pushFx(a.fx, { k: 'block', pos: { ...pos } }); return 'ok'; }
   a.hearts = Math.max(0, a.hearts - 1);
   if (a.hearts > 0) return 'ok';
-  if (a.tier === 0) return 'dead';
+  if (a.tier === 0 || a.only) return 'dead';
   setTier(a, a.tier - 1);
   return 'dropped';
 }

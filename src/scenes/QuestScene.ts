@@ -4,7 +4,7 @@ import { loadSave, loadSettings, writeSettings, type QuestChoice } from '../game
 import { raidFits } from '../game/raid/layout';
 import { STRINGS } from '../strings';
 import { getCtx, safeStorage } from './context';
-import { GROUPS, groupOf, needsSkill, type GroupId } from './menuModel';
+import { GROUPS, groupOf, needsSkill, playScene, type GroupId } from './menuModel';
 import { cityNameOf } from './MenuScene';
 import { pickerLayout } from './pickerLayout';
 import { tapGuard } from './tapGuard';
@@ -33,7 +33,7 @@ export class QuestScene extends Phaser.Scene {
       if (choice === 'breakthrough') { this.scene.stop('run'); this.scene.start('breakthrough', {}); return; }
       if (needsSkill(choice)) { this.scene.start('skill', { quest: choice, group, target: data.target }); return; }
       writeSettings(storage, { ...loadSettings(storage), quest: choice });
-      this.scene.start(current ? 'run' : 'cities');
+      this.scene.start(current ? playScene(choice) : 'cities');
     };
 
     const info: Record<QuestChoice, { title: string; blurb: string }> = {
@@ -44,6 +44,7 @@ export class QuestScene extends Phaser.Scene {
       surprise: { title: STRINGS.questSurprise, blurb: STRINGS.questSurpriseBlurb },
       fight: { title: STRINGS.questFight, blurb: STRINGS.questFightBlurb },
       survival: { title: STRINGS.questSurvival, blurb: STRINGS.questSurvivalBlurb },
+      sky: { title: STRINGS.questSky, blurb: STRINGS.questSkyBlurb },
       breakthrough: { title: `🚩 ${STRINGS.breakthrough}`, blurb: run ? STRINGS.btContinue(run.stage, nextName(run.next, cityNameOf(save))) : STRINGS.breakthroughSub },
       raid: { title: STRINGS.questRaid, blurb: (save.raidLevel ?? 1) > 1 ? `${STRINGS.raidLevel(save.raidLevel!)} · ${STRINGS.questRaidBlurb}` : STRINGS.questRaidBlurb },
       race: { title: STRINGS.questRace, blurb: STRINGS.questRaceBlurb },
