@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { QUESTS } from '../../../src/game/quests';
 import { startRun, stepRun, isOver } from '../../../src/game/run';
 import { createFog } from '../../../src/game/fog';
-import { MAX_SHOOTERS, monsterEvery, spawnEvery, survivalKinds, unlockSec } from '../../../src/game/quests/survival';
-import { defaultSave, recordSurvival, resolveQuest } from '../../../src/game/save';
+import { MAX_SHOOTERS, survivalScore, monsterEvery, spawnEvery, survivalKinds, unlockSec } from '../../../src/game/quests/survival';
+import { SAVE_KEY, defaultSave, loadSave, recordSurvival, resolveQuest } from '../../../src/game/save';
 import { createSpatialIndex, surfaceAt } from '../../../src/map/spatial';
 import type { QuestEnv } from '../../../src/game/quests/types';
 import { loadFixtureMap } from '../../fixtures';
@@ -79,12 +79,45 @@ describe('Survival', () => {
     expect(QUESTS.survival.result(q, 100)).toMatchObject({ success: false, stars: 0, coins: 20 });
   });
 
+  it('the score: 10 a second, 50 for each one destroyed, 200 on top for a giant and 800 for an Airship', () => {
+    const q = fresh().quest, a = q.arsenal!;
+    q.counters.sec = 61.9; a.kills = 4; expect(survivalScore(q)).toBe(619 + 200);
+    a.bonus = 50;   // a giant (10 coins) and an Airship (40)
+    expect(survivalScore(q)).toBe(819 + 1000);
+    expect(QUESTS.survival.result(q, 100).lines[0]).toBe('Score: 1,819');
+  });
+
+  it('shows the score as you play, against the high score to beat, and says once when you pass it', () => {
+    const s = fresh(), q = s.quest, task = () => QUESTS.survival.hud(q).task; q.enemies!.invulnSec = 1e9;
+    expect(task()).toBe('Survive! Dodge the shots');
+    q.counters.sec = 10; expect(task()).toBe('Score 100');
+    q.counters.high = 1500; expect(task()).toBe('Score 100 · High 1,500');
+    stepRun(s, idle, 1 / 60, env); expect(q.arsenal!.banner).toBeNull();
+    q.counters.sec = 151; stepRun(s, idle, 1 / 60, env);
+    expect(q.arsenal!.banner?.text).toBe('New high score!'); expect(task()).toBe('Score 1,510 · New high score!');
+    q.arsenal!.banner = null; stepRun(s, idle, 1 / 60, env); expect(q.arsenal!.banner).toBeNull();
+  });
+
+  it('keeps your high score per city, apart from your longest time', () => {
+    const a = recordSurvival(defaultSave(), 'hanoi', 90, 1200);
+    expect(a).toMatchObject({ high: 1200, isNewHigh: true });
+    const b = recordSurvival(a.save, 'hanoi', 100, 1100);
+    expect(b).toMatchObject({ best: 100, high: 1200, isNewHigh: false });
+    expect(recordSurvival(b.save, 'hanoi', 50, 1300)).toMatchObject({ best: 100, high: 1300, isNewHigh: true });
+    expect(recordSurvival(b.save, 'hue', 50, 700)).toMatchObject({ high: 700, isNewHigh: true });
+  });
+
+  it('a broken high score is dropped on its own, not the whole save', () => {
+    const store = { getItem: (k: string) => (k === SAVE_KEY ? JSON.stringify({ ...defaultSave(), coins: 77, survivalHigh: { hanoi: 900, hue: 'x' } }) : null) } as unknown as Storage;
+    expect(loadSave(store)).toMatchObject({ coins: 77, survivalHigh: { hanoi: 900 } }); expect(loadSave(store).survivalHigh).not.toHaveProperty('hue');
+  });
+
   it('keeps your best time per city', () => {
     let s = defaultSave();
-    const a = recordSurvival(s, 'hanoi', 90); s = a.save;
+    const a = recordSurvival(s, 'hanoi', 90, 0); s = a.save;
     expect(a).toMatchObject({ best: 90, isNewBest: true });
-    expect(recordSurvival(s, 'hanoi', 70)).toMatchObject({ best: 90, isNewBest: false });
-    expect(recordSurvival(s, 'hanoi', 120)).toMatchObject({ best: 120, isNewBest: true });
+    expect(recordSurvival(s, 'hanoi', 70, 0)).toMatchObject({ best: 90, isNewBest: false });
+    expect(recordSurvival(s, 'hanoi', 120, 0)).toMatchObject({ best: 120, isNewBest: true });
   });
 
   it('lives under Battle, so Surprise me (a delivery game) never picks it', () => {

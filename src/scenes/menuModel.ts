@@ -2,7 +2,7 @@ import { nextName } from '../game/breakthroughTrip';
 import { fmtTime } from '../game/quests/race';
 import type { QuestChoice, SaveData } from '../game/save';
 import { LEVELS_PER_CITY } from '../game/travel';
-import { STRINGS } from '../strings';
+import { STRINGS, points } from '../strings';
 
 export type GroupId = 'deliveries' | 'battle' | 'challenges';
 export type TileId = GroupId | 'travel' | 'friends' | 'records';
@@ -46,12 +46,14 @@ export function recordRows(s: SaveData, cityName: (id: string) => string): Recor
   if (s.travel?.cities) rows.push({ label: `✈️ ${STRINGS.travel}`, value: STRINGS.recTravel(s.travel.cities) });
   const ids = new Set([
     ...Object.entries(s.explored ?? {}).filter(([, v]) => v > 0).map(([k]) => k),
-    ...Object.keys(s.survivalBest ?? {}), ...Object.keys(s.raidBest ?? {}), ...Object.keys(s.bestChain ?? {}), ...Object.keys(s.raceBest ?? {}),
+    ...Object.keys(s.survivalBest ?? {}), ...Object.keys(s.survivalHigh ?? {}), ...Object.keys(s.raidBest ?? {}), ...Object.keys(s.bestChain ?? {}), ...Object.keys(s.raceBest ?? {}),
   ]);
   for (const id of [...ids].sort((a, b) => cityName(a).localeCompare(cityName(b)))) {
     rows.push({ label: cityName(id), value: '', header: true });
     const ex = s.explored?.[id];
     if (ex) rows.push({ label: STRINGS.recExplored, value: `${ex < 10 ? Math.round(ex * 10) / 10 : Math.round(ex)}%` });
+    const hi = s.survivalHigh?.[id];
+    if (hi !== undefined) rows.push({ label: STRINGS.recSurvivalHigh, value: points(hi) });
     const sv = s.survivalBest?.[id];
     if (sv !== undefined) rows.push({ label: STRINGS.recSurvival, value: fmtTime(sv) });
     const rd = s.raidBest?.[id];

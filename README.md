@@ -15,7 +15,7 @@ A casual browser game: deliver food, race and fight cartoon monsters on the real
 
 **Battle**
 - **Defend the castle**: keep 4 waves of monsters off the walls.
-- **Survival**: start on a scooter, collect weapons (even lasers and black holes), skills and better rides (from a car to a hover tank or a Starfighter), and last as long as you can.
+- **Survival**: start on a scooter, collect weapons (even lasers and black holes), skills and better rides (from a car to a hover tank or a Starfighter), and last as long as you can. Time and everything you destroy count towards your high score in each city.
 - **Breakthrough**: fight your way across the city to the flag, then on to the next city.
 - **Destroy the HQ**: take out the outposts, then blow up the headquarters.
 

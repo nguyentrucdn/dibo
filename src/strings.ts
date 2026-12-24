@@ -1,3 +1,6 @@
+/** 1234 → 1,234 */
+export const points = (n: number) => n.toLocaleString('en-US');
+
 export const STRINGS = {
   title: 'Dibo',
   osmCredit: '© OpenStreetMap contributors',
@@ -233,7 +236,11 @@ export const STRINGS = {
   /** Survival's SPECIAL button (🚀×3) and a boost's countdown (🛡 7s). */
   special: (icon: string, n: number) => `${icon}×${n}`,
   boostChip: (icon: string, sec: number) => `${icon} ${Math.ceil(sec)}s`,
-  survivalBest: (t: string) => `Best here: ${t}`,
+  survivalScore: (n: number) => `Score: ${points(n)}`,
+  survivalHigh: (n: number) => `High score here: ${points(n)}`,
+  newHighScore: 'New high score!',
+  /** While you play. `high` 0: none yet. */
+  scoreNow: (n: number, high: number) => (!high ? `Score ${points(n)}` : `Score ${points(n)} · ${n > high ? 'New high score!' : `High ${points(high)}`}`),
   breakthrough: 'Breakthrough',
   breakthroughSub: 'Fight your way across the city to the flag, then on to the next',
   btContinue: (stage: number, place: string) => `Continue: stage ${stage} · ${place}`,
@@ -306,7 +313,8 @@ export const STRINGS = {
   recBreakthrough: (stages: number, zaps: number) => `${stages} ${stages === 1 ? 'stage' : 'stages'} · ${zaps} zapped`,
   recTravel: (cities: number) => `${cities} ${cities === 1 ? 'city' : 'cities'} flown`,
   recExplored: 'Explored',
-  recSurvival: 'Survival best',
+  recSurvivalHigh: 'Survival high score',
+  recSurvival: 'Longest survival',
   recChain: 'Longest chain',
   recRace: 'Fastest race',
   btSpeed: 'Speed',

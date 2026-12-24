@@ -44,7 +44,7 @@ describe('records', () => {
       breakthroughBest: { stages: 5, zaps: 41 },
       travel: { place: { id: 'w-x', name: 'Kyoto · Gion', lat: 0, lon: 0 }, level: 1, cities: 3, visited: [] },
       explored: { 'hanoi-old-quarter': 15.4 },
-      survivalBest: { 'hanoi-old-quarter': 125 },
+      survivalBest: { 'hanoi-old-quarter': 125 }, survivalHigh: { 'hanoi-old-quarter': 4560 },
       bestChain: { 'da-lat': 7 },
       raceBest: { 'hanoi-old-quarter': { timeSec: 63.2, path: [], course: 'c' } },
     };
@@ -53,6 +53,7 @@ describe('records', () => {
     expect(text).toContain('5 stages');
     expect(text).toContain('3');
     expect(rows.some(r => r.header && r.label === 'Hanoi')).toBe(true);
+    expect(text).toContain('4,560');     // Survival high score
     expect(text).toContain('2:05');      // Survival best
     expect(text).toContain('1:03');      // fastest race
     expect(text).toContain('15%');

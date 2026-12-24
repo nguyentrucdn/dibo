@@ -22,7 +22,7 @@ import { distanceGain, sfx } from '../audio/sfx';
 import { music, trackFor } from '../audio/music';
 import { cueSnap, cues, type CueSnap } from '../audio/cues';
 import { svgDataUri as svgUri } from '../render/tankArt';
-import { SURVIVAL_BEST_COINS } from '../game/quests/survival';
+import { SURVIVAL_BEST_COINS, survivalScore } from '../game/quests/survival';
 import { applyRun, bestRaceFor, recordRaid, recordSurvival, loadSettings, recordChain, recordRace, resolveQuest, writeSave, writeSettings } from '../game/save';
 import { NEW_BEST_COINS, SAMPLE_SEC, fmtTime } from '../game/quests/race';
 import { createRng } from '../game/rng';
@@ -268,6 +268,8 @@ export class RunScene extends Phaser.Scene {
       const weather = kind === 'race' || kind === 'breakthrough' ? 'sunny' : pickWeather(createRng(seed ^ 0x5bd1e995), trip ? travelSeverity(trip) : ctx.save.level - 1);
       if (kind === 'survival') this.startEndless(ctx.map);
       this.state = startRun(this.env, ctx.fog, seed, kind, weather);
+      // The score to beat.
+      if (kind === 'survival') this.state.quest.counters.high = ctx.save.survivalHigh?.[ctx.city.id] ?? 0;
     }
     // Music to match: a match with friends is a battle; solo, it depends on the quest.
     music.play(this.match ? 'battle' : trackFor(this.state.quest.kind));
@@ -1534,10 +1536,10 @@ export class RunScene extends Phaser.Scene {
     }
     let coins = res.coins;
     if (q.kind === 'survival') {
-      const rec = recordSurvival(ctx.save, ctx.city.id, q.counters.sec);
+      const rec = recordSurvival(ctx.save, ctx.city.id, q.counters.sec, survivalScore(q));
       ctx.save = rec.save;
-      lines = [...res.lines, STRINGS.survivalBest(fmtTime(rec.best)), ...(rec.isNewBest ? [STRINGS.newBest] : [])];
-      if (rec.isNewBest) coins += SURVIVAL_BEST_COINS;
+      lines = [res.lines[0], rec.isNewHigh ? `🏆 ${STRINGS.newHighScore}` : STRINGS.survivalHigh(rec.high), ...res.lines.slice(1)];
+      if (rec.isNewHigh) coins += SURVIVAL_BEST_COINS;
     }
     if (q.kind === 'raid' && res.success) {
       const rec = recordRaid(ctx.save, ctx.city.id, q.counters.sec);

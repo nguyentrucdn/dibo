@@ -1,7 +1,7 @@
 import type { Vec2 } from '../../map/types';
 import { START_GRACE_SEC, addEnemy, newField, roadsideSpot, type EnemyField } from '../enemies';
 import {
-  FIRST_UPGRADE_SEC, TIERS, UPGRADE_AFTER_SEC, arsenalMods, newArsenal, tierDef, type Arsenal,
+  BANNER_SEC, FIRST_UPGRADE_SEC, TIERS, UPGRADE_AFTER_SEC, arsenalMods, newArsenal, tierDef, type Arsenal,
 } from '../arsenal';
 import { SHOOTER_HP } from '../breakthrough';
 import { pushFx } from '../fx';
@@ -18,7 +18,7 @@ import { survivalKinds, survivalMachines, survivalMonsters } from './survivalKin
 import { nearestNode, roadGraph, type RoadGraph } from './roadGraph';
 import { MONSTERS } from '../battle/battle';
 import { fmtTime } from './race';
-import type { QuestDef } from './types';
+import type { QuestDef, QuestState } from './types';
 
 export { survivalKinds, survivalMachines, survivalMonsters } from './survivalKinds';
 
@@ -28,7 +28,7 @@ export { survivalKinds, survivalMachines, survivalMonsters } from './survivalKin
  * to a car, an IFV and an MBT. Losing your last heart drops you back a vehicle; on the scooter, the run is over.
  * Shooters keep arriving near you (and ones left far behind move up ahead), and nastier kinds join as time goes on.
  */
-/** Bonus for a new best time in a city. */
+/** Bonus coins for a new high score in a city. */
 export const SURVIVAL_BEST_COINS = 25;
 export const SURVIVAL_HEARTS = 3, START_SHOOTERS = 3, MAX_SHOOTERS = 20;
 /** It gets harder gently: over the first four minutes, the time between arrivals shrinks. */
@@ -86,6 +86,13 @@ function spawn(f: EnemyField, seed: number, at: Vec2, sec: number, map: Paramete
   }
 }
 
+/** The score: time, everything destroyed, and extra for giants and Airships (by the coins they pay). */
+export const SCORE = { perSec: 10, perKill: 50, perBonusCoin: 20 };
+export const survivalScore = (q: QuestState): number =>
+  Math.floor(q.counters.sec * SCORE.perSec) + SCORE.perKill * (q.arsenal?.kills ?? 0) + SCORE.perBonusCoin * (q.arsenal?.bonus ?? 0);
+/** The task stays up this long, then the score takes its place. */
+const TASK_SEC = 5;
+
 export const survival: QuestDef = {
   kind: 'survival',
   noChaos: true,
@@ -119,6 +126,7 @@ export const survival: QuestDef = {
     const c = q.counters, f = q.enemies!, a = q.arsenal!;
     c.sec += dt;
     if (!fightOn(q, dt, env, ctx)) return;
+    if (c.high > 0 && !c.passed && survivalScore(q) > c.high) { c.passed = 1; a.banner = { text: STRINGS.newHighScore, sec: BANNER_SEC }; }
     flightDisc(a, env.map, ctx.pos);
     leavings(a, f, env.map, ctx.pos, c.sec);
     bigOnes(a, f, env.map, ctx.pos, ctx.heading, c.sec);
@@ -159,10 +167,10 @@ export const survival: QuestDef = {
     const sec = q.counters.sec;
     const stars = (sec >= STAR_SEC[2] ? 3 : sec >= STAR_SEC[1] ? 2 : sec >= STAR_SEC[0] ? 1 : 0) as 0 | 1 | 2 | 3;
     const kills = q.arsenal?.kills ?? 0;
-    return { success: sec >= SUCCESS_SEC, stars, coins: Math.floor(sec / 2) + 2 * kills + (q.arsenal?.bonus ?? 0), lines: [STRINGS.survivedFor(fmtTime(sec)), STRINGS.survivalKills(kills)] };
+    return { success: sec >= SUCCESS_SEC, stars, coins: Math.floor(sec / 2) + 2 * kills + (q.arsenal?.bonus ?? 0), lines: [STRINGS.survivalScore(survivalScore(q)), STRINGS.survivedFor(fmtTime(sec)), STRINGS.survivalKills(kills)] };
   },
   hud(q) {
     const hearts = '♥'.repeat(Math.max(0, q.counters.hearts));
-    return { task: STRINGS.survivalTask, badge: q.arsenal ? `${hearts} · ${tierDef(q.arsenal).name}` : hearts, timer: fmtTime(q.counters.sec) };
+    return { task: q.counters.sec < TASK_SEC ? STRINGS.survivalTask : STRINGS.scoreNow(survivalScore(q), q.counters.high ?? 0), badge: q.arsenal ? `${hearts} · ${tierDef(q.arsenal).name}` : hearts, timer: fmtTime(q.counters.sec) };
   },
 };
