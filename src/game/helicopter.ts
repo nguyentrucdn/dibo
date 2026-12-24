@@ -2,7 +2,7 @@ import type { Vec2 } from '../map/types';
 import { deflecting, hitDecoy, noteStopped, type Abilities, type Decoy } from './abilities';
 import type { Enemy } from './enemies';
 import { pushFx, type Fx } from './fx';
-import { HULL, hullAt, type Hull } from './hull';
+import { HULL, across, hullAt, type Hull } from './hull';
 import { NEW } from './newEnemies';
 
 /** What a Helicopter is doing. `a`–`b`: the strip on the ground it will fire along (`dir`); it never moves once shown. */
@@ -24,12 +24,6 @@ const BURST_SEC = 0.07, TURN = 4;
 
 /** It drops what it was doing (an EMP, or it was moved). */
 export function calmHeli(e: Enemy): void { if (e.heli) e.heli.state = 'fly'; }
-
-/** `dir`, turned if need be to cross your way (`facing`): in a street with houses on both sides, driving on gets you out. */
-function across(dir: number, facing: number): number {
-  const min = NEW.helicopter.crossRad, rel = wrap(dir - facing), side = rel < 0 ? -1 : 1;
-  return facing + side * Math.max(min, Math.min(Math.PI - min, Math.abs(rel)));
-}
 
 /** One step: it swings round in front of you, marks a strip across your way, flies along it firing, then hovers. */
 export function stepHelicopter(e: Enemy, dt: number, c: HeliCtx): void {

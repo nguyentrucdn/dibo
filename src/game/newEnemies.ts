@@ -9,7 +9,7 @@ export const NEW = {
   rammer: { hp: 3, speed: 11, revAtM: 40, revSec: 1, chargeM: 45, chargeSpeed: 32, stallSec: 2, touchM: 1.8, pushM: 6 },
   rocketTruck: { hp: 4, rangeM: 70, everySec: 6, windSec: 0.8, speed: 15, turn: 1.2, flySec: 6, shotDownM: 2, size: 1 },
   shieldTower: { hp: 5, rangeM: 25 },
-  helicopter: { hp: 4, rangeM: 45, everySec: 5, speed: 14, keepM: 30, swingRad: 1, swingSec: 14, markSec: 1, stripM: 30, halfW: 2, crossRad: 0.9, runSpeed: 30, aheadM: 4, hoverSec: 1.5 },
+  helicopter: { hp: 4, rangeM: 45, everySec: 5, speed: 14, keepM: 30, swingRad: 1, swingSec: 14, markSec: 1, stripM: 30, halfW: 2, runSpeed: 30, aheadM: 4, hoverSec: 1.5 },
   minelayer: { hp: 3, speed: 12, aheadM: 50, everySec: 3, armSec: 1, lifeSec: 20, apartM: 15, minesApartM: 12, most: 8, sideM: 2.5, wayM: 2.2, swingRad: 0.7, touchM: 1, shotM: 2, blastM: 5, damage: 3 },
   mole: { hp: 3, speed: 5, riseM: 2, leadSec: 0.9, leadM: 14, minUnderSec: 1.5, underSec: 8, riseSec: 1.5, burstM: 3, dazedSec: 2.5, wallM: 16 },
   witch: { hp: 3, speed: 3, keepM: 30, slackM: 5, reachM: 25, brewSec: 2, harmlessSec: 1 },

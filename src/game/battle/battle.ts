@@ -524,7 +524,7 @@ function moveMonsters(b: Battle, dt: number, env: QuestEnv, ab?: Abilities) {
 function digs(b: Battle, m: Monster, dt: number, env: QuestEnv, prey: Vec2 | undefined, ab?: Abilities) {
   const c = b.castle, nodes = roadGraph(env.map).nodes, r = c.r + WALL_M, was = m.dig?.state;
   const gate = m.dig?.last || !c.gates.length ? c.pos : c.gates.map(i => nodes[i]).reduce((a, p) => (dist(p, m.pos) < dist(a, m.pos) ? p : a));
-  const out = stepMole(m, dt, prey ?? gate, MONSTERS.mole.speed, p => !solid(env, p), { pos: c.pos, r });
+  const out = stepMole(m, dt, prey ?? gate, MONSTERS.mole.speed, p => !solid(env, p), { pos: c.pos, r, lured: !!prey });
   if (ab && m.dig!.state === 'rise' && was !== 'rise') pushFx(ab.fx, { k: 'rumble', pos: { ...m.pos } });
   if (!out) return;
   if (ab) pushFx(ab.fx, { k: 'burstOut', pos: { ...m.pos } });

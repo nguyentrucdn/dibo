@@ -2,7 +2,7 @@ import type { Vec2 } from '../map/types';
 import { deflecting, hitDecoy, noteStopped, type Abilities } from './abilities';
 import type { Enemy, EnemyKind } from './enemies';
 import { pushFx, type Fx } from './fx';
-import { distToHull, distToSeg, type Hull } from './hull';
+import { across, distToHull, distToSeg, type Hull } from './hull';
 
 /**
  * Giants (today's machines, bigger and stronger) and the two bosses, for Breakthrough and Survival. They are machines
@@ -41,7 +41,7 @@ export const BIG = {
   },
   airship: {
     hp: 200, hpMore: 40, bodyM: 8, keepM: 20, speed: 8, fastSpeed: 11,
-    bombSec: 1.2, bombStepSec: 0.12, bombR: 4, bombApartM: 8.5, leadSec: 1, bombs: 5, moreBombs: 7,
+    bombSec: 1.5, bombStepSec: 0.12, bombR: 4, bombApartM: 8.5, leadSec: 1, bombs: 5, moreBombs: 7,
     everySec: 3.5, slowEverySec: 5, fastEverySec: 2.6, dronesEverySec: 10, dronesAtOnce: 2, drones: 4, droneHp: 4, droneM: 16,
   },
 };
@@ -89,7 +89,7 @@ export type BossCtx = {
   solid: (p: Vec2) => boolean;
   /** Something touched you: hurts, unless you're dashing or Deflect takes it. */
   touch(): void;
-  /** Machines of `kind` in play, and one more of them. */
+  /** Machines of `kind` near you, and one more of them. */
   count(kind: EnemyKind): number;
   send(kind: EnemyKind, at: Vec2, hp: number): void;
 };
@@ -124,7 +124,7 @@ export function stepBoss(e: Enemy, dt: number, rangeM: number, c: BossCtx): void
   if (b.calmSec > 0) { b.calmSec = Math.max(0, b.calmSec - dt); return; }
   if (dist(e.pos, target) > rangeM && !b.beam) return;
   b.cd = Math.max(0, b.cd - dt); b.cd2 = Math.max(0, b.cd2 - dt);
-  if (e.kind === 'airship') airshipAttacks(e, b, target, vel, c); else fortressAttacks(e, b, dt, target, vel, c);
+  if (e.kind === 'airship') airshipAttacks(e, b, target, vel, facing, c); else fortressAttacks(e, b, dt, target, vel, c);
 }
 
 /** To its place about 20 m in front of whoever it's after (over anything), so it's where your gun points. */
@@ -136,11 +136,11 @@ function fly(e: Enemy, b: Boss, dt: number, target: Vec2, facing: number) {
   e.pos = off(e.pos, a, step);
 }
 
-function airshipAttacks(e: Enemy, b: Boss, target: Vec2, vel: Vec2, c: BossCtx) {
+function airshipAttacks(e: Enemy, b: Boss, target: Vec2, vel: Vec2, facing: number, c: BossCtx) {
   const N = BIG.airship;
   if (b.cd === 0) {
-    // A line through where you'll be, along its own path.
-    const n = b.phase === 3 ? N.moreBombs : N.bombs, mid = { x: target.x + vel.x * N.leadSec, y: target.y + vel.y * N.leadSec }, a = Math.atan2(mid.y - e.pos.y, mid.x - e.pos.x);
+    // A line through where you'll be, always across your way: driving on, or braking, gets you out.
+    const n = b.phase === 3 ? N.moreBombs : N.bombs, mid = { x: target.x + vel.x * N.leadSec, y: target.y + vel.y * N.leadSec }, a = across(Math.atan2(target.y - e.pos.y, target.x - e.pos.x), facing);
     for (let i = 0; i < n; i++) { const sec = N.bombSec + i * N.bombStepSec; b.marks.push({ to: off(mid, a, (i - (n - 1) / 2) * N.bombApartM), leftSec: sec, ofSec: sec, r: N.bombR }); }
     b.n += 1; b.cd = b.phase === 3 ? N.fastEverySec : b.phase === 2 ? N.slowEverySec : N.everySec;
   }

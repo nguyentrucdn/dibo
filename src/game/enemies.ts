@@ -128,8 +128,9 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
     if (e.boss) {
       const parts = hull ?? { a: player, b: player, r: 1 };
       stepBoss(e, dt, ENEMY[e.kind].rangeM, {
-        me: player, vel, hull: parts, ab, fx: f.fx, solid, touch: () => { reach(null); },
-        count: kind => f.enemies.filter(x => x.kind === kind && !x.giant).length,
+        me: player, vel, hull: parts, ab, fx: f.fx, solid, // It can lean on you for many frames: one flash is enough.
+        touch: () => { if (!deflecting(ab) || !ab!.stopped) reach(null); },
+        count: kind => f.enemies.filter(x => x.kind === kind && !x.giant && dist(x.pos, player) <= NEW.nearM).length,
         send: (kind, at, hp) => { const x = addEnemy(f, kind, at); x.hp = hp; x.cd = Math.max(x.cd, 1.5); },
       });
       continue;

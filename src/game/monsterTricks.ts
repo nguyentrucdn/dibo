@@ -68,15 +68,15 @@ export function roomForMonster(all: readonly Monster[], kind: Monster['kind'], a
 
 /**
  * One step of a Mole: under the ground straight to `aim`, then the ground shakes, it bursts out (true, once) and sits
- * dazed. It only comes up where it's `open`, after 8 s at the latest. `castle`: it comes up a last time before that wall.
+ * dazed. It only comes up where it's `open`, after 8 s at the latest. `castle`: it comes up a last time before that wall (`lured`: it's after a tank or the decoy, not on its way there).
  */
-export function stepMole(m: Monster, dt: number, aim: Vec2, speed: number, open: (p: Vec2) => boolean, castle?: { pos: Vec2; r: number }): boolean {
+export function stepMole(m: Monster, dt: number, aim: Vec2, speed: number, open: (p: Vec2) => boolean, castle?: { pos: Vec2; r: number; lured: boolean }): boolean {
   const N = NEW.mole, d = (m.dig ??= { state: 'under', sec: 0 });
   d.sec += dt;
   if (d.state === 'up') { if (d.sec >= N.dazedSec) { d.state = 'under'; d.sec = 0; } return false; }
   if (d.state === 'rise') { if (d.sec < N.riseSec) return false; d.state = 'up'; d.sec = 0; return true; }
   const far = dist(m.pos, aim), st = Math.min(far, speed * dt), wall = castle ? dist(m.pos, castle.pos) - castle.r : Infinity;
-  const last = !!castle && !d.last && (far <= N.riseM || wall <= N.wallM);
+  const last = !!castle && !d.last && ((far <= N.riseM && !castle.lured) || wall <= N.wallM);
   if (last ? open(m.pos) || wall <= N.wallM / 2 : open(m.pos) && ((d.sec >= N.minUnderSec && far <= N.riseM) || d.sec >= N.underSec)) { d.state = 'rise'; d.sec = 0; d.last ||= last; return false; }
   if (far > 1e-9) m.pos = { x: m.pos.x + ((aim.x - m.pos.x) / far) * st, y: m.pos.y + ((aim.y - m.pos.y) / far) * st };
   m.next = -1;
@@ -91,9 +91,9 @@ export function stunned(m: Monster, open: (p: Vec2) => boolean): void {
 
 const NEVER_BACK: readonly Monster['kind'][] = ['king', 'splitter', 'mini', 'boomBug', 'witch'];
 /** `m` has just popped: a Swamp witch close by starts to brew it back (each monster once at most). */
-export function mourn(all: readonly Monster[], m: Monster): void {
+export function mourn(all: readonly (Monster & { awake?: boolean })[], m: Monster): void {
   if (m.back || m.golden || NEVER_BACK.includes(m.kind)) return;
-  const w = all.find(x => x !== m && x.kind === 'witch' && !x.brew && !((x.stunSec ?? 0) > 0) && dist(x.pos, m.pos) <= NEW.witch.reachM);
+  const w = all.find(x => x !== m && x.kind === 'witch' && x.awake !== false && !x.brew && !((x.stunSec ?? 0) > 0) && dist(x.pos, m.pos) <= NEW.witch.reachM);
   if (w) w.brew = { leftSec: NEW.witch.brewSec, kind: m.kind, pos: { ...m.pos }, skin: m.skin ?? lookOf(m.id).skin };
 }
 /** The brew bubbles on; the monster it brings back, once it's done. */

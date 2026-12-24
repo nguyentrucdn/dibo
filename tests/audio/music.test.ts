@@ -47,6 +47,12 @@ describe('background music', () => {
     expect(music.fades).toBeGreaterThanOrEqual(1);
   });
 
+  it('switching twice at once keeps the gap', () => {
+    const f = fakeCtx(), sfx = new Sfx(() => f.ctx), music = new Music(sfx), ctx = f.ctx as unknown as { currentTime: number }; sfx.unlock(); music.play('city'); music.tick();
+    ctx.currentTime = 5; music.play('battle'); music.play('city'); const n = f.started(); music.tick();
+    expect((music as unknown as { nextTime: number }).nextTime).toBeGreaterThanOrEqual(5.3); expect(f.started()).toBe(n);
+  });
+
   it('a new track waits until the old one has faded, so two never sound together', () => {
     const times: number[] = [], f = fakeCtx(), ctx = f.ctx as unknown as { currentTime: number; createOscillator: () => unknown };
     const make = ctx.createOscillator; ctx.createOscillator = () => new Proxy(make() as object, { get: (t, k) => (k === 'start' ? (at: number) => { times.push(at); } : (t as Record<string | symbol, unknown>)[k]), set: () => true });

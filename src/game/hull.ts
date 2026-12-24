@@ -28,3 +28,11 @@ export const distToHull = (p: Vec2, h: Hull) => Math.max(0, distToSeg(p, h.a, h.
 export const MONSTER_REACH_M = 1.6;
 /** A monster (of size `size`) at `pos` touches the body. */
 export const monsterTouches = (pos: Vec2, size: number, h: Hull) => distToHull(pos, h) <= MONSTER_REACH_M * size;
+
+/** At least this far off your own way (rad). */
+const CROSS_RAD = 0.9;
+/** `dir`, turned if need be to cross your way (`facing`): in a street with houses on both sides, driving on gets you out. */
+export function across(dir: number, facing: number): number {
+  const rel = Math.atan2(Math.sin(dir - facing), Math.cos(dir - facing));
+  return facing + (rel < 0 ? -1 : 1) * Math.max(CROSS_RAD, Math.min(Math.PI - CROSS_RAD, Math.abs(rel)));
+}

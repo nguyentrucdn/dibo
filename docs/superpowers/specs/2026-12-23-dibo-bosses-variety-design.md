@@ -60,7 +60,7 @@ Health 150, plus 30 each later time.
 3. The armour opens: double damage to it, while it sends out a Rammer every 8 s (at most 2 at once).
 
 **The Airship (Survival and Breakthrough).** Flies over buildings at 8 m/s and keeps about 20 m from you. Health 200, plus 40 each later time.
-1. Lines of five bombs along its path, with shadows for 1.2 s first.
+1. Lines of five bombs, always across your way so driving on or braking gets you out, with shadows for 1.5 s first.
 2. Lands 2 Drones near you, at most 4 at once, and keeps bombing more slowly.
 3. On fire, lower and faster (11 m/s), with lines of seven bombs. At none it crashes, slowly, away from you.
 

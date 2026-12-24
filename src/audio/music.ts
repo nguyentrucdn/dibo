@@ -96,7 +96,7 @@ export class Music {
   /** Switch to a track (from its first bar); the same track keeps playing. */
   play(track: Track): void {
     if (track === this.track) return;
-    this.gap = this.gain ? SWITCH_GAP : 0;
+    if (this.gain) this.gap = SWITCH_GAP;
     this.fadeOut();
     this.track = track; this.step = 0; this.nextTime = 0;
   }
