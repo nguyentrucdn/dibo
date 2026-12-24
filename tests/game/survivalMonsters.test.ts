@@ -39,22 +39,22 @@ describe('when they come', () => {
     expect(add(240)).toEqual([...add(180), 'witch', 'beetle']);
     expect(add(300)).toEqual([...add(240), 'brute']);
   });
-  it('none before 45 s, then one every 8 s, never more than 6, or 8 from the IFV up; placed 80–140 m away', () => {
+  it('none before 70 s, then one every 12 s or so, coming faster, never more than 6, or 8 from the IFV up; placed 80–140 m away', () => {
     for (const [tier, cap] of [[0, 6], [1, 6], [2, 8], [3, 8]]) {
       const s = surv(); s.a.monsterIn = QUESTS.survival.start(env, 5).quest.arsenal!.monsterIn; s.a.tier = tier;
       const at: number[] = []; let seen = 0;
       // They stay where they appear, so nothing reaches you.
-      for (let i = 0; i < 140 * 20; i++) {
+      for (let i = 0; i < 200 * 20; i++) {
         s.step({}, 1 / 20);
         for (const m of s.a.monsters) m.stunSec = 99;
         if (s.a.monsters.length > seen) { seen = s.a.monsters.length; at.push(s.q.counters.sec); const far = d(s.a.monsters[seen - 1].pos, O); expect(far).toBeGreaterThanOrEqual(80); expect(far).toBeLessThanOrEqual(140); }
       }
-      expect(at[0]).toBeCloseTo(45, 0); expect(at[1] - at[0]).toBeCloseTo(8, 0); expect(at[2] - at[1]).toBeCloseTo(8, 0);
+      expect(at[0]).toBeCloseTo(70, 0); expect(at[1] - at[0]).toBeCloseTo(12.25, 0); expect(at[2] - at[1]).toBeLessThan(at[1] - at[0]);
       expect(s.a.monsters).toHaveLength(cap);
     }
   });
-  it('the machines come exactly as they did without them (until the first giant slows everything down)', () => {
-    expect([1, 2, 3].map(x => survivalSpawns(x, 89))).toEqual(['ef8dd388', 'd407377b', '80671ebc']);
+  it('the machines come in this order for these seeds (until the first giant slows everything down)', () => {
+    expect([1, 2, 3].map(x => survivalSpawns(x, 149))).toEqual(['f13e5c46', '9272c8d6', '9e4ecc47']);
   }, 60_000);
   it('they come for you along the streets', () => {
     const s = surv(), m = s.mon('zombie', { x: 100, y: 0 }); s.run(5); expect(d(m.pos, O)).toBeLessThan(90);

@@ -219,3 +219,5 @@ export const stageBig = (stage: number): 'giant' | BossKind | null =>
 export const stageNth = (stage: number): number => (stage % 3 === 0 ? stage / 3 : Math.max(1, (stage - 2) / 3));
 /** Survival: the first giant and Airship, and how long after each Airship falls the next ones come. */
 export const GIANT_AFTER_SEC = 90, AIRSHIP_AFTER_SEC = 180;
+/** Survival's first ones leave you time to get a better ride. */
+export const FIRST_GIANT_SEC = 150, FIRST_AIRSHIP_SEC = 300;

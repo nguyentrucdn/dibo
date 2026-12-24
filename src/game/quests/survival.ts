@@ -1,7 +1,7 @@
 import type { Vec2 } from '../../map/types';
 import { START_GRACE_SEC, addEnemy, newField, roadsideSpot, type EnemyField } from '../enemies';
 import {
-  MONSTER_EVERY_SEC, TIERS, UPGRADE_AFTER_SEC, arsenalMods, newArsenal, tierDef, type Arsenal,
+  FIRST_UPGRADE_SEC, TIERS, UPGRADE_AFTER_SEC, arsenalMods, newArsenal, tierDef, type Arsenal,
 } from '../arsenal';
 import { SHOOTER_HP } from '../breakthrough';
 import { pushFx } from '../fx';
@@ -30,7 +30,13 @@ export { survivalKinds, survivalMachines, survivalMonsters } from './survivalKin
  */
 /** Bonus for a new best time in a city. */
 export const SURVIVAL_BEST_COINS = 25;
-export const SURVIVAL_HEARTS = 3, START_SHOOTERS = 5, SPAWN_EVERY_SEC = 10, MAX_SHOOTERS = 20;
+export const SURVIVAL_HEARTS = 3, START_SHOOTERS = 3, MAX_SHOOTERS = 20;
+/** It gets harder gently: over the first four minutes, the time between arrivals shrinks. */
+const EASE_SEC = 240;
+const shrink = (from: number, to: number) => (sec: number) => from + (to - from) * Math.min(1, sec / EASE_SEC);
+export const spawnEvery = shrink(16, 10), monsterEvery = shrink(14, 8);
+/** New kinds unlock at two thirds of the pace of Destroy the HQ, which shares the lists. */
+export const unlockSec = (sec: number) => sec / 1.5;
 const START_MIN_M = 70, START_MAX_M = 130, SPAWN_MIN_M = 80, SPAWN_MAX_M = 140, LEFT_BEHIND_M = 250, AHEAD_M = 110;
 const ENDLESS_SEC = 1e6;
 const SUCCESS_SEC = 60, STAR_SEC = [60, 120, 180] as const;
@@ -45,7 +51,7 @@ const CAP_PER_TIER = 3;
 const MAX_MONSTERS = 6, MAX_MONSTERS_ARMOURED = 8;
 
 function spawnMonster(a: Arsenal, g: RoadGraph, at: Vec2, sec: number) {
-  const kinds = survivalMonsters(sec).filter(k => roomForMonster(a.monsters, k, at)), rng = monsterRng(a);
+  const kinds = survivalMonsters(unlockSec(sec)).filter(k => roomForMonster(a.monsters, k, at)), rng = monsterRng(a);
   if (!kinds.length || a.monsters.length >= (a.tier >= 2 ? MAX_MONSTERS_ARMOURED : MAX_MONSTERS)) return;
   const kind = pick(kinds, rng()), pos = streetSpot(g, rng, at, at, SPAWN_MIN_M, SPAWN_MAX_M);
   if (!pos) return;
@@ -75,8 +81,8 @@ function spawn(f: EnemyField, seed: number, at: Vec2, sec: number, map: Paramete
   const rng = createRng(seed);
   const spot = roadsideSpot(map, rng, at, minM, maxM) ?? roadsideSpot(map, rng, at, 30, 300);
   if (spot) {
-    const all = survivalMachines(sec), kind = pick(all, rng());
-    const e = addEnemy(f, roomFor(f, kind, spot) ? kind : pick(survivalKinds(sec), rng()), spot); e.hp = SHOOTER_HP[e.kind] + tier;
+    const all = survivalMachines(unlockSec(sec)), kind = pick(all, rng());
+    const e = addEnemy(f, roomFor(f, kind, spot) ? kind : pick(survivalKinds(unlockSec(sec)), rng()), spot); e.hp = SHOOTER_HP[e.kind] + tier;
   }
 }
 
@@ -99,7 +105,7 @@ export const survival: QuestDef = {
     return {
       quest: {
         kind: 'survival', stops: [], timeLeftSec: ENDLESS_SEC, totalTimeSec: ENDLESS_SEC, over: false, seed,
-        counters: { hearts: SURVIVAL_HEARTS, sec: 0, spawnIn: SPAWN_EVERY_SEC, moveIn: 0 }, enemies,
+        counters: { hearts: SURVIVAL_HEARTS, sec: 0, spawnIn: spawnEvery(0), moveIn: 0 }, enemies,
         arsenal: newArsenal(seed ^ 0x2545f491),
       },
       start,
@@ -120,11 +126,11 @@ export const survival: QuestDef = {
     const pace = f.enemies.some(isBig) ? dt / 2 : dt;
     c.spawnIn -= pace;
     if (c.spawnIn <= 0) {
-      c.spawnIn = SPAWN_EVERY_SEC;
+      c.spawnIn = spawnEvery(c.sec);
       if (f.enemies.length < MAX_SHOOTERS + CAP_PER_TIER * a.tier) spawn(f, takeRng(q)() * 2 ** 31, ctx.pos, c.sec, env.map, SPAWN_MIN_M, SPAWN_MAX_M, a.tier);
     }
     a.monsterIn -= pace;
-    if (a.monsterIn <= 0) { a.monsterIn += MONSTER_EVERY_SEC; spawnMonster(a, roadGraph(env.map), ctx.pos, c.sec); }
+    if (a.monsterIn <= 0) { a.monsterIn += monsterEvery(c.sec); spawnMonster(a, roadGraph(env.map), ctx.pos, c.sec); }
     streetSupplies(a, dt, env.map, ctx.pos);
     // Shooters you've left far behind move up ahead of you (checked twice a second: finding a spot scans the streets).
     c.moveIn = (c.moveIn ?? 0) - dt;
@@ -132,7 +138,7 @@ export const survival: QuestDef = {
     c.moveIn = 0.5;
     a.items = a.items.filter(it => dist(it.pos, ctx.pos) <= ITEM_FORGET_M);
     // A 🔧 crate once you've spent long enough at this tier (one at a time, none on the Gunship).
-    if (a.tierSec >= UPGRADE_AFTER_SEC && a.tier < TIERS.length - 1 && !a.items.some(it => it.kind === 'upgrade')) {
+    if (a.tierSec >= (a.tier === 0 ? FIRST_UPGRADE_SEC : UPGRADE_AFTER_SEC) && a.tier < TIERS.length - 1 && !a.items.some(it => it.kind === 'upgrade')) {
       placeItem(a, env.map, ctx.pos, 'upgrade', CRATE_MIN_M, CRATE_MAX_M);
     }
     const ahead = { x: ctx.pos.x + Math.cos(ctx.heading) * AHEAD_M, y: ctx.pos.y + Math.sin(ctx.heading) * AHEAD_M };

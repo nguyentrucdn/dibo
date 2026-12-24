@@ -171,15 +171,15 @@ describe('when they come', () => {
     const go = (sec: number, kill = true) => { for (let i = 0; i < sec * 20; i++) { a.hearts = 9; a.monsters = []; f.enemies = f.enemies.filter(e => e.giant || e.boss); QUESTS.survival.tick!(q, 1 / 20, env, { pos: start, heading: 0, fire: false, speed: 0, crashed: false }); for (const e of f.enemies) if ((e.giant || e.boss) && !seen.has(e)) { seen.add(e); log.push([Math.round(q.counters.sec), e.boss ? e.kind : 'giant']); if (kill) { e.hp = 1; a.shots.push({ pos: { ...e.pos }, dir: { x: 1, y: 0 }, leftM: 3, power: 1, big: false, flownM: 9 }); } } } };
     return { q, a, f, log, go };
   };
-  it('Survival: giant at 1:30, Airship at 3:00, then 1:30 and 3:00 after each one falls', () => {
-    const p = parked(); p.go(545); expect(p.log).toEqual([[90, 'giant'], [180, 'airship'], [270, 'giant'], [360, 'airship'], [450, 'giant'], [540, 'airship']]);
+  it('Survival: giant at 2:30, Airship at 5:00, then 1:30 and 3:00 after each one falls', () => {
+    const p = parked(); p.go(665); expect(p.log).toEqual([[150, 'giant'], [300, 'airship'], [390, 'giant'], [480, 'airship'], [570, 'giant'], [660, 'airship']]);
     expect(p.f.enemies.filter(e => e.boss)).toHaveLength(0); expect(p.a.bonus).toBe(150);
   });
-  it('never two at once: the Airship waits for the giant to fall', () => { const p = parked(); p.go(200, false); expect(p.log).toEqual([[90, 'giant']]); p.f.enemies = []; p.go(1, false); expect(p.log).toHaveLength(2); expect(p.log[1][1]).toBe('airship'); });
+  it('never two at once: the Airship waits for the giant to fall', () => { const p = parked(); p.go(320, false); expect(p.log).toEqual([[150, 'giant']]); p.f.enemies = []; p.go(1, false); expect(p.log).toHaveLength(2); expect(p.log[1][1]).toBe('airship'); });
   it('Survival’s rewards: four items for the Airship, one a vehicle upgrade (a choice of two), all in reach by road', () => {
     for (const tier of [0, 3]) { const p = parked(); p.go(1); p.a.tier = tier; p.a.items = []; p.a.streetIn = p.a.skillIn = 1e9; const e = addEnemy(p.f, 'airship', { x: 25, y: 25 }); makeBoss(e, 1); e.hp = 1; e.frozenSec = 9; p.a.shots.push({ pos: { x: 25, y: 25 }, dir: { x: 1, y: 0 }, leftM: 3, power: 1, big: false, flownM: 9 }); p.go(0.1); expect(p.a.items).toHaveLength(5); /* (the upgrade is a choice of two) */ for (const k of ['upgrade', 'scifi']) expect(p.a.items.some(i => i.kind === k)).toBe(true); for (const i of p.a.items) expect(Math.min(...[0, 50].flatMap(k => [Math.abs(i.pos.x - k), Math.abs(i.pos.y - k)]))).toBeLessThan(5); }
   });
-  it('before the first giant, Survival’s machines come exactly as before', () => { expect([1, 2, 3].map(s => survivalSpawns(s, 89))).toEqual(['ef8dd388', 'd407377b', '80671ebc']); }, 60_000);
+  it('before the first giant, Survival’s machines come in this order', () => { expect([1, 2, 3].map(s => survivalSpawns(s, 149))).toEqual(['f13e5c46', '9272c8d6', '9e4ecc47']); }, 60_000);
   it('the MBT can’t drive over one, a Fortress never moves up ahead of you, and touching it hurts', () => {
     const { quest: q } = QUESTS.survival.start(env, 5), f = q.enemies!, a = q.arsenal!; f.enemies = []; a.tier = 3; const g = addEnemy(f, 'turret', { x: 2, y: 0 }); g.hp = 3; makeGiant(g); g.cd = 9; QUESTS.survival.tick!(q, 1 / 60, env, { pos: O, heading: 0, fire: false, speed: 9, crashed: false }); expect(f.enemies).toContain(g);
     const k = newField(1), e = addEnemy(k, 'fortress', { x: 400, y: 0 }); makeBoss(e, 1); keepNear(k, grid, O, 0, 1); expect(e.pos).toEqual({ x: 400, y: 0 });

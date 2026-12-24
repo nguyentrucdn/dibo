@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { QUESTS } from '../../../src/game/quests';
 import { startRun, stepRun, isOver } from '../../../src/game/run';
 import { createFog } from '../../../src/game/fog';
-import { SPAWN_EVERY_SEC, MAX_SHOOTERS, survivalKinds } from '../../../src/game/quests/survival';
+import { MAX_SHOOTERS, monsterEvery, spawnEvery, survivalKinds, unlockSec } from '../../../src/game/quests/survival';
 import { defaultSave, recordSurvival, resolveQuest } from '../../../src/game/save';
 import { createSpatialIndex, surfaceAt } from '../../../src/map/spatial';
 import type { QuestEnv } from '../../../src/game/quests/types';
@@ -15,13 +15,13 @@ const d = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hyp
 const fresh = () => startRun(env, createFog(map), 5, 'survival');
 
 describe('Survival', () => {
-  it('starts on a road with 3 hearts, no stops, no chaos, and 5 shooters 70–130 m away', () => {
+  it('starts on a road with 3 hearts, no stops, no chaos, and 3 shooters 70–130 m away', () => {
     const s = fresh();
     expect(surfaceAt(env.index, s.vehicle.pos)).toBe('road');
     expect(s.quest.stops).toEqual([]); expect(s.chaos).toEqual([]);
     expect(s.quest.counters.hearts).toBe(3);
     const es = s.quest.enemies!.enemies;
-    expect(es).toHaveLength(5);
+    expect(es).toHaveLength(3);
     for (const e of es) { expect(d(e.pos, s.vehicle.pos)).toBeGreaterThan(60); expect(d(e.pos, s.vehicle.pos)).toBeLessThan(140); }
   });
 
@@ -45,8 +45,12 @@ describe('Survival', () => {
     expect(s.quest.over).toBe('defeated');
   });
 
-  it('another shooter every 10 s, up to 20, and new kinds unlock with time', () => {
-    expect([SPAWN_EVERY_SEC, MAX_SHOOTERS]).toEqual([10, 20]);
+  it('shooters come slowly at first (every 16 s), then faster, down to every 10 s after four minutes; new kinds unlock with time', () => {
+    expect(MAX_SHOOTERS).toBe(20);
+    expect([0, 120, 240, 900].map(spawnEvery)).toEqual([16, 13, 10, 10]);
+    expect([0, 240, 900].map(monsterEvery)).toEqual([14, 8, 8]);
+    // Survival unlocks kinds at two thirds of the pace of Destroy the HQ, which shares the lists.
+    expect(unlockSec(90)).toBe(60);
     expect(survivalKinds(0)).toEqual(['turret', 'catapult']);
     expect(survivalKinds(50)).toContain('spinner');
     expect(survivalKinds(100)).toContain('sniper');
@@ -54,8 +58,8 @@ describe('Survival', () => {
     const s = fresh();
     s.quest.enemies!.invulnSec = 1e9;          // can't be hit: just watch them arrive
     let r = s;
-    for (let t = 0; t < 31; t += 1 / 30) r = stepRun(r, idle, 1 / 30, env);
-    expect(r.quest.enemies!.enemies.length).toBe(8);
+    for (let t = 0; t < 60; t += 1 / 30) r = stepRun(r, idle, 1 / 30, env);
+    expect(r.quest.enemies!.enemies.length).toBe(6);
   });
 
   it('shooters left far behind move up ahead of you', () => {

@@ -8,7 +8,7 @@ import { HIT_INVULN_SEC, type Enemy, type EnemyField } from './enemies';
 import { CRAFT, FLIGHT, JET, newFlight, type Craft, type Flight, type FlyKind } from './flight';
 import { outOfReach } from './monsterTricks';
 import { shootMine, takeBlasts } from './minelayer';
-import { anyAbove, flies, highUp, inTheWay, isBuilding, AIRSHIP_AFTER_SEC, GIANT_AFTER_SEC, bodyR, damageTo, isBig, spoils } from './bosses';
+import { anyAbove, flies, highUp, inTheWay, isBuilding, FIRST_AIRSHIP_SEC, FIRST_GIANT_SEC, bodyR, damageTo, isBig, spoils } from './bosses';
 import { pushFx, type Fx } from './fx';
 import { shieldOf } from './newEnemies';
 import { shootRocket } from './rockets';
@@ -90,11 +90,11 @@ export type Arsenal = {
   banner: { text: string; sec: number } | null;
 };
 
-export const BOOST_SEC = 10, UPGRADE_AFTER_SEC = 75, AMMO_CAP = 9, AMMO_PER_ITEM = 3, GUN_MAX = 4;
+export const BOOST_SEC = 10, UPGRADE_AFTER_SEC = 75, /** The first one, off the scooter. */ FIRST_UPGRADE_SEC = 45, AMMO_CAP = 9, AMMO_PER_ITEM = 3, GUN_MAX = 4;
 /** Skill discs: the first comes early, the next this long after you take one. */
 export const SKILL_FIRST_SEC = 10, SKILL_EVERY_SEC = 30;
-/** Survival's monsters: the first comes after a while, then one every few seconds. */
-export const MONSTER_FIRST_SEC = 45, MONSTER_EVERY_SEC = 8;
+/** Survival's first monster comes after a while (then one every `monsterEvery` seconds). */
+export const MONSTER_FIRST_SEC = 70;
 export const SPEED_BOOST = 1.4, BANNER_SEC = 1.5, STREET_ITEM_SEC = 20;
 
 export const DROP_WEIGHTS: [ArsItemKind, number][] = [
@@ -119,7 +119,7 @@ export const newArsenal = (seed: number): Arsenal => ({
   boosts: { armour: 0, speed: 0, rapid: 0 }, air: newFlight(), tierSec: 0, streetIn: STREET_ITEM_SEC, skillIn: SKILL_FIRST_SEC,
   items: [], shots: [], missileList: [], bombList: [], poofs: [],
   fireCd: 0, kills: 0, nextId: 1, seed: seed >>> 0 || 1, fx: [], banner: null,
-  monsters: [], webs: [], stuckSec: 0, monsterIn: MONSTER_FIRST_SEC, bonus: 0, fallen: [], giantAt: GIANT_AFTER_SEC, airshipAt: AIRSHIP_AFTER_SEC, airships: 0, monsterSeed: (seed ^ 0x5f356495) >>> 0 || 1,
+  monsters: [], webs: [], stuckSec: 0, monsterIn: MONSTER_FIRST_SEC, bonus: 0, fallen: [], giantAt: FIRST_GIANT_SEC, airshipAt: FIRST_AIRSHIP_SEC, airships: 0, monsterSeed: (seed ^ 0x5f356495) >>> 0 || 1,
 });
 
 /** Move to `tier` with full hearts and a fresh 75 s clock; the banner says whether it was up or down. `scifi`: up to its sci-fi ride. */
