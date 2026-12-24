@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { picture } from './bits';
-import { GRID } from './cityMesh';
+import { COVERS, GRID, GROUNDS, type Cover, type Ground } from './houses';
 import type { CityStyle, Face } from './cityStyle';
+
+// Haze and colour are taken from inside each shape: at the middle of the pixel, which can lie just outside, thin roof edges far away came out as dark specks.
+for (const k of ['fog_pars_vertex', 'fog_pars_fragment', 'color_pars_vertex', 'color_pars_fragment'] as const) THREE.ShaderChunk[k] = THREE.ShaderChunk[k].replace(/varying (\w+ v(?:FogDepth|Color))/g, 'centroid varying $1');
 
 /** The times of day a 3D run can have. `sunAt`: where the light comes from. `lit`: windows, lamps and headlights are on. */
 export type Hour = 'day' | 'sunset' | 'night';
@@ -25,6 +28,8 @@ function material(c: CanvasRenderingContext2D, wall: Face['wall']) {
   else if (wall === 'wood') { for (let x = 0; x < PX; x += 7) { c.fillStyle = `rgba(40,22,10,${0.1 + rnd() * 0.14})`; c.fillRect(x, 0, 6, PX); c.fillStyle = 'rgba(25,12,5,0.35)'; c.fillRect(x + 6, 0, 1, PX); } }
   else if (wall === 'stone') { for (let y = 0; y < PX; y += 11) for (let x = (y % 22) ? -10 : 0; x < PX; x += 21) { c.fillStyle = `rgba(70,55,40,${rnd() * 0.16})`; c.fillRect(x, y, 20, 10); c.fillStyle = 'rgba(60,45,35,0.18)'; c.fillRect(x, y + 10, 21, 1); c.fillRect(x + 20, y, 1, 11); } }
   else if (wall === 'tiles') { for (let y = 0; y < PX; y += 8) for (let x = 0; x < PX; x += 8) { c.fillStyle = (x + y) % 16 ? 'rgba(30,80,150,0.20)' : 'rgba(255,255,255,0.4)'; c.beginPath(); c.moveTo(x + 4, y); c.lineTo(x + 8, y + 4); c.lineTo(x + 4, y + 8); c.lineTo(x, y + 4); c.fill(); c.fillStyle = 'rgba(30,60,110,0.12)'; c.fillRect(x, y, 8, 0.7); c.fillRect(x, y, 0.7, 8); } }
+  else if (wall === 'timber') { c.fillStyle = 'rgba(84,52,32,0.92)'; for (let y = 0; y < PX; y += CELL) { c.fillRect(0, y, PX, 5); c.fillRect(0, y + 38, PX, 4); for (let x = 0; x < PX; x += CELL) { c.fillRect(x, y, 5, CELL); c.fillRect(x + 14, y, 3, CELL); c.fillRect(x + 48, y, 3, CELL); } } c.lineWidth = 4; c.strokeStyle = 'rgba(84,52,32,0.92)'; for (let y = 0; y < PX; y += CELL) for (let x = 0; x < PX; x += CELL * 2) { c.beginPath(); c.moveTo(x + 4, y + 62); c.lineTo(x + 15, y + 42); c.moveTo(x + CELL * 2 - 2, y + 62); c.lineTo(x + CELL * 2 - 13, y + 42); c.stroke(); } }
+  else if (wall === 'earth') { for (let y = 0; y < PX; y += 16) { c.fillStyle = `rgba(90,50,20,${0.05 + rnd() * 0.12})`; c.fillRect(0, y, PX, 15); c.fillStyle = 'rgba(70,40,18,0.28)'; c.fillRect(0, y + 15, PX, 1); } speckle(c, ['rgba(80,45,20,0.18)', 'rgba(255,225,180,0.2)'], 700, 3, 2); }
   else speckle(c, ['rgba(90,70,50,0.05)', 'rgba(255,255,255,0.3)'], 600, 3, 2);
 }
 /** One front, floor upon floor, and which of its windows are lit. */
@@ -52,34 +57,69 @@ function windows(face: Face): { map: THREE.Texture; glow: THREE.Texture } {
   });
   return { map: tile(map), glow: tile(glow) };
 }
-/** Rows of tiles, pale so the roof's colour shows; its corner is plain white, for what isn't tiled. */
-const roofTiles = () => { const t = picture(64, 64, c => { c.fillStyle = '#ffffff'; c.fillRect(0, 0, 64, 64); for (let y = 0; y < 64; y += 16) { c.fillStyle = 'rgba(30,15,10,0.34)'; c.fillRect(0, y, 64, 2.5); for (let x = 0; x < 64; x += 8) { c.fillStyle = 'rgba(30,15,10,0.16)'; c.fillRect(x + 6, y, 2, 16); c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(x + 1, y + 4, 2, 10); } } c.fillStyle = '#ffffff'; c.fillRect(0, 60, 4, 4); }); return tile(t); };
-/** Shopfronts: glass, a door, a sign and a striped awning. */
-function shops(colors: CityStyle['awnings']): { map: THREE.Texture; glow: THREE.Texture } {
-  const map = picture(PX, CELL * 2, c => {
-    const H = CELL * 2; c.fillStyle = '#efe6d8'; c.fillRect(0, 0, PX, H);
-    for (let i = 0; i < GRID; i++) {
-      const x = i * CELL;
-      c.fillStyle = '#4c6472'; c.fillRect(x + 5, 48, 34, 62); c.fillStyle = '#7fa3b5'; c.fillRect(x + 5, 48, 34, 20); c.fillStyle = '#5b4133'; c.fillRect(x + 43, 44, 16, 80); c.fillStyle = '#c9a65b'; c.fillRect(x + 46, 84, 3, 5);
-      c.fillStyle = colors[i]; c.fillRect(x + 2, 8, 60, 13);
-      for (let k = 0; k < 6; k++) { c.fillStyle = k % 2 ? '#ffffff' : colors[i]; c.fillRect(x + 2 + k * 10, 24, 10, 17); }
-    }
-    c.fillStyle = 'rgba(40,30,25,0.35)'; c.fillRect(0, 41, PX, 5);
-  });
-  const glow = picture(PX, CELL * 2, c => { c.fillStyle = '#000'; c.fillRect(0, 0, PX, CELL * 2); for (let i = 0; i < GRID; i++) { c.fillStyle = i === 2 ? '#3a2a12' : '#ffcf80'; c.fillRect(i * CELL + 5, 48, 34, 62); c.fillStyle = colors[i]; c.fillRect(i * CELL + 2, 8, 60, 13); } });
-  return { map: tile(map), glow: tile(glow) };
-}
+/** What covers a roof, pale so the roof's own colour shows; its corner is plain white, for what isn't covered. */
+const COVER: Record<Cover, (c: CanvasRenderingContext2D) => void> = {
+  tiles: c => { for (let y = 0; y < 128; y += 16) { c.fillStyle = 'rgba(30,15,10,0.36)'; c.fillRect(0, y, 128, 2.5); for (let x = 0; x < 128; x += 8) { c.fillStyle = `rgba(30,15,10,${0.02 + rnd() * 0.13})`; c.fillRect(x, y + 2, 8, 14); c.fillStyle = 'rgba(30,15,10,0.2)'; c.fillRect(x + 6, y, 2, 16); c.fillStyle = 'rgba(255,255,255,0.28)'; c.fillRect(x + 1, y + 4, 2, 10); } } },
+  // Curved tiles laid face up and face down in turn: strong ribs running down the roof, patches of moss.
+  yinyang: c => { for (let x = 0; x < 128; x += 16) { const g = c.createLinearGradient(x, 0, x + 16, 0); g.addColorStop(0, 'rgba(20,12,8,0.62)'); g.addColorStop(0.35, 'rgba(20,12,8,0.3)'); g.addColorStop(0.5, 'rgba(255,245,230,0.3)'); g.addColorStop(0.72, 'rgba(255,245,230,0.1)'); g.addColorStop(1, 'rgba(20,12,8,0.55)'); c.fillStyle = g; c.fillRect(x, 0, 16, 128); for (let y = (x / 16) % 2 ? 0 : 4; y < 128; y += 8) { c.fillStyle = `rgba(20,12,8,${0.12 + rnd() * 0.2})`; c.fillRect(x, y, 16, 1.6); } } for (let i = 0; i < 26; i++) { c.fillStyle = i % 3 ? 'rgba(84,110,52,0.26)' : 'rgba(225,215,190,0.22)'; c.beginPath(); c.ellipse(rnd() * 128, rnd() * 128, 3 + rnd() * 9, 2 + rnd() * 5, 0, 0, 7); c.fill(); } },
+  // Corrugated sheets.
+  tin: c => { for (let x = 0; x < 128; x += 8) { c.fillStyle = 'rgba(15,20,30,0.26)'; c.fillRect(x, 0, 2.5, 128); c.fillStyle = 'rgba(255,255,255,0.35)'; c.fillRect(x + 4, 0, 1.5, 128); } c.fillStyle = 'rgba(15,20,30,0.2)'; c.fillRect(0, 62, 128, 1.5); for (let i = 0; i < 7; i++) { c.fillStyle = 'rgba(120,60,25,0.12)'; c.fillRect(rnd() * 120, rnd() * 100, 6 + rnd() * 14, 20 + rnd() * 30); } },
+  slate: c => { for (let y = 0; y < 128; y += 10.67) for (let x = Math.round(y / 10.67) % 2 ? -8 : 0; x < 128; x += 16) { c.fillStyle = `rgba(15,20,30,${rnd() * 0.24})`; c.fillRect(x, y, 15.3, 9.6); c.fillStyle = 'rgba(10,14,20,0.4)'; c.fillRect(x, y + 9.6, 16, 1.1); } },
+};
+const coverOf = (k: Cover) => tile(picture(128, 128, c => { c.fillStyle = '#ffffff'; c.fillRect(0, 0, 128, 128); COVER[k](c); c.fillStyle = '#ffffff'; c.fillRect(0, 122, 6, 6); }));
 
-export type CityLook = { walls: THREE.Material[]; shops: THREE.Material; roofs: THREE.Material; dispose(): void };
+/** The ground floor facing the street: four of them side by side, one floor high; and what glows in it at night. */
+type Front = (c: CanvasRenderingContext2D, x: number, i: number, colors: CityStyle['awnings']) => void;
+const H = CELL * 2, G: Record<Ground, [Front, Front]> = {
+  // Glass, a door, a sign and a striped awning.
+  awning: [(c, x, i, k) => {
+    c.fillStyle = '#4c6472'; c.fillRect(x + 5, 48, 34, 62); c.fillStyle = '#7fa3b5'; c.fillRect(x + 5, 48, 34, 20); c.fillStyle = '#5b4133'; c.fillRect(x + 43, 44, 16, 80); c.fillStyle = '#c9a65b'; c.fillRect(x + 46, 84, 3, 5);
+    c.fillStyle = k[i]; c.fillRect(x + 2, 8, 60, 13); c.fillStyle = 'rgba(255,255,255,0.85)'; for (let n = 0; n < 6; n++) c.fillRect(x + 12 + n * 7, 12, 4, 5);
+    for (let n = 0; n < 6; n++) { c.fillStyle = n % 2 ? '#ffffff' : k[i]; c.fillRect(x + 2 + n * 10, 24, 10, 17); } c.fillStyle = 'rgba(40,30,25,0.35)'; c.fillRect(x, 41, CELL, 5);
+  }, (c, x, i, k) => { c.fillStyle = i === 2 ? '#3a2a12' : '#ffcf80'; c.fillRect(x + 5, 48, 34, 62); c.fillStyle = k[i]; c.fillRect(x + 2, 8, 60, 13); }],
+  // A big bright signboard over a shop that is open to the street, or shut behind a roller door.
+  sign: [(c, x, i, k) => {
+    c.fillStyle = k[i]; c.fillRect(x + 1, 6, 62, 30); c.fillStyle = 'rgba(0,0,0,0.25)'; c.fillRect(x + 1, 35, 62, 2);
+    c.fillStyle = i % 2 ? '#fff6c8' : '#ffffff'; for (let n = 0; n < 6; n++) c.fillRect(x + 8 + n * 8, 12, 5 + (n % 3), 9); c.fillStyle = 'rgba(255,255,255,0.75)'; c.fillRect(x + 14, 26, 36, 3);
+    if (i === 3) { c.fillStyle = '#9fabb2'; c.fillRect(x + 4, 42, 56, 82); c.fillStyle = 'rgba(40,50,60,0.35)'; for (let y = 45; y < 124; y += 5) c.fillRect(x + 4, y, 56, 1.5); return; }
+    c.fillStyle = '#2f3338'; c.fillRect(x + 4, 42, 56, 82); c.fillStyle = '#4d463d'; c.fillRect(x + 8, 46, 48, 46);
+    for (let n = 0; n < 15; n++) { c.fillStyle = ['#e0a23a', '#d8574a', '#7fb0c9', '#e9e2cf', '#7aa35a'][(n + i) % 5]; c.fillRect(x + 9 + (n % 5) * 9.4, 50 + Math.floor(n / 5) * 14, 7, 9); } c.fillStyle = '#a67a4e'; c.fillRect(x + 8, 96, 30, 20); c.fillStyle = '#efe6d4'; c.fillRect(x + 8, 94, 30, 3);
+  }, (c, x, i, k) => { c.fillStyle = k[i]; c.fillRect(x + 1, 6, 62, 30); c.fillStyle = '#ffffff'; for (let n = 0; n < 6; n++) c.fillRect(x + 8 + n * 8, 12, 5 + (n % 3), 9); if (i !== 3) { c.fillStyle = '#ffdf9a'; c.fillRect(x + 8, 46, 48, 46); } }],
+  // Planks between timber posts, some taken down for the day so that you see silk and lamps inside; a carved board on top.
+  wood: [(c, x, i) => {
+    c.fillStyle = '#94613c'; c.fillRect(x, 22, CELL, 106); c.fillStyle = '#6b4229'; c.fillRect(x, 22, CELL, 5); c.fillRect(x, 22, 5, 106); c.fillRect(x + CELL - 3, 22, 3, 106);
+    for (let n = 6; n < 60; n += 7) { c.fillStyle = `rgba(35,18,8,${0.04 + rnd() * 0.16})`; c.fillRect(x + n, 27, 6, 98); c.fillStyle = 'rgba(25,12,5,0.55)'; c.fillRect(x + n + 6, 27, 1, 98); }
+    if (i % 2 === 0) { c.fillStyle = '#4a2f1e'; c.fillRect(x + 11, 34, 42, 90); for (const [n, k] of [[0, '#d8433a'], [1, '#efb13a'], [2, '#3f9a8c'], [3, '#d86a9a']] as const) { c.fillStyle = k; c.fillRect(x + 14 + n * 9.6, 60, 7, 34); } c.fillStyle = '#ffce73'; c.beginPath(); c.ellipse(x + 32, 46, 7, 6, 0, 0, 7); c.fill(); c.fillStyle = '#8a5a38'; c.fillRect(x + 11, 100, 42, 10); }
+    else { c.fillStyle = '#5a3a26'; c.fillRect(x + 12, 40, 40, 26); c.fillStyle = '#a8744a'; for (let n = 0; n < 5; n++) c.fillRect(x + 15 + n * 8, 40, 3, 26); }
+    if (i === 0) { c.fillStyle = '#8c2f22'; c.fillRect(x + 10, 8, 44, 13); c.fillStyle = '#f0c860'; for (let n = 0; n < 3; n++) c.fillRect(x + 17 + n * 12, 11, 7, 7); }
+  }, (c, x, i) => { if (i % 2 === 0) { c.fillStyle = '#c9843a'; c.fillRect(x + 11, 34, 42, 66); c.fillStyle = '#ffe0a0'; c.beginPath(); c.ellipse(x + 32, 46, 9, 8, 0, 0, 7); c.fill(); } }],
+  // Somebody's front door and window.
+  house: [(c, x, i) => {
+    c.fillStyle = 'rgba(70,60,50,0.22)'; c.fillRect(x, 112, CELL, 16); c.fillStyle = '#efe7d8';
+    if (i === 1) { c.fillRect(x + 17, 38, 30, 90); c.fillStyle = '#6a4a34'; c.fillRect(x + 20, 41, 24, 87); c.fillStyle = 'rgba(0,0,0,0.22)'; c.fillRect(x + 23, 46, 18, 30); c.fillRect(x + 23, 82, 18, 36); c.fillStyle = '#d9b25f'; c.fillRect(x + 39, 82, 3, 4); return; }
+    c.fillRect(x + 13, 40, 38, 50); c.fillStyle = '#58737f'; c.fillRect(x + 16, 43, 32, 44); c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(x + 16, 43, 32, 12); c.fillStyle = '#efe7d8'; c.fillRect(x + 31, 43, 2, 44); c.fillRect(x + 16, 60, 32, 2); c.fillStyle = 'rgba(60,50,40,0.4)'; c.fillRect(x + 11, 90, 42, 4);
+  }, (c, x, i) => { if (i % 3 === 0) { c.fillStyle = '#ffd27a'; c.fillRect(x + 16, 43, 32, 44); } }],
+};
+const groundOf = (k: Ground, colors: CityStyle['awnings']) => ({
+  map: tile(picture(PX, H, c => { c.fillStyle = '#ffffff'; c.fillRect(0, 0, PX, H); speckle(c, ['rgba(90,70,50,0.05)'], 200, 3, 2); for (let i = 0; i < GRID; i++) G[k][0](c, i * CELL, i, colors); })),
+  glow: tile(picture(PX, H, c => { c.fillStyle = '#000'; c.fillRect(0, 0, PX, H); for (let i = 0; i < GRID; i++) G[k][1](c, i * CELL, i, colors); })),
+});
+/** The side of a house in a row: plaster, stained by the rain, with a small window here and there. */
+const sideWall = () => ({
+  map: tile(picture(PX, PX, c => { c.fillStyle = '#ffffff'; c.fillRect(0, 0, PX, PX); for (let i = 0; i < 26; i++) { const x = rnd() * PX, g = c.createLinearGradient(0, 0, 0, 60 + rnd() * 120); g.addColorStop(0, 'rgba(70,60,50,0.16)'); g.addColorStop(1, 'rgba(70,60,50,0)'); c.fillStyle = g; c.fillRect(x, 0, 4 + rnd() * 16, PX); } for (let y = CELL - 2; y < PX; y += CELL) { c.fillStyle = 'rgba(60,45,35,0.1)'; c.fillRect(0, y, PX, 2); } for (const [x, y] of [[1, 1], [3, 2]]) { c.fillStyle = '#e9e2d4'; c.fillRect(x * CELL + 20, y * CELL + 18, 22, 22); c.fillStyle = '#5a7280'; c.fillRect(x * CELL + 22, y * CELL + 20, 18, 18); } })),
+  glow: tile(picture(8, 8, c => { c.fillStyle = '#000'; c.fillRect(0, 0, 8, 8); })),
+});
+
+export type CityLook = { walls: THREE.Material[]; shops: THREE.Material[]; roofs: THREE.Material[]; dispose(): void };
 export function cityLook(light: Light, st: CityStyle): CityLook {
   const made: THREE.Texture[] = [];
   const wall = ({ map, glow }: { map: THREE.Texture; glow: THREE.Texture }, k: number) => {
     made.push(map, glow);
     return new THREE.MeshLambertMaterial({ map, vertexColors: true, ...(light.lit ? { emissiveMap: glow, emissive: 0xffffff, emissiveIntensity: k } : {}) });
   };
-  const k = light === LIGHT.night ? 1 : 0.55, walls = st.faces.map(x => wall(windows(x), k)), shop = wall(shops(st.awnings), k * 1.1), cover = roofTiles(), roofs = new THREE.MeshLambertMaterial({ vertexColors: true, map: cover });
-  made.push(cover);
-  return { walls, shops: shop, roofs, dispose() { for (const t of made) t.dispose(); for (const m of [...walls, shop, roofs]) m.dispose(); } };
+  const k = light === LIGHT.night ? 1 : 0.55, walls = [...st.faces.map(x => wall(windows(x), k)), wall(sideWall(), k)], shops = GROUNDS.map(g => wall(groundOf(g, st.awnings), k * 1.1));
+  const roofs = COVERS.map(x => { const map = coverOf(x); made.push(map); return new THREE.MeshLambertMaterial({ vertexColors: true, map }); });
+  return { walls, shops, roofs, dispose() { for (const t of made) t.dispose(); for (const m of [...walls, ...shops, ...roofs]) m.dispose(); } };
 }
 
 /** The ground's own picture, where what is blue in it is water: it ripples, glitters and mirrors the sky. `glow`: lamplight on the street. */
@@ -120,5 +160,21 @@ export function skyBall(light: Light): THREE.Group {
     g.add(new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(p, 3)), new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.85, depthWrite: false })));
   }
   g.renderOrder = -1; for (const o of g.children) o.renderOrder = -1;
+  return g;
+}
+
+/** Hills along the horizon, in two rows paling into the haze; `high`: how high they reach (m), `steep`: 0 for rolling ones, 1 for limestone peaks. They come along with you. */
+export function hills(light: Light, high: number, steep: number): THREE.Group {
+  const g = new THREE.Group(), N = 180;
+  [[1120, 1, 0.24], [900, 0.6, 0.42]].forEach(([r, k, tone], row) => {
+    const pos: number[] = [], col: number[] = [], index: number[] = [], foot = new THREE.Color(light.haze), top = foot.clone().lerp(new THREE.Color(light === LIGHT.night ? 0x0c1430 : light.lit ? 0x5a4a6e : 0x4a7566), tone);
+    for (let i = 0; i <= N; i++) {
+      const a = (i / N) * Math.PI * 2, w = (f: number, p: number) => Math.sin(a * f + p + row * 2.3), roll = 0.5 + 0.22 * w(3, 0.4) + 0.16 * w(7, 1.9) + 0.09 * w(13, 4), peak = 1 - Math.abs(w(11, 0.8)) * 0.65 - Math.abs(w(23, 2)) * 0.2, y = high * k * Math.max(0.12, roll * (1 - steep) + peak * roll * 1.6 * steep);
+      pos.push(Math.cos(a) * r, -40, Math.sin(a) * r, Math.cos(a) * r, y, Math.sin(a) * r); foot.toArray(col, i * 6); top.toArray(col, i * 6 + 3);
+      if (i < N) index.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3);
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setIndex(index);
+    const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide })); m.frustumCulled = false; g.add(m);
+  });
   return g;
 }

@@ -13,20 +13,25 @@ import { dronesAt } from '../../game/weapons';
 import { pointInRing } from '../../map/spatial';
 import type { Vec2 } from '../../map/types';
 import { drawGround } from '../drawMap';
-import { MAP_COLORS, treesIn } from '../mapStyle';
+import { MAP_COLORS } from '../mapStyle';
 import { monsterDataUri, monsterTexture } from '../monsterArt';
 import { Aircraft, freeAircraft } from './aircraft';
 import { Pool, Puffs, picture } from './bits';
-import { FLY_M, alongStreet, buildingMeshes, driveAlong, fillLots, type Mesh, type Square } from './cityMesh';
+import { alongStreet, driveAlong, facing, fillLots, type Square } from './cityMesh';
+import { FLY_M, buildingMeshes, type Green, type Mesh } from './houses';
+import { bikeShape, carShape, leafLook, propShape, treeShape, walkerShape } from './nature';
+import { sceneryOf, type Tree } from './scenery';
 import type { CityStyle } from './cityStyle';
-import { LIGHT, cityLook, groundLook, skyBall, type CityLook, type Hour, type Light } from './look';
-import { PAINT, TOWER_M, bikeShape, carShape, machine, muzzleY, treeShape, type Model } from './models';
+import { LIGHT, cityLook, groundLook, hills, skyBall, type CityLook, type Hour, type Light } from './look';
+import { PAINT, TOWER_M, machine, muzzleY, type Model } from './models';
 
 /** Squares are drawn this near, and dropped a little farther out; the haze hides both. */
 const SEE_M = 560, DROP_M = 700;
 /** Shadows: this far round the point ahead of you. */
 const SHADE_M = 150;
-const LANTERNS = [0xff3b30, 0xffb300, 0xff7a1a, 0xe91e63, 0x7cb342, 0x26a6d1, 0xffd54f];
+const SHIRTS = [0xf4f4f4, 0xe5483a, 0x2f7fc4, 0xf2b632, 0x3f9a5a, 0xe98ab0, 0x5b4a8a];
+/** Trees have all their leaves this near; poles, stalls and other small things are drawn out to here. */
+const FINE_M = 70, SMALL_M = 110;
 const CAR_COLORS = [0xe53935, 0xfdd835, 0xeceff1, 0x1e88e5, 0x43a047, 0xfb8c00, 0x37474f];
 /** Camera: how far behind and above you, and the point ahead it looks at. */
 const CAM = { back: 24, up: 12.5, ahead: 60, down: 4 };
@@ -34,11 +39,9 @@ const AIM_M = 60, AIM_RAD = 0.16;
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const gap = (r: Square['rect'], p: Vec2) => Math.hypot(Math.max(r.x0 - p.x, 0, p.x - r.x1), Math.max(r.y0 - p.y, 0, p.y - r.y1));
-/** Near enough to be worth a closer look. */
-const near2 = (a: Vec2, b: Vec2) => Math.abs(a.x - b.x) < 60 && Math.abs(a.y - b.y) < 60;
 const pointer = (v: Vec2, heading: number) => Math.abs(wrap(Math.atan2(v.y, v.x) - heading));
 
-type Car = { key: string; pts: Vec2[]; len: number; at: number; speed: number; color: number; lane: number; bike: boolean };
+type Car = { key: string; pts: Vec2[]; len: number; at: number; speed: number; color: number; lane: number; kind: 'car' | 'bike' | 'walk' };
 type Shown = { model: Model; last: Vec2; dir: number };
 
 /** The 3D picture of a 3D Survival run. It only reads the run's state; what happens is decided by the game's rules. */
@@ -57,12 +60,10 @@ export class SkyView {
   private light0: Light;
   private sun: THREE.DirectionalLight;
   private time = { value: 0 };
-  private treeGeo: THREE.BufferGeometry;
   private cars: Car[] = [];
-  private carPool = new Pool(carShape(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 90);
-  private bikePool = new Pool(bikeShape(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 130);
-  private lanternGeo = new THREE.SphereGeometry(0.62, 8, 6).scale(1, 1.15, 1);
-  private lanternMat = new THREE.MeshBasicMaterial();
+  private carPool = new Pool(carShape(), new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 60, specular: 0x556066 }), 90);
+  private bikePool = new Pool(bikeShape(), new THREE.MeshLambertMaterial({ vertexColors: true }), 130);
+  private walkPool = new Pool(walkerShape(), new THREE.MeshLambertMaterial({ vertexColors: true }), 120);
   private chunkPool = new Pool(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), 90);
   private chunks: { p: THREE.Vector3; v: THREE.Vector3; spin: number; size: number; age: number; color: number }[] = [];
   private machines = new Map<number, Shown>();
@@ -94,8 +95,7 @@ export class SkyView {
   /** Fewer sparks and no shaking (slow phones, or people who asked for less movement). */
   light = false; calm = false;
 
-  constructor(host: HTMLElement, heading: number, private icon: (k: ArsItemKind) => { icon: string; color: number }, hour: Hour, private style: CityStyle, /** Where the map has too few houses: whether a spot is empty, so that one can go there. */ private free?: (p: Vec2) => boolean) {
-    this.treeGeo = treeShape(style.tree);
+  constructor(host: HTMLElement, heading: number, private icon: (k: ArsItemKind) => { icon: string; color: number }, hour: Hour, private style: CityStyle, /** What is known of the place: which spots are bare ground, whether the map has too few houses, and where the old town is. */ private place: { open: (p: Vec2) => boolean; sparse: boolean; old?: (p: Vec2) => boolean }) {
     this.gl = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     const el = this.gl.domElement;
     el.style.cssText = 'position:absolute;inset:0;z-index:0;pointer-events:none'; el.dataset.sky = '1';
@@ -112,18 +112,20 @@ export class SkyView {
     Object.assign(this.sun.shadow.camera, { left: -SHADE_M, right: SHADE_M, top: SHADE_M, bottom: -SHADE_M, near: 10, far: 700 }); this.sun.shadow.bias = -0.0008; this.sun.shadow.normalBias = 0.6;
     const land = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: style.ground ?? MAP_COLORS.ground }));
     land.position.y = -0.4; this.scene.add(land);
-    this.look = cityLook(light, style);
+    this.look = cityLook(light, style); if (light.lit) { this.silk.emissive.set(0xffffff); this.silk.emissiveIntensity = 0.45; this.silk.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= diffuseColor.rgb * 1.6;'); }; }
     const soft = picture(64, 64, c => { const g = c.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,0.5)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); });
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false }));
     this.shield = new THREE.Mesh(new THREE.IcosahedronGeometry(5.6, 2), new THREE.MeshBasicMaterial({ color: 0x40c4ff, transparent: true, opacity: 0.3, depthWrite: false }));
     this.reticle = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true, map: picture(128, 128, c => { c.lineWidth = 9; c.strokeStyle = '#ffffff'; for (let i = 0; i < 4; i++) { c.beginPath(); c.arc(64, 64, 50, i * Math.PI / 2 + 0.35, (i + 1) * Math.PI / 2 - 0.35); c.stroke(); } c.fillStyle = '#ffffff'; c.beginPath(); c.arc(64, 64, 6, 0, 7); c.fill(); }) }));
     this.reticle.renderOrder = 9;
     this.decoy.visible = false;
-    this.scene.add(this.me, this.decoy, this.shadow, this.shield, this.reticle, this.balls.mesh, this.beams.mesh, this.faint.mesh, this.rings.mesh, this.domes.mesh, this.carPool.mesh, this.bikePool.mesh, this.chunkPool.mesh, this.smoke.points, this.glow.points);
+    this.scene.add(this.me, this.decoy, this.shadow, this.shield, this.reticle, this.balls.mesh, this.beams.mesh, this.faint.mesh, this.rings.mesh, this.domes.mesh, this.carPool.mesh, this.bikePool.mesh, this.walkPool.mesh, this.chunkPool.mesh, this.smoke.points, this.glow.points);
     this.addClouds();
+    if (style.hills) this.scene.add((this.range = hills(light, ...style.hills)));
   }
 
   private skyBall: THREE.Group;
+  private range: THREE.Group | null = null;
   private mirror: THREE.WebGLRenderTarget | null = null;
   /** The jets' paint and glass mirror this run's sky, and the ground's colour below. */
   private mirrorSky(light: Light) {
@@ -158,6 +160,7 @@ export class SkyView {
     for (const s of this.squares) if (this.drawn.has(s.key) && gap(s.rect, pos) > DROP_M) this.drop(s.key);
     const near = this.squares.filter(s => !this.drawn.has(s.key) && gap(s.rect, pos) < SEE_M).sort((a, b) => gap(a.rect, pos) - gap(b.rect, pos));
     for (const s of all ? near : near.slice(0, 1)) this.build(s);
+    for (const p of this.greens.values()) { const m = gap(p.rect, pos), close = m < FINE_M && !this.light; p.fine.visible = close; p.far.visible = !close; p.small.visible = m < (this.light ? 50 : SMALL_M); }
   }
 
   private build(s: Square) {
@@ -171,8 +174,8 @@ export class SkyView {
     floor.position.set((s.rect.x0 + s.rect.x1) / 2, 0, (s.rect.y0 + s.rect.y1) / 2); floor.userData.own = true;
     g.add(floor);
     // (Once for each square: coming back finds the same houses.)
-    if (this.free && !this.filled.has(s.key)) { this.filled.add(s.key); s.buildings = [...s.buildings, ...fillLots(s.roads, p => p.x > s.rect.x0 && p.x < s.rect.x1 && p.y > s.rect.y0 && p.y < s.rect.y1 && this.free!(p), [])]; }
-    const { walls, shops, roofs } = buildingMeshes(s.buildings, ring => THREE.ShapeUtils.triangulateShape(ring.map(p => new THREE.Vector2(p.x, p.y)), []), this.style);
+    if (this.place.sparse && !this.filled.has(s.key)) { this.filled.add(s.key); s.buildings = [...s.buildings, ...fillLots(s.roads, p => p.x > s.rect.x0 && p.x < s.rect.x1 && p.y > s.rect.y0 && p.y < s.rect.y1 && this.place.open(p), [])]; }
+    const { walls, shops, roofs, greens } = buildingMeshes(s.buildings, ring => THREE.ShapeUtils.triangulateShape(ring.map(p => new THREE.Vector2(p.x, p.y)), []), this.style, { street: facing(s.roads), old: this.place.old });
     const mesh = (m: Mesh, mat: THREE.Material) => {
       if (!m.index.length) return;
       const geo = new THREE.BufferGeometry();
@@ -180,43 +183,63 @@ export class SkyView {
       geo.setAttribute('color', new THREE.Float32BufferAttribute(m.color.map(v => v ** 2.2), 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(m.uv, 2)); geo.setIndex(m.index);
       const o = new THREE.Mesh(geo, mat); o.castShadow = o.receiveShadow = true; g.add(o);
     };
-    walls.forEach((m, i) => mesh(m, this.look.walls[i])); mesh(shops, this.look.shops); mesh(roofs, this.look.roofs);
-    const mine = (p: Vec2) => p.x >= s.rect.x0 && p.x < s.rect.x1 && p.y >= s.rect.y0 && p.y < s.rect.y1, free = (p: Vec2) => !s.buildings.some(b => near2(b.ring[0], p) && pointInRing(p, b.ring));
-    const trees = [...s.areas.filter(a => a.kind === 'park').flatMap(a => treesIn(a.ring, a.id)).filter(mine).slice(0, 220),
-      ...s.roads.filter(r => r.cls !== 'alley').flatMap(r => alongStreet(r.pts, 19, r.widthM / 2 + 2.3)).filter(p => mine(p) && free(p)).slice(0, this.light ? 30 : 90).map(p => ({ ...p, r: 2 + Math.abs(Math.sin(p.x * 3 + p.y)) * 1.1 }))];
-    if (trees.length) {
-      const im = new THREE.InstancedMesh(this.treeGeo, PAINT, trees.length);
-      trees.forEach((p, i) => im.setMatrixAt(i, this.m4.compose(this.v.set(p.x, 0, p.y), this.q.setFromAxisAngle(UP, i * 1.7), this.s.setScalar(p.r * 1.35))));
-      im.castShadow = true; g.add(im);
-    }
-    if (this.style.lanterns) {
-      // Silk lanterns on strings over the streets.
-      const at = s.roads.flatMap(r => alongStreet(r.pts, 5, Math.min(1.8, r.widthM / 3))).filter(mine).slice(0, 320);
-      if (at.length) {
-        const im = new THREE.InstancedMesh(this.lanternGeo, this.lanternMat, at.length), c = new THREE.Color();
-        at.forEach((p, i) => { im.setMatrixAt(i, this.m4.compose(this.v.set(p.x, 4.6 + Math.sin(i * 2.3) * 0.5, p.y), this.q.identity(), this.s.setScalar(1))); im.setColorAt(i, c.set(LANTERNS[i % LANTERNS.length])); });
-        g.add(im);
-      }
-    }
+    walls.forEach((m, i) => mesh(m, this.look.walls[i])); shops.forEach((m, i) => mesh(m, this.look.shops[i])); roofs.forEach((m, i) => mesh(m, this.look.roofs[i]));
+    this.plant(s, g, greens);
+    const mine = (p: Vec2) => p.x >= s.rect.x0 && p.x < s.rect.x1 && p.y >= s.rect.y0 && p.y < s.rect.y1;
     for (const r of s.roads) {
       const len = r.pts.slice(1).reduce((m, p, i) => m + Math.hypot(p.x - r.pts[i].x, p.y - r.pts[i].y), 0);
       if (r.cls === 'alley' || len < 60 || !mine(r.pts[0])) continue;
       // Streets full of motorbikes hold more of them than of cars.
-      for (let i = 0; i < Math.min(8, (len / 70) * (1 + this.style.bikes * 1.5)); i++) { const bike = Math.random() < this.style.bikes; this.cars.push({ key: s.key, pts: r.pts, len, at: Math.random() * len * 2, speed: 7 + Math.random() * 6, color: CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)], lane: Math.max(1.2, r.widthM / 4) + (bike ? Math.random() * 1.6 - 0.4 : 0), bike }); }
+      for (let i = 0; i < Math.min(8, (len / 70) * (1 + this.style.bikes * 1.5)); i++) { const bike = Math.random() < this.style.bikes; this.cars.push({ key: s.key, pts: r.pts, len, at: Math.random() * len * 2, speed: 7 + Math.random() * 6, color: CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)], lane: Math.max(1.2, r.widthM / 4) + (bike ? Math.random() * 1.6 - 0.4 : 0), kind: bike ? 'bike' : 'car' }); }
+      for (let i = 0; i < Math.min(6, len / 45); i++) this.cars.push({ key: s.key, pts: r.pts, len, at: Math.random() * len * 2, speed: 1 + Math.random() * 0.7, color: SHIRTS[Math.floor(Math.random() * SHIRTS.length)], lane: r.widthM / 2 + 0.6 + Math.random(), kind: 'walk' });
     }
     this.scene.add(g); this.drawn.set(s.key, g);
   }
+
+  private shapes = new Map<string, THREE.BufferGeometry>();
+  private shape(key: string, make: () => THREE.BufferGeometry) { let g = this.shapes.get(key); if (!g) this.shapes.set(key, (g = make())); return g; }
+  /** Trees and everything else standing about: each kind in one draw. Trees are finer close by, and small things are only drawn there. */
+  private plant(s: Square, g: THREE.Group, greens: Green[]) {
+    const near = new Map<string, Vec2[][]>(), cell = (p: Vec2) => `${Math.floor(p.x / 20)},${Math.floor(p.y / 20)}`;
+    for (const b of s.buildings) { const xs = b.ring.map(p => p.x), ys = b.ring.map(p => p.y); for (let x = Math.floor(Math.min(...xs) / 20); x <= Math.floor(Math.max(...xs) / 20); x++) for (let y = Math.floor(Math.min(...ys) / 20); y <= Math.floor(Math.max(...ys) / 20); y++) { const k = `${x},${y}`, l = near.get(k); if (l) l.push(b.ring); else near.set(k, [b.ring]); } }
+    const { trees, stands, wires } = sceneryOf(s, this.style, { clear: p => !near.get(cell(p))?.some(r => pointInRing(p, r)), open: this.place.open, light: this.light });
+    const fine = new THREE.Group(), far = new THREE.Group(), small = new THREE.Group(), c = new THREE.Color();
+    const many = <T extends Vec2>(list: T[], geo: THREE.BufferGeometry, mat: THREE.Material, into: THREE.Group, at: (t: T, i: number) => { y?: number; dir: number; size: number; color?: number }, shade = true) => {
+      const im = new THREE.InstancedMesh(geo, mat, list.length);
+      list.forEach((t, i) => { const a = at(t, i); im.setMatrixAt(i, this.m4.compose(this.v.set(t.x, a.y ?? 0, t.y), this.q.setFromAxisAngle(UP, -a.dir), this.s.setScalar(a.size))); if (a.color !== undefined) im.setColorAt(i, c.set(a.color)); });
+      im.castShadow = shade; into.add(im);
+    };
+    for (const o of greens) stands.push({ kind: o.kind, x: o.x, y: o.z, up: o.y, dir: o.x * 7, size: o.size });
+    for (const kind of new Set(trees.map(t => t.kind))) {
+      const list = trees.filter(t => t.kind === kind), at = (t: Tree, i: number) => ({ dir: i * 1.7, size: t.size, color: [0xffffff, 0xe6ecd8, 0xfff6e0, 0xdfe8dc][i % 4] });
+      if (!this.light) many(list, this.shape(`${kind}+`, () => treeShape(kind, true)), this.leafMat, fine, at);
+      many(list, this.shape(kind, () => treeShape(kind, false)), this.leafMat, far, at);
+    }
+    for (const kind of new Set(stands.map(t => t.kind))) many(stands.filter(t => t.kind === kind), this.shape(`p${kind}`, () => propShape(kind)), kind === 'lantern' ? this.silk : this.propMat, small, t => ({ y: t.up ?? (kind === 'sampan' || kind === 'swan' || kind === 'rowboat' ? 0.05 : 0), dir: t.dir, size: t.size, color: t.color ?? 0xffffff }), ['lamp', 'pole', 'stall', 'parked', 'sampan', 'swan'].includes(kind));
+    if (wires.length) {
+      const p: number[] = [], N = 6, at = (w: (typeof wires)[number], k: number) => { const t = k / N; return [w.a[0] + (w.b[0] - w.a[0]) * t, w.a[1] + (w.b[1] - w.a[1]) * t - w.sag * 4 * t * (1 - t), w.a[2] + (w.b[2] - w.a[2]) * t]; };
+      for (const w of wires) for (let k = 0; k < N; k++) p.push(...at(w, k), ...at(w, k + 1));
+      small.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(p, 3)), this.wireMat));
+    }
+    g.add(fine, far, small); this.greens.set(s.key, { rect: s.rect, fine, far, small });
+  }
+  private greens = new Map<string, { rect: Square['rect']; fine: THREE.Group; far: THREE.Group; small: THREE.Group }>();
+  private leafMat = leafLook(this.time);
+  private propMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  private silk = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x3a1a08 });
+  private wireMat = new THREE.LineBasicMaterial({ color: 0x1f2326, transparent: true, opacity: 0.75 });
 
   private drop(key: string) {
     const g = this.drawn.get(key);
     if (!g) return;
     g.traverse(o => {
       if (o instanceof THREE.InstancedMesh) { o.dispose(); return; }
+      if (o instanceof THREE.LineSegments) { o.geometry.dispose(); return; }
       if (!(o instanceof THREE.Mesh)) return;
       o.geometry.dispose();
       if (o.userData.own) { const m = o.material as THREE.MeshLambertMaterial; m.map?.dispose(); m.emissiveMap?.dispose(); m.dispose(); }
     });
-    this.scene.remove(g); this.drawn.delete(key); this.cars = this.cars.filter(c => c.key !== key);
+    this.scene.remove(g); this.drawn.delete(key); this.greens.delete(key); this.cars = this.cars.filter(c => c.key !== key);
   }
 
   // ── Each frame ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -224,7 +247,7 @@ export class SkyView {
   frame(run: RunState, dt: number, realDt: number) {
     this.t += dt; this.time.value = this.t;
     const q = run.quest, v = run.vehicle, f = q.enemies!, a = q.arsenal!, ab = q.abilities;
-    for (const p of [this.balls, this.beams, this.faint, this.rings, this.domes, this.carPool, this.bikePool, this.chunkPool]) p.clear();
+    for (const p of [this.balls, this.beams, this.faint, this.rings, this.domes, this.carPool, this.bikePool, this.walkPool, this.chunkPool]) p.clear();
     this.fly(run, dt, realDt);
     const target = this.target(run);
     this.showMachines(f.enemies, v.pos, dt, a);
@@ -266,7 +289,7 @@ export class SkyView {
     for (const w of this.waves) { const k = w.age / w.sec; this.ring(w.x, w.y, w.z, w.r * (1 - (1 - k) ** 2), w.color); }
     this.arcs = this.arcs.filter(x => (x.age += dt) < 0.18);
     for (const x of this.arcs) for (let i = 0; i + 1 < x.pts.length; i++) this.bolt(x.pts[i], i ? TOWER_M + 3 : FLY_M, x.pts[i + 1], this.aimY(run, x.pts[i + 1]));
-    for (const p of [this.balls, this.beams, this.faint, this.rings, this.domes, this.carPool, this.bikePool, this.chunkPool]) p.done();
+    for (const p of [this.balls, this.beams, this.faint, this.rings, this.domes, this.carPool, this.bikePool, this.walkPool, this.chunkPool]) p.done();
     this.glow.step(dt); this.smoke.step(dt);
     this.gl.render(this.scene, this.cam);
   }
@@ -276,9 +299,9 @@ export class SkyView {
     for (const c of this.cars) {
       c.at += c.speed * dt;
       const p = driveAlong(c.pts, c.len, c.at, c.lane), m = Math.hypot(p.x - me.x, p.y - me.y);
-      if (m > (c.bike ? 230 : 330)) continue;
-      (c.bike ? this.bikePool : this.carPool).add(this.m4.compose(this.v.set(p.x, 0.05, p.y), this.q.setFromAxisAngle(UP, -p.dir), this.s.setScalar(1.25)), c.color);
-      if (this.light0.lit && m < 170 && !this.light) { const x = Math.cos(p.dir), z = Math.sin(p.dir); this.glow.flash(p.x + x * 3.2, 1, p.y + z * 3.2, 3.4, 0xfff0c0, 0.7); this.glow.flash(p.x - x * 2.9, 1.1, p.y - z * 2.9, 1.7, 0xff1744, 0.8); }
+      if (m > { walk: 120, bike: 230, car: 330 }[c.kind]) continue;
+      ({ walk: this.walkPool, bike: this.bikePool, car: this.carPool })[c.kind].add(this.m4.compose(this.v.set(p.x, 0.05, p.y), this.q.setFromAxisAngle(UP, -p.dir), this.s.setScalar(1.15)), c.color);
+      if (this.light0.lit && c.kind !== 'walk' && m < 170 && !this.light) { const x = Math.cos(p.dir), z = Math.sin(p.dir); this.glow.flash(p.x + x * 3.2, 1, p.y + z * 3.2, 3.4, 0xfff0c0, 0.7); this.glow.flash(p.x - x * 2.9, 1.1, p.y - z * 2.9, 1.7, 0xff1744, 0.8); }
     }
   }
   /** Bits of what blew up, tumbling down. */
@@ -330,7 +353,7 @@ export class SkyView {
     this.cam.updateMatrixWorld();
     const px = this.H * this.gl.getPixelRatio() / (2 * Math.tan((this.cam.fov * Math.PI) / 360));
     this.glow.scale.value = this.smoke.scale.value = px;
-    this.skyBall.position.copy(this.cam.position);
+    this.skyBall.position.copy(this.cam.position); this.range?.position.set(v.pos.x, 0, v.pos.y);
     this.clouds.forEach((s, i) => { const at = i * 0.4488 + 0.2, far = 760 + (i % 3) * 90; s.position.set(v.pos.x + Math.cos(at) * far, 135 + (i % 5) * 38, v.pos.y + Math.sin(at) * far); });
   }
 
@@ -569,7 +592,7 @@ export class SkyView {
     this.scene.traverse(o => { if (o instanceof THREE.Mesh && !(o.material === PAINT)) o.geometry.dispose(); });
     for (const id of [...this.offers.keys()]) this.dropOffer(id);
     for (const t of [...this.monsterTex.values(), ...this.itemTex.values(), ...this.names.values()]) t.dispose();
-    freeAircraft();
+    freeAircraft(); for (const g of this.shapes.values()) g.dispose(); for (const m of [this.leafMat, this.propMat, this.silk, this.wireMat]) m.dispose();
     this.look.dispose(); this.mirror?.dispose(); this.craft.dispose(); this.fake.dispose(); this.gl.dispose(); this.gl.forceContextLoss(); this.gl.domElement.remove();
   }
 }

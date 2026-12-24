@@ -19,7 +19,7 @@ import type { Vec2 } from '../map/types';
 import { worldBounds } from '../render/drawMap';
 import { FpsGuard, TimeWarp } from '../render/fight/fxRules';
 import { isSparse, squaresOf } from '../render/sky/cityMesh';
-import { STYLE, styleAt } from '../render/sky/cityStyle';
+import { STYLE, oldTown, styleAt } from '../render/sky/cityStyle';
 import type { Hour } from '../render/sky/look';
 import type { SkyView } from '../render/sky/skyView';
 import { followRotation } from '../render/view';
@@ -99,7 +99,7 @@ export class SkyScene extends Phaser.Scene {
     import('../render/sky/skyView').then(({ SkyView }) => {
       if (gone) return;
       const at = this.env.index, parks = (p: Vec2) => at.cells.get(`${Math.floor(p.x / at.cellM)},${Math.floor(p.y / at.cellM)}`)?.areas.some(a => a.kind === 'park' && pointInRing(p, a.ring)), empty = (p: Vec2) => surfaceAt(at, p) === 'offroad' && !parks(p);
-      const view = new SkyView(this.game.canvas.parentElement!, this.state.vehicle.heading, k => ({ icon: ITEM_ICON[k], color: ITEM_COLOR[k] }), hour, STYLE[styleAt(ctx.map.center)], isSparse(ctx.map) ? empty : undefined);
+      const style = styleAt(ctx.map.center), view = new SkyView(this.game.canvas.parentElement!, this.state.vehicle.heading, k => ({ icon: ITEM_ICON[k], color: ITEM_COLOR[k] }), hour, STYLE[style], { open: empty, sparse: isSparse(ctx.map), old: oldTown(style, ctx.map.center) });
       view.calm = calm;
       const b = worldBounds(ctx.map);
       view.add(squaresOf(ctx.map, { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }));

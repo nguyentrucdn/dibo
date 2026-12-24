@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { FLY_M, TALLEST_M, alongStreet, buildingMeshes, driveAlong, fillLots, heightOf, isSparse, squaresOf } from '../../src/render/sky/cityMesh';
+import { alongStreet, driveAlong, facing, fillLots, isSparse, squaresOf } from '../../src/render/sky/cityMesh';
+import { FLY_M, TALLEST_M, buildingMeshes, heightOf } from '../../src/render/sky/houses';
+import { sceneryOf } from '../../src/render/sky/scenery';
 import { STYLE } from '../../src/render/sky/cityStyle';
 import type { Area, Vec2 } from '../../src/map/types';
 
@@ -25,12 +27,12 @@ describe('the 3D city', () => {
   });
   it('walls face out and roofs face up, whichever way round the outline was drawn, and nothing reaches your flying height', () => {
     for (const flip of [false, true]) for (let i = 0; i < 40; i++) {
-      const { walls, shops, roofs } = buildingMeshes([box(`h${i}`, 0, 0, 10, 14, flip)], fan, STYLE.plain), upright = [...walls, shops].flatMap(faces);
+      const m = buildingMeshes([box(`h${i}`, 0, 0, 10, 14, flip)], fan, STYLE.plain), upright = [...m.walls, ...m.shops].flatMap(faces), roofs = m.roofs.flatMap(faces);
       expect(upright.length).toBeGreaterThanOrEqual(8);
       for (const { n, mid } of upright) expect(n[0] * (mid[0] - 5) + n[2] * (mid[2] - 7)).toBeGreaterThan(0);
-      for (const f of [...upright, ...faces(roofs)]) expect(f.n[0] * f.normal[0] + f.n[1] * f.normal[1] + f.n[2] * f.normal[2]).toBeGreaterThan(0);
-      expect(faces(roofs).filter(f => f.n[1] > 0).length).toBeGreaterThanOrEqual(2); expect(faces(roofs).every(f => f.n[1] > -1e-9)).toBe(true);
-      for (let k = 1; k < roofs.pos.length; k += 3) expect(roofs.pos[k]).toBeLessThan(FLY_M - 6);
+      for (const f of [...upright, ...roofs]) expect(f.n[0] * f.normal[0] + f.n[1] * f.normal[1] + f.n[2] * f.normal[2]).toBeGreaterThan(0);
+      expect(roofs.filter(f => f.n[1] > 0).length).toBeGreaterThanOrEqual(2); expect(roofs.every(f => f.n[1] > -1e-9)).toBe(true);
+      for (const r of m.roofs) for (let k = 1; k < r.pos.length; k += 3) expect(r.pos[k]).toBeLessThan(FLY_M - 6);
     }
   });
   it('street trees stand along both sides, evenly; cars keep to their side and turn round at the end', () => {
@@ -63,5 +65,27 @@ describe('streets with no houses on the map', () => {
     expect(fillLots([road([{ x: 0, y: 0 }, { x: 200, y: 0 }])], () => false, [])).toEqual([]);
     const full = Array.from({ length: 40 }, (_, i) => box(`f${i}`, (i % 8) * 12 - 45, Math.floor(i / 8) * 18 - 45, 9, 15)), bounds = { w: 100, h: 100 };
     expect(isSparse({ areas: full, bounds })).toBe(false); expect(isSparse({ areas: full.slice(0, 5), bounds })).toBe(true);
+  });
+});
+
+describe('houses and their street', () => {
+  const road = { id: 'r', cls: 'minor' as const, pts: [{ x: -50, y: 0 }, { x: 50, y: 0 }], widthM: 6, roundabout: false };
+  it('only the wall that looks onto a street close by is a front', () => {
+    const f = facing([road]);
+    expect(f({ x: 0, y: 6 }, { x: 0, y: -1 })).toBe(true); expect(f({ x: 0, y: 20 }, { x: 0, y: 1 })).toBe(false);
+    expect(f({ x: 3, y: 12 }, { x: 1, y: 0 })).toBe(false); expect(f({ x: 0, y: 40 }, { x: 0, y: -1 })).toBe(false);
+  });
+  it('in a row: shops on the street side only, and side walls without windows', () => {
+    const list = Array.from({ length: 30 }, (_, i) => box(`t${i}`, i * 5 - 75, 6, 4.8, 15)), m = buildingMeshes(list, fan, STYLE.saigon, { street: (_mid, n) => n.y < -0.9 });
+    const sign = m.shops[1]; expect(sign.index.length).toBeGreaterThan(30); for (let k = 2; k < sign.normal.length; k += 3) expect(sign.normal[k]).toBeLessThan(-0.9);
+    const side = m.walls[m.walls.length - 1]; expect(side.index.length).toBeGreaterThan(100); for (let k = 0; k < side.normal.length; k += 3) expect(Math.abs(side.normal[k])).toBeGreaterThan(0.9);
+  });
+  it('trees and street things: always the same, off the houses, and boats only on water', () => {
+    const house = box('h', 0, 4, 40, 20), lake: Area = { id: 'w', kind: 'water', ring: box('w', 60, 60, 120, 120).ring }, sq = { key: 'a', rect: { x0: -50, y0: -50, x1: 200, y1: 200 }, buildings: [house], areas: [lake], roads: [road] };
+    const on = (p: Vec2) => p.x > 0 && p.x < 40 && p.y > 4 && p.y < 24, wet = (p: Vec2) => p.x > 60 && p.x < 180 && p.y > 60 && p.y < 180;
+    const look = { clear: (p: Vec2) => !on(p), open: (p: Vec2) => !on(p) && !wet(p) && Math.abs(p.y) > 3 }, a = sceneryOf(sq, STYLE.hoian, look);
+    expect(sceneryOf(sq, STYLE.hoian, look)).toEqual(a); expect(a.trees.length).toBeGreaterThan(20);
+    for (const t of a.trees) expect(on(t)).toBe(false);
+    for (const s of a.stands) expect(wet(s)).toBe(s.kind === 'sampan'); expect(a.stands.some(s => s.kind === 'sampan')).toBe(true); expect(a.stands.some(s => s.kind === 'lantern' && s.up! > 4)).toBe(true);
   });
 });

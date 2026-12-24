@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { CITIES } from '../../src/map/cities';
 import { WORLD_PLACES } from '../../src/game/travel';
-import { STYLE, styleAt, type StyleId } from '../../src/render/sky/cityStyle';
-import { FLY_M, TALLEST_M, buildingMeshes, heightOf } from '../../src/render/sky/cityMesh';
+import { STYLE, oldTown, styleAt, type StyleId } from '../../src/render/sky/cityStyle';
+import { FLY_M, TALLEST_M, buildingMeshes, heightOf } from '../../src/render/sky/houses';
 import type { Area, Vec2 } from '../../src/map/types';
 
 const mid = (id: string) => { const b = CITIES.find(c => c.id === id)!.bbox; return { lat: (b.south + b.north) / 2, lon: (b.west + b.east) / 2 }; };
@@ -36,17 +36,22 @@ describe('what each place’s houses look like', () => {
       let sloped = 0;
       for (let i = 0; i < 60; i++) {
         const w = 5 + (i % 4) * 3, h = 9 + (i % 5) * 3, m = buildingMeshes([box(`${id}${i}`, w, h)], fan, st);
-        const tri = (x: typeof m.roofs) => Array.from({ length: x.index.length / 3 }, (_, t) => { const p = [0, 1, 2].map(k => x.pos.slice(x.index[t * 3 + k] * 3, x.index[t * 3 + k] * 3 + 3)), u = p[1].map((v, j) => v - p[0][j]), v = p[2].map((q, j) => q - p[0][j]), k = x.index[t * 3] * 3; return { n: [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], normal: x.normal.slice(k, k + 3) }; });
-        for (const mesh of [...m.walls, m.shops, m.roofs]) {
+        const tri = (x: (typeof m.roofs)[number]) => Array.from({ length: x.index.length / 3 }, (_, t) => { const p = [0, 1, 2].map(k => x.pos.slice(x.index[t * 3 + k] * 3, x.index[t * 3 + k] * 3 + 3)), u = p[1].map((v, j) => v - p[0][j]), v = p[2].map((q, j) => q - p[0][j]), k = x.index[t * 3] * 3; return { n: [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], normal: x.normal.slice(k, k + 3) }; });
+        for (const mesh of [...m.walls, ...m.shops, ...m.roofs]) {
           expect(mesh.pos.every(Number.isFinite), id).toBe(true); expect(mesh.uv.length / 2).toBe(mesh.pos.length / 3); expect(mesh.color.length).toBe(mesh.pos.length);
           for (let k = 1; k < mesh.pos.length; k += 3) expect(mesh.pos[k], id).toBeLessThanOrEqual(FLY_M - 5);
           for (const f of tri(mesh)) expect(f.n[0] * f.normal[0] + f.n[1] * f.normal[1] + f.n[2] * f.normal[2], id).toBeGreaterThan(-1e-6);
         }
-        if (tri(m.roofs).some(f => f.normal[1] > 0.1 && f.normal[1] < 0.99)) sloped++;
+        if (m.roofs.flatMap(tri).some(f => f.normal[1] > 0.1 && f.normal[1] < 0.99 && Math.hypot(...f.n) > 3)) sloped++;
       }
       if (['hoian', 'amsterdam', 'japan', 'centralEurope', 'lisbon', 'france', 'dalat'].includes(id)) expect(sloped, id).toBeGreaterThan(40);
       if (['desert', 'greece', 'india'].includes(id)) expect(sloped, id).toBeLessThan(15);
     }
     expect(TALLEST_M).toBeLessThanOrEqual(FLY_M - 10);
+  });
+  it('Hội An: old yellow houses under dark tiles in the old town, today’s houses round it', () => {
+    const c = mid('hoi-an-ancient-town'), old = oldTown('hoian', c)!; expect(old({ x: 0, y: 0 })).toBe(true); expect(old({ x: 1500, y: 0 })).toBe(false); expect(oldTown('hanoi', c)).toBeUndefined();
+    const list = Array.from({ length: 60 }, (_, i) => box(`o${i}`, 5, 14)), a = buildingMeshes(list, fan, STYLE.hoian), b = buildingMeshes(list, fan, STYLE.hoian, { old: () => false });
+    expect(a.roofs[1].index.length).toBeGreaterThan(600); expect(b.roofs[1].index.length).toBe(0); expect(b.roofs[2].index.length).toBeGreaterThan(0);
   });
 });

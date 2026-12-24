@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import type { EnemyKind } from '../../game/enemies';
-import type { CityStyle } from './cityStyle';
 import { LIE, ball, box, loft, melt, rod, tint, wing } from './shapes';
 
 /**
@@ -62,15 +61,3 @@ export function machine(kind: EnemyKind): Model {
 }
 /** Where its shots come from (m up). */
 export const muzzleY = (k: EnemyKind, fly: number) => (k === 'airship' || k === 'helicopter' || k === 'rammer' ? fly : TOWER_M + 2);
-
-/** A tree, about 1 m to the middle of its crown: leafy, a palm or a pine. */
-export function treeShape(kind: CityStyle['tree']): THREE.BufferGeometry {
-  const TRUNK = 0x6d4c33;
-  if (kind === 'palm') return melt([rod(0x8d7355, 0.08, 0.13, 2.1, { y: 1.05 }, 5), ...Array.from({ length: 7 }, (_, i) => { const a = (i * Math.PI * 2) / 7; return tint(new THREE.ConeGeometry(0.17, 1.15, 3).rotateZ(-LIE - 0.42).translate(0.52, -0.16, 0).rotateY(a), i % 2 ? 0x4f9a48 : 0x68b04f, { y: 2.15 }); }), ball(0x7a5a35, 0.13, { y: 2.05 })]);
-  if (kind === 'pine') return melt([rod(TRUNK, 0.1, 0.15, 0.7, { y: 0.3 }, 5), ...[[0.8, 1.1, 0.95], [0.62, 1, 1.5], [0.4, 0.95, 2.05]].map(([r, h, y], i) => tint(new THREE.ConeGeometry(r, h, 7), [0x3a6b45, 0x447a4e, 0x4f8757][i], { y }))]);
-  return melt([rod(TRUNK, 0.12, 0.17, 1, { y: 0.4 }, 5), ball(0x5fa045, 0.75, { y: 1.15 }), ball(0x74b553, 0.5, { x: 0.35, y: 1.6, z: 0.2 })]);
-}
-/** A motorbike and its rider; the bike is painted. */
-export const bikeShape = () => melt([box(0xffffff, 1.5, 0.45, 0.4, { y: 0.75 }), box(0xffffff, 0.25, 0.9, 0.45, { x: 0.65, y: 0.95, rz: 0.25 }), ...[-0.72, 0.72].map(x => rod(0x212121, 0.36, 0.36, 0.18, { x, y: 0.36, rx: LIE }, 8)), box(0x3f5d8a, 0.45, 0.85, 0.55, { x: -0.15, y: 1.4 }), ball(0xffcc80, 0.24, { x: -0.1, y: 2 }), tint(new THREE.SphereGeometry(0.29, 6, 4, 0, Math.PI * 2, 0, 1.6), 0xe53935, { x: -0.1, y: 2.03 })]);
-/** A car, a white one: each is painted its own colour. */
-export const carShape = () => melt([box(0xffffff, 4.3, 0.9, 1.9, { y: 0.75 }), box(0x455a64, 2.2, 0.75, 1.7, { x: -0.2, y: 1.5 }), box(0xffffff, 1.8, 0.12, 1.6, { x: -0.2, y: 1.92 }), ...[-1.3, 1.3].flatMap(x => [-0.9, 0.9].map(z => rod(0x212121, 0.42, 0.42, 0.3, { x, y: 0.42, z, rx: LIE }, 8)))]);
