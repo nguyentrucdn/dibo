@@ -1,6 +1,6 @@
 import type { Vec2 } from '../../map/types';
 import { STRINGS } from '../../strings';
-import { BANNER_SEC, TIERS, setTier, tierDef, type Arsenal, type ArsItem } from '../arsenal';
+import { BANNER_SEC, TIERS, hasScifi, setTier, tierDef, type Arsenal, type ArsItem } from '../arsenal';
 import { MONSTERS } from '../battle/battle';
 import { BIG, GIANTS, makeBoss, makeGiant } from '../bosses';
 import { SHOOTER_HP } from '../breakthrough';
@@ -109,8 +109,11 @@ function falls(r: RaidState, w: RaidWorld, i: number) {
   w.players.forEach((p, n) => {
     if (p.ars.tier < best) setTier(p.ars, p.ars.tier + 1); else p.ars.hearts = Math.max(p.ars.hearts, tierDef(p.ars).hearts);
     p.ars.banner = { text: last ? STRINGS.raidDome : STRINGS.raidOutpostDown(tierDef(p.ars).name), sec: last ? 2 * BANNER_SEC : BANNER_SEC };
-    if (n === 0) p.ars.fallen.push({ pos: { ...s.pos }, items: RAID.items * w.players.length, boss: false });
+    if (n === 0) p.ars.fallen.push({ pos: { ...s.pos }, items: RAID.items * w.players.length, boss: false, arms: w.players.length });
   });
+  // For whoever would rather have the sci-fi one.
+  const swaps = w.players.filter(p => hasScifi(p.ars.tier)).length;
+  if (swaps) w.players[0].ars.fallen[w.players[0].ars.fallen.length - 1].swaps = swaps;
   if (!last) return;
   r.hq.open = true;
   for (const e of w.field.enemies) if (e.kind === 'hq' || e.tower) { e.idle = undefined; if (e.tower) e.locked = undefined; }

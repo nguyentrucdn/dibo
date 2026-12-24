@@ -47,7 +47,7 @@ import type { DrawnBattle } from '../net/protocol';
 import { AIR_SCALE, PUDDLE_R, ROAR_M, SKILL_CUE_SEC, SKILL_OF, VANISH_ALPHA, WAVES, leaping, vanished } from '../game/battle/battle';
 import type { BattlePlayer, Puddle, Web } from '../game/battle/types';
 import { getCtx } from './context';
-import { dashing, rechargeShare, type Decoy } from '../game/abilities';
+import { ABILITY, dashing, rechargeShare, type Decoy } from '../game/abilities';
 import { Blasts } from '../render/fight/blasts';
 import { disc } from '../render/fight/disc';
 import { drawBigWarnings } from '../render/fight/bossArt';
@@ -64,13 +64,16 @@ import { Meetings, isTipKind } from '../game/firstMeeting';
 import { carryOn, type BMonster, type BreakState } from '../game/breakthrough';
 import { afterStage, nextName, recordBreakthrough, retryRun } from '../game/breakthroughTrip';
 import { CITIES } from '../map/cities';
-import { COPTER_TEXTURE, IFV_TEXTURE, ROTOR_TEXTURE, VEHICLE_TEXTURE, loadVehicleArt } from './vehicleTextures';
-import { FLIGHT } from '../game/flight';
-import { TIERS, type Arsenal, type ArsItemKind } from '../game/arsenal';
+import { COPTER_TEXTURE, CRAFT_TEXTURE, ROTOR_TEXTURE, VEHICLE_TEXTURE, loadVehicleArt, rideTexture } from './vehicleTextures';
+import { FLIGHT, STOMP } from '../game/flight';
+import { TIERS, craftOf, rideAt, spent, tierDef, type Arsenal, type ArsItemKind } from '../game/arsenal';
 import type { ResultData } from './ResultScene';
 import { MatchRun, type MatchEnd } from './runMatch';
 import { RaidRun } from './runRaid';
 import { TeamSprites } from '../render/teamSprites';
+import { ARC_SEC, drawArc, drawBalls, drawCraft, drawHoles, drawRide, jumpScale, drawPower, type Arc } from '../render/fight/weaponArt';
+import { pushCapped } from '../render/fight/fxRules';
+import { loadedSpecial } from '../game/weaponData';
 import { raidLines } from '../net/raidSnap';
 
 type FightView = Pick<DrawnBattle, 'castle' | 'monsters' | 'items' | 'shots' | 'poofs'>;
@@ -99,12 +102,14 @@ const isBoss = (k: EnemyKind): k is BossKind => k === 'fortress' || k === 'airsh
 const machineSize = (e: { kind: EnemyKind; giant?: true }) => (e.kind === 'fortress' ? 27 : e.kind === 'hq' ? 38 : e.kind === 'outpost' ? 18 : e.kind === 'airship' ? 30 : e.kind === 'helicopter' ? 17 : SHOOTER_SIZE_M * (e.giant ? BIG.giant.size : 1));
 /** The last moments of a fight before the results screen. */
 const ENDING_SEC = 0.9, HQ_ENDING_SEC = 2.4;
+const LOOK_MOST = 28;               // m/s
 const LOOK_AHEAD_S = 1.6;           // camera leads the scooter by this many seconds of travel
 
 /** Survival's items: the emoji on each disc, and the disc's colour. */
-const ITEM_ICON: Record<ArsItemKind, string> = { repair: '❤️', weapon: '⬆️', missiles: '🚀', bombs: '💣', armour: '🛡️', speed: '⏩', rapid: '🔥', upgrade: '🔧', fly: '🚁', ...STRINGS.skillIcon };
+const ITEM_ICON: Record<ArsItemKind, string> = { repair: '❤️', weapon: '⬆️', missiles: '🚀', bombs: '💣', armour: '🛡️', speed: '⏩', rapid: '🔥', upgrade: '🔧', scifi: '🌟', swap: '🔁', fly: '🚁', jet: '✈️', ufo: '🛸', laser: '🔆', tesla: '⚡', drones: '🛰️', holes: '🌀', ...STRINGS.skillIcon };
 const ITEM_COLOR: Record<ArsItemKind, number> = {
-  repair: 0xe53935, weapon: 0xffb300, missiles: 0xff6d00, bombs: 0x455a64, armour: 0x1e88e5, speed: 0xfdd835, rapid: 0xd84315, upgrade: 0x1565c0, fly: 0x00897b,
+  repair: 0xe53935, weapon: 0xffb300, missiles: 0xff6d00, bombs: 0x455a64, armour: 0x1e88e5, speed: 0xfdd835, rapid: 0xd84315, upgrade: 0x1565c0, scifi: 0x6200ea, swap: 0x6200ea, fly: 0x00897b, jet: 0x00897b, ufo: 0x00897b,
+  laser: 0xd5006d, tesla: 0xd5006d, drones: 0xd5006d, holes: 0xd5006d,
   deflect: 0x8e24aa, emp: 0x8e24aa, decoy: 0x8e24aa,
 };
 
@@ -300,8 +305,9 @@ export class RunScene extends Phaser.Scene {
     this.rideParts = { body, tank, cab, other }; this.rideTier = -1; this.aloft = false; this.lastBanner = null; this.trail = []; this.itemIcons = new Map();
     // Survival's helicopter, over whatever you were driving.
     const rotor = this.add.image(u(4), 0, ROTOR_TEXTURE).setDisplaySize(u(150), u(150));
-    this.copter = { box: this.add.container(0, 0, [this.add.image(0, 0, COPTER_TEXTURE).setDisplaySize(u(140), u(140)), rotor]).setVisible(false), rotor };
-    if (this.state.quest.arsenal) this.setRide(this.state.quest.arsenal.tier);
+    const craft = this.add.image(0, 0, COPTER_TEXTURE).setDisplaySize(u(140), u(140));
+    this.copter = { box: this.add.container(0, 0, [craft, rotor]).setVisible(false), rotor, craft };
+    if (this.state.quest.arsenal) this.setRide(this.state.quest.arsenal);
     // A waiting passenger's face floats over their pickup; what they say pops up over the cab.
     this.riderFace = this.add.image(0, 0, riderTexture('hurry')).setDepth(5.5).setVisible(false);
     this.bubble = this.add.text(0, 0, '', { fontFamily: 'system-ui, sans-serif', fontSize: '40px', color: '#222', backgroundColor: '#ffffff', padding: { x: 14, y: 8 } })
@@ -638,8 +644,10 @@ export class RunScene extends Phaser.Scene {
       const k = 1 - Math.exp(-deltaMs / 400);
       // A dash is over too fast to lead by its speed: that would push you to the screen's edge.
       if (!dashing(this.state.quest.abilities)) {
-        this.look.x += (Math.cos(v.heading) * v.speed * LOOK_AHEAD_S - this.look.x) * k;
-        this.look.y += (Math.sin(v.heading) * v.speed * LOOK_AHEAD_S - this.look.y) * k;
+        // (A jet is so fast that its full lead would do the same.)
+        const speed = Math.min(v.speed, LOOK_MOST);
+        this.look.x += (Math.cos(v.heading) * speed * LOOK_AHEAD_S - this.look.x) * k;
+        this.look.y += (Math.sin(v.heading) * speed * LOOK_AHEAD_S - this.look.y) * k;
       }
       cam.setFollowOffset(-this.look.x, -this.look.y);
     }
@@ -706,12 +714,18 @@ export class RunScene extends Phaser.Scene {
 
   /** Survival: show the tier's vehicle (fanfare up, sad note down), the banner, the SPECIAL button and the boosts. */
   private syncArsenal(a: Arsenal) {
-    const up = a.air.up;
-    if (up !== this.aloft) { this.aloft = up; this.setRide(a.tier); }
+    const up = craftOf(a) !== null, ab = this.state.quest.abilities, ride = rideTexture(a);
+    if (up !== this.aloft || ride !== this.rideShown) { this.aloft = up; this.setRide(a); }
+    // The Mech's dash is a jump.
+    this.scooter.setScale(SCOOTER_SCALE * (!up && dashing(ab) && tierDef(a).stomps ? jumpScale(ab!.dashSec, ABILITY.dash.sec) : 1));
     if (up) {
       // About to come down: it blinks.
       const last = a.air.sec > 0 && a.air.sec < FLIGHT.blinkSec && TIERS[a.tier] !== 'gunship';
-      this.copter.rotor.setRotation(this.time.now * 0.03);
+      const craft = craftOf(a) ?? 'heli', size = 140 / PX_PER_UNIT;
+      if (this.copter.craft.texture.key !== CRAFT_TEXTURE[craft]) this.copter.craft.setTexture(CRAFT_TEXTURE[craft]).setDisplaySize(size, size);
+      this.copter.rotor.setVisible(craft === 'heli').setRotation(this.time.now * 0.03);
+      // A dash is a barrel roll.
+      this.copter.box.setScale(1, dashing(ab) && craft !== 'heli' ? Math.cos((1 - ab!.dashSec / ABILITY.dash.sec) * Math.PI * 2) : 1);
       this.copter.box.setAlpha(last && Math.floor(a.air.sec * 6) % 2 ? 0.45 : 1);
     }
     if (a.tier !== this.rideTier) {
@@ -721,14 +735,14 @@ export class RunScene extends Phaser.Scene {
         this.fx.shockwave(at, 12, up ? 0xffd54f : 0xff5252, 2); this.fx.sparks(at, up ? 0xffd54f : 0xff8a80, 16);
         if (up) this.rideFx.upgrade(at); else this.rideFx.lost(at);
       }
-      this.setRide(a.tier);
+      this.setRide(a);
     }
     if (a.banner && a.banner !== this.lastBanner) this.hud.showBanner(a.banner.text);
     this.lastBanner = a.banner;
     // The loaded special, or the other kind if it's empty; dimmed when there's none of either.
-    const kind = a[a.special] > 0 ? a.special : a.special === 'missiles' && a.bombs > 0 ? 'bombs' : a.special === 'bombs' && a.missiles > 0 ? 'missiles' : a.special;
-    this.hud.controls.setSpecial(STRINGS.special(kind === 'missiles' ? '🚀' : '💣', a[kind]), a[kind] > 0);
-    this.hud.setBoosts((['armour', 'speed', 'rapid'] as const).filter(k => a.boosts[k] > 0).map(k => ({ icon: ITEM_ICON[k], sec: a.boosts[k] })).concat(a.air.sec > 0 && TIERS[a.tier] !== 'gunship' ? [{ icon: ITEM_ICON.fly, sec: a.air.sec }] : []));
+    const kind = loadedSpecial(a);
+    this.hud.controls.setSpecial(STRINGS.special(STRINGS.specialIcon[kind], a[kind]), a[kind] > 0);
+    this.hud.setBoosts((['armour', 'speed', 'rapid'] as const).filter(k => a.boosts[k] > 0).map(k => ({ icon: ITEM_ICON[k], sec: a.boosts[k] })).concat(a.air.sec > 0 && TIERS[a.tier] !== 'gunship' ? [{ icon: ITEM_ICON[a.air.craft === 'heli' ? 'fly' : a.air.craft], sec: a.air.sec }] : [], a.power ? [{ icon: ITEM_ICON[a.power.kind], sec: a.power.sec }] : []));
   }
 
   /** The decoy: a see-through copy of what you're driving, flickering in its last second. */
@@ -736,25 +750,25 @@ export class RunScene extends Phaser.Scene {
     if (this.decoyImg && this.decoyImg.of !== d) { this.decoyImg.img.destroy(); this.decoyImg = null; }
     if (!d) return;
     if (!this.decoyImg) {
-      const q = this.state.quest, ride = q.breakthrough?.vehicle, tier = q.arsenal ? TIERS[q.arsenal.tier] : null, size = 128 / PX_PER_UNIT;
-      const texture = q.arsenal?.air.up ? COPTER_TEXTURE : tier === 'car' ? VEHICLE_TEXTURE.sports : tier === 'ifv' ? IFV_TEXTURE : ride ? VEHICLE_TEXTURE[ride] : 'scooter';
-      const parts = q.fight || ride === 'tank' || (tier === 'mbt' && !q.arsenal?.air.up) ? tankParts(this).parts : [this.add.image(0, 0, texture).setDisplaySize(size, size)];
+      const q = this.state.quest, ride = q.breakthrough?.vehicle, size = 128 / PX_PER_UNIT;
+      const texture = q.arsenal && craftOf(q.arsenal) ? CRAFT_TEXTURE[craftOf(q.arsenal)!] : q.arsenal ? rideTexture(q.arsenal) ?? 'scooter' : ride ? VEHICLE_TEXTURE[ride] : 'scooter';
+      const parts = q.fight || ride === 'tank' || (!!q.arsenal && !rideTexture(q.arsenal) && !craftOf(q.arsenal)) ? tankParts(this).parts : [this.add.image(0, 0, texture).setDisplaySize(size, size)];
       this.decoyImg = { of: d, img: this.add.container(d.pos.x, d.pos.y, parts).setScale(SCOOTER_SCALE).setRotation(d.heading).setDepth(5.2) };
     }
     this.decoyImg.img.setAlpha(d.leftSec < 1 && Math.floor(t * 10) % 2 ? 0.2 : 0.65);
   }
 
   /** Survival: the visible art for a tier (scooter, the sports car, the IFV, the tank). */
-  private setRide(tier: number) {
+  private rideShown: string | null = null;
+  private setRide(a: Arsenal) {
     const p = this.rideParts;
     if (!p) return;
-    const id = TIERS[tier];
-    const up = this.aloft;
+    const up = this.aloft, ride = rideTexture(a), scooter = ride === VEHICLE_TEXTURE.scooter;
     this.copter.box.setVisible(up);
-    p.body.setVisible(!up && id === 'scooter'); p.tank.setVisible(!up && (id === 'mbt' || id === 'gunship')); p.cab.setVisible(false);
-    p.other.setVisible(!up && (id === 'car' || id === 'ifv'));
-    if (id === 'car' || id === 'ifv') p.other.setTexture(id === 'car' ? VEHICLE_TEXTURE.sports : IFV_TEXTURE);
-    this.rideTier = tier;
+    p.body.setVisible(!up && scooter); p.tank.setVisible(!up && !ride); p.cab.setVisible(false);
+    p.other.setVisible(!up && !!ride && !scooter);
+    if (ride && !scooter) p.other.setTexture(ride);
+    this.rideTier = a.tier; this.rideShown = ride;
   }
 
   /** One barrel per goo blob at the current blaster level; they kick back each time the tank fires. */
@@ -912,7 +926,7 @@ export class RunScene extends Phaser.Scene {
       const dx = (m.pos.x - sp.lastX) * Math.cos(this.camRot) - (m.pos.y - sp.lastY) * Math.sin(this.camRot);
       if (Math.abs(dx) > 0.01) sp.flip = dx < 0;
       sp.lastX = m.pos.x; sp.lastY = m.pos.y;
-      if (m.hp < sp.lastHp) sp.flash = 0.12;
+      if (m.hp < sp.lastHp) sp.flash = this.hitFlashSec();
       sp.lastHp = m.hp;
       sp.flash = Math.max(0, sp.flash - dt);
       // A frog in the air is drawn bigger (closer to the camera), lifted off its shadow.
@@ -1047,7 +1061,7 @@ export class RunScene extends Phaser.Scene {
       if (e.hp !== undefined && e.maxHp === undefined && !e.boss) {
         const side = { x: Math.cos(this.camRot), y: -Math.sin(this.camRot) }, lift = SHOOTER_SIZE_M * 0.62;
         for (let i = 0; i < e.hp; i++) {
-          const o = (i - (e.hp - 1) / 2) * 1.6, px = e.pos.x + up.x * lift + side.x * o, py = e.pos.y + up.y * lift + side.y * o;
+          const o = (i - (Math.ceil(e.hp) - 1) / 2) * 1.6, px = e.pos.x + up.x * lift + side.x * o, py = e.pos.y + up.y * lift + side.y * o;
           disc(disc(g.fillStyle(0x7f0000, 1), px, py, 0.75).fillStyle(0xff5252, 1), px, py, 0.48);
         }
       }
@@ -1109,7 +1123,7 @@ export class RunScene extends Phaser.Scene {
         sp = { base, gun, kick: 0, flash: 0, lastHp: e.hp ?? 0, maxHp: e.hp ?? 0, smoke: 0 };
         this.shooterSprites.set(e.id, sp);
       }
-      if ((e.hp ?? 0) < sp.lastHp) { sp.flash = 0.12; }
+      if ((e.hp ?? 0) < sp.lastHp) { sp.flash = this.hitFlashSec(); }
       sp.lastHp = e.hp ?? 0;
       sp.flash = Math.max(0, sp.flash - dt);
       sp.kick = Math.max(0, sp.kick - dt * 6);
@@ -1187,6 +1201,12 @@ export class RunScene extends Phaser.Scene {
           break;
         case 'block': this.fx.shockwave(e.pos, 9, 0x40c4ff, 1.6); this.fx.sparks(e.pos, 0x80d8ff, 10); sfx.play('shield'); break;
         case 'shoot': this.guns.muzzle({ x: e.pos.x + Math.cos(e.dir) * MUZZLE_AHEAD_M, y: e.pos.y + Math.sin(e.dir) * MUZZLE_AHEAD_M }, e.dir, q.breakthrough?.weapon ?? q.arsenal?.gun ?? 1, q.breakthrough?.vehicle === 'tank' || (q.arsenal?.tier ?? 0) >= 2); sfx.play('plasma'); break;
+        case 'beam': this.fx.sparks(e.pos, 0xff80ab, 3); sfx.play('laser', near(e.pos)); break;
+        case 'arc': pushCapped(this.arcs, { pts: e.pts, age: 0 }, 12); if (e.hit) this.fx.sparks(e.pts[e.pts.length - 1], 0x80d8ff, 5); sfx.play('tesla', near(e.pos) * (e.hit ? 1 : 0.4)); break;
+        case 'droneShot': sfx.play('pew', near(e.pos) * 0.5); break;
+        case 'stomp': this.fx.shockwave(e.pos, STOMP.r, 0xffb300, 2.6); for (let i = 0; i < 4; i++) this.fx.smokeAt(e.pos); sfx.play('slam', near(e.pos) * 0.8); if (near(e.pos) === 1) this.fx.shake(7, 220); break;
+        case 'lift': this.fx.shockwave(e.pos, 8, 0x76ff03, 1.6); sfx.play('decoy', near(e.pos)); break;
+        case 'holeOpen': this.fx.shockwave(e.pos, 18, 0x7c4dff, 2.4); sfx.play('hole', near(e.pos)); this.fx.shake(4, 900); break;
         case 'splash': this.guns.splash(e.pos, e.dir); break;
         case 'boom': this.blasts.medium(e.pos); this.blasts.burn(e.pos); this.fx.scorch(e.pos, 13); sfx.play('boom', near(e.pos)); this.fx.shake(10, 260); break;
         case 'ding': this.fx.sparks(e.pos, 0xb2ff59, 6); sfx.play('ding', near(e.pos)); break;
@@ -1220,7 +1240,7 @@ export class RunScene extends Phaser.Scene {
         case 'rocketDown': this.blasts.small(e.pos); sfx.play('blast', near(e.pos) * 0.7); break;
         case 'takeOff':
           // (The Gunship has its own banner.)
-          if ((q.arsenal?.air.sec ?? 0) > 0) { this.hud.showBanner(STRINGS.flying, 1400, 0.7); this.bannerSec = BANNER_HOLD_SEC; this.tipCut(); }
+          if ((q.arsenal?.air.sec ?? 0) > 0) { this.hud.showBanner(STRINGS.flying[q.arsenal!.air.craft], 1400, 0.7); this.bannerSec = BANNER_HOLD_SEC; this.tipCut(); }
           for (let i = 0; i < 5; i++) this.fx.smokeAt(e.pos); this.fx.shockwave(e.pos, 14, 0xffffff, 1.6); sfx.play('launch'); break;
         case 'touchDown': for (let i = 0; i < 4; i++) this.fx.smokeAt(e.pos); this.fx.shockwave(e.pos, 9, 0xd7ccc8, 1.4); sfx.play('bump', 0.6); break;
         case 'rumble': this.fx.smokeAt(e.pos); sfx.play('bump', near(e.pos) * 0.8); if (near(e.pos) === 1) this.fx.shake(3, 500); break;
@@ -1292,7 +1312,7 @@ export class RunScene extends Phaser.Scene {
   }
   private lastBossRot = 0;
   private aloft = false;
-  private copter!: { box: Phaser.GameObjects.Container; rotor: Phaser.GameObjects.Image };
+  private copter!: { box: Phaser.GameObjects.Container; rotor: Phaser.GameObjects.Image; craft: Phaser.GameObjects.Image };
 
   /** The green pop, unless a monster's own burst already shows there. */
   private popAt(p: { x: number; y: number }) {
@@ -1307,7 +1327,7 @@ export class RunScene extends Phaser.Scene {
       const hearts = m ? this.fightHearts : a?.hearts ?? b?.hearts ?? q.counters.hearts;
       this.rideFx.update(dt, v, {
         offroad: !a?.air.up && surfaceAt(this.env.index, v.pos) === 'offroad',
-        tracks: !!m || !!q.fight || b?.vehicle === 'tank' || (a?.tier ?? 0) >= 2,
+        tracks: !!m || !!q.fight || b?.vehicle === 'tank' || ((a?.tier ?? 0) >= 2 && !a!.scifi[a!.tier]),
         dashing: dashing(q.abilities), lastHeart: hearts === 1 && !b?.shield,
         visible: m ? !this.meMonster && this.scooter.alpha > 0 : !a?.air.up,
       });
@@ -1415,15 +1435,18 @@ export class RunScene extends Phaser.Scene {
    * bombs as dark balls with a blinking fuse, an aura while the armour lasts, then your goo and the poofs.
    */
   private drawArsenal(g: Phaser.GameObjects.Graphics, t: number, a: Arsenal) {
-    const dt = this.game.loop.delta / 1000;
-    for (const it of a.items) {
-      const c = it.pos, crate = it.kind === 'upgrade', pulse = 1 + (crate ? 0.2 : 0.12) * Math.sin(t * 5 + it.id), r = (crate ? 5 : 3.6) * pulse;
+    const dt = this.game.loop.delta / 1000, labels: { id: number }[] = [], items = a.items.filter(it => !spent(a, it));
+    for (const it of items) {
+      const c = it.pos, crate = it.kind === 'upgrade' || it.kind === 'scifi', pulse = 1 + (crate ? 0.2 : 0.12) * Math.sin(t * 5 + it.id), r = (crate ? 5 : 3.6) * pulse;
       const color = ITEM_COLOR[it.kind];
       g.fillStyle(color, 0.25).fillCircle(c.x, c.y, r * 1.7);
       g.fillStyle(color, 1).lineStyle(0.6, 0xffffff, 1).fillCircle(c.x, c.y, r).strokeCircle(c.x, c.y, r);
       this.itemIcon(it.id, c, ITEM_ICON[it.kind], r);
+      // Which ride a disc gives, where there's a choice.
+      const name = it.pair !== undefined ? rideAt(a.tier + 1, it.kind === 'scifi') : it.kind === 'swap' ? rideAt(a.tier, !a.scifi[a.tier]) : null;
+      if (name) { labels.push({ id: -1 - it.id }); this.itemIcon(-1 - it.id, { x: c.x - this.fx.up.x * 8.5, y: c.y - this.fx.up.y * 8.5 }, name.name, 2.2); }
     }
-    this.hideUnusedItemIcons(a.items);
+    this.hideUnusedItemIcons([...items, ...labels]);
     for (const m of a.missileList) {
       this.trail.push({ x: m.pos.x - m.dir.x * 1.6, y: m.pos.y - m.dir.y * 1.6, ttl: 0.6 });
       const { x, y } = m.pos, d = m.dir, n = { x: -d.y, y: d.x };
@@ -1449,17 +1472,35 @@ export class RunScene extends Phaser.Scene {
       this.glowG.lineStyle(1.2, 0x40c4ff, 0.8 * fade).strokeCircle(v.x, v.y, 6.5 + 0.4 * Math.sin(t * 6));
       this.glowG.fillStyle(0x40c4ff, 0.12 * fade).fillCircle(v.x, v.y, 6.5);
     }
-    this.drawShotsAndPoofs(g, a.shots, a.poofs, a.gun);
+    drawHoles(this.shooterG, this.glowG, t, a.holeList);
+    const v = this.state.vehicle, me = this.raid?.self;
+    if (!me || me.outSec === 0) drawCraft(this.dyn, this.glowG, t, v.pos, v.heading, craftOf(a), v.speed, a.grab);
+    for (const m of this.raid?.mates ?? []) if (m.outSec === 0) drawCraft(this.dyn, this.glowG, t, m.pos, m.heading, craftOf(m.own), m.speed, m.own.grab);
+    if (!me || me.outSec === 0) drawPower(this.shooterG, this.glowG, t, v.pos, v.heading, a.power, a.beam);
+    for (const m of this.raid?.mates ?? []) if (m.outSec === 0) drawPower(this.shooterG, this.glowG, t, m.pos, m.heading, m.own.power, m.own.beam);
+    for (const arc of this.arcs) { drawArc(this.shooterG, this.glowG, arc); arc.age += dt; }
+    this.arcs = this.arcs.filter(x => x.age < ARC_SEC);
+    drawRide(this.dyn, this.glowG, t, v.pos, v.heading, a, a.air.up);
+    for (const m of this.raid?.mates ?? []) if (m.outSec === 0) drawRide(this.dyn, this.glowG, t, m.pos, m.heading, m.own, m.air);
+    drawBalls(this.shooterG, this.glowG, t, a.shots);
+    this.drawShotsAndPoofs(g, a.shots.filter(x => !x.ball), a.poofs, a.gun);
   }
+
+  /** How long a hit shows white: only a flicker under a laser, which hits all the time and would hide its target. */
+  private hitFlashSec() { return (this.state.quest.arsenal?.beam ?? 0) > 0 || this.raid?.mates.some(m => m.own.beam > 0) ? 0.03 : 0.12; }
+
+  /** Tesla's lightning, still fading. */
+  private arcs: Arc[] = [];
 
   /** Emoji item icons, one text per item id, kept upright in the follow view. */
   private itemIcons = new Map<number, Phaser.GameObjects.Text>();
   private itemIcon(id: number, c: { x: number; y: number }, icon: string, r: number) {
     let txt = this.itemIcons.get(id);
     if (!txt) {
-      txt = this.add.text(0, 0, icon, { fontFamily: 'system-ui, sans-serif', fontSize: '48px' }).setOrigin(0.5).setDepth(4.6);
+      txt = this.add.text(0, 0, icon, { fontFamily: 'system-ui, sans-serif', fontSize: '48px', ...(id < 0 ? { color: '#ffffff', fontStyle: 'bold', backgroundColor: '#263238dd', padding: { x: 14, y: 4 } } : {}) }).setOrigin(0.5).setDepth(4.6);
       this.itemIcons.set(id, txt);
     }
+    if (txt.text !== icon) txt.setText(icon);
     txt.setPosition(c.x, c.y).setRotation(-this.camRot).setScale((r * 1.5) / 48);
   }
   private hideUnusedItemIcons(items: readonly { id: number }[]) {

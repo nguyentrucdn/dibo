@@ -73,7 +73,7 @@ export type Bullet = { kind: BulletKind; pos: Vec2; vel: Vec2; r: number; leftM:
 export type Melon = { from: Vec2; to: Vec2; leftSec: number };
 /** `graceSec`: nobody fires until it runs out (a run's first seconds, so you can get going). */
 /** `fx`: what happened, for effects and sound only. */
-export type EnemyField = { enemies: Enemy[]; bullets: Bullet[]; melons: Melon[]; /** Rockets in flight (solo fights only). */ rockets: Rocket[]; /** Mines on the streets, and where some have just gone off (solo fights only). */ mines: Mine[]; mineBlasts: Vec2[]; invulnSec: number; hits: number; nextId: number; seed: number; graceSec: number; fx: Fx[]; keepSec?: number };
+export type EnemyField = { enemies: Enemy[]; bullets: Bullet[]; melons: Melon[]; /** Rockets in flight (solo fights only). */ rockets: Rocket[]; /** Mines on the streets, and where some have just gone off (solo fights only). */ mines: Mine[]; mineBlasts: Vec2[]; invulnSec: number; hits: number; nextId: number; seed: number; graceSec: number; fx: Fx[]; keepSec?: number; /** You glide over mines without setting them off. */ overMines?: boolean };
 export const START_GRACE_SEC = 3;
 
 export const newField = (seed: number, graceSec = 0): EnemyField => ({ enemies: [], bullets: [], melons: [], rockets: [], mines: [], mineBlasts: [], invulnSec: 0, hits: 0, nextId: 1, seed: seed >>> 0 || 1, graceSec, fx: [] });
@@ -257,7 +257,7 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
       return true;
     });
   }
-  if (f.mines.length) stepMines(f, dt, dashing(ab), p => (hull ? distToHull(p, hull) : dist(p, player)), () => { reach(null); });
+  if (f.mines.length) stepMines(f, dt, dashing(ab) || !!f.overMines, p => (hull ? distToHull(p, hull) : dist(p, player)), () => { reach(null); });
   f.melons = f.melons.filter(m => {
     m.leftSec -= dt;
     if (m.leftSec > 0) return true;

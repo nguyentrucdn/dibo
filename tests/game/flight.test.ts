@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { SURVIVAL_TIERS, TIERS, arsenalMods, pickUp, setTier } from '../../src/game/arsenal';
 import { MONSTERS } from '../../src/game/battle/battle';
 import { addEnemy, type EnemyKind } from '../../src/game/enemies';
-import { FLIGHT } from '../../src/game/flight';
+import { FLIGHT, FLY_KINDS, type FlyKind } from '../../src/game/flight';
 import { createFog } from '../../src/game/fog';
 import { NEW } from '../../src/game/newEnemies';
 import type { MonsterKind } from '../../src/game/quests/types';
@@ -29,7 +29,7 @@ const solid = (e: typeof env, p: Vec2) => ['building', 'water'].includes(surface
 
 describe('the flight pickup', () => {
   it('a disc near you at 0:45, one at a time; the next 90 s after you land', () => {
-    const r = run(hanoiEnv, { ...hanoiEnv.map.roads[40].pts[0] }), discs = () => r.a.items.filter(i => i.kind === 'fly'); r.go(44.5); expect(discs()).toHaveLength(0); r.go(1); expect(discs()).toHaveLength(1);
+    const r = run(hanoiEnv, { ...hanoiEnv.map.roads[40].pts[0] }), discs = () => r.a.items.filter(i => FLY_KINDS.includes(i.kind as FlyKind)); r.go(44.5); expect(discs()).toHaveLength(0); r.go(1); expect(discs()).toHaveLength(1);
     expect(d(discs()[0].pos, r.s.vehicle.pos)).toBeLessThan(115); r.go(30); expect(discs()).toHaveLength(1);
     r.s.vehicle.pos = { ...discs()[0].pos }; r.step(); expect(r.a.air.up).toBe(true); expect(discs()).toHaveLength(0);
     r.go(24); expect(r.a.air.up).toBe(false); r.go(84); expect(discs()).toHaveLength(0); r.go(7); expect(discs()).toHaveLength(1);

@@ -1,6 +1,6 @@
 import type { Abilities } from '../game/abilities';
 import { newAbilities } from '../game/abilities';
-import { newArsenal, type Arsenal } from '../game/arsenal';
+import { craftOf, newArsenal, type Arsenal } from '../game/arsenal';
 import type { BShot } from '../game/breakthrough';
 import { newField, type Enemy, type EnemyField } from '../game/enemies';
 import type { Fx } from '../game/fx';
@@ -17,8 +17,8 @@ import type { Vec2 } from '../map/types';
  * solo screen shows it as it is: the host builds that quest from its own raid, a guest from the snapshots.
  */
 export type Mate = { id: string; name: string; pos: Vec2; heading: number; speed: number; tier: number; air: boolean; hearts: number; invuln: number; outSec: number; gone: boolean; jump: number; kills: number; outposts: number; gun: number };
-type Own = Pick<Arsenal, 'tier' | 'hearts' | 'gun' | 'missiles' | 'bombs' | 'special' | 'boosts' | 'air' | 'banner' | 'fireCd' | 'stuckSec' | 'kills'>;
-type Wire = { id: string; name: string; pos: Vec2; heading: number; speed: number; invuln: number; outSec: number; gone?: true; jump: number; outposts: number; own: Own; ab: Partial<Abilities>; shots: Num[]; missiles: Arsenal['missileList']; bombs: Arsenal['bombList']; poofs: Arsenal['poofs'] };
+type Own = Pick<Arsenal, 'tier' | 'hearts' | 'gun' | 'missiles' | 'bombs' | 'holes' | 'power' | 'beam' | 'scifi' | 'swapped' | 'grab' | 'special' | 'boosts' | 'air' | 'banner' | 'fireCd' | 'stuckSec' | 'kills'>;
+type Wire = { id: string; name: string; pos: Vec2; heading: number; speed: number; invuln: number; outSec: number; gone?: true; jump: number; outposts: number; own: Own; ab: Partial<Abilities>; shots: Num[]; missiles: Arsenal['missileList']; bombs: Arsenal['bombList']; holes: Arsenal['holeList']; poofs: Arsenal['poofs'] };
 type Num = number[];
 export type RaidSnap = {
   sec: number; alert: number; down: Num; open: 0 | 1;
@@ -27,7 +27,7 @@ export type RaidSnap = {
 };
 /** What the screen needs, from either side. */
 export type RaidView = { sec: number; alert: number; down: Num; open: boolean; field: EnemyField; monsters: StreetMonster[]; webs: Arsenal['webs']; items: Arsenal['items']; players: ViewPlayer[] };
-export type ViewPlayer = Mate & { own: Own; ab: Abilities; shots: BShot[]; missiles: Arsenal['missileList']; bombs: Arsenal['bombList']; poofs: Arsenal['poofs'] };
+export type ViewPlayer = Mate & { own: Own; ab: Abilities; shots: BShot[]; missiles: Arsenal['missileList']; bombs: Arsenal['bombList']; holes: Arsenal['holeList']; poofs: Arsenal['poofs'] };
 
 /** Only what's this near somebody is sent (outposts and the headquarters always are). */
 const SEND_M = 190;
@@ -42,7 +42,7 @@ export function trim<T>(v: T, key = ''): T {
   return v;
 }
 
-const ownOf = (a: Arsenal): Own => ({ tier: a.tier, hearts: a.hearts, gun: a.gun, missiles: a.missiles, bombs: a.bombs, special: a.special, boosts: a.boosts, air: a.air, banner: a.banner, fireCd: a.fireCd, stuckSec: a.stuckSec, kills: a.kills });
+const ownOf = (a: Arsenal): Own => ({ tier: a.tier, hearts: a.hearts, gun: a.gun, missiles: a.missiles, bombs: a.bombs, holes: a.holes, power: a.power, beam: a.beam, scifi: a.scifi, swapped: a.swapped, grab: a.grab, special: a.special, boosts: a.boosts, air: a.air, banner: a.banner, fireCd: a.fireCd, stuckSec: a.stuckSec, kills: a.kills });
 const abOf = ({ skill, dashSec, dashCd, deflectSec, stopped, skillCd, uses, decoy, bounces }: Abilities): Partial<Abilities> => ({ skill, dashSec, dashCd, deflectSec, stopped, skillCd, uses, decoy, bounces });
 const enemyOf = ({ home: _h, soft: _s, again: _a, waveCd: _w, burst: _b, post: _p, patrol: _q, cd, boss, ...e }: Enemy): Partial<Enemy> => ({
   ...e, ...(e.kind === 'rocketTruck' ? { cd } : {}), ...(boss ? { boss: { ...boss, n: 0, cd: 0, cd2: 0 } } : {}),
@@ -56,8 +56,8 @@ export function packRaid(p: RaidParty, fx: [string, Fx][], share = 1): RaidSnap 
     const a = x.q.arsenal!;
     return {
       id: x.id, name: x.name, pos: x.pos, heading: x.heading, speed: x.speed, invuln: x.q.enemies!.invulnSec, outSec: x.outSec, ...(x.gone ? { gone: true as const } : {}), jump: x.jump, outposts: x.outposts,
-      own: ownOf(a), ab: abOf(x.q.abilities!), missiles: a.missileList, bombs: a.bombList, poofs: a.poofs.slice(-most(MOST.poofs)),
-      shots: a.shots.slice(-most(MOST.shots)).map(s => [s.pos.x, s.pos.y, s.dir.x, s.dir.y, s.leftM, s.power, s.big ? 1 : 0]),
+      own: ownOf(a), ab: abOf(x.q.abilities!), missiles: a.missileList, bombs: a.bombList, holes: a.holeList, poofs: a.poofs.slice(-most(MOST.poofs)),
+      shots: a.shots.slice(-most(MOST.shots)).map(s => [s.pos.x, s.pos.y, s.dir.x, s.dir.y, s.leftM, s.power, s.ball ? 2 : s.big ? 1 : 0]),
     };
   };
   return trim({
@@ -70,8 +70,8 @@ export function packRaid(p: RaidParty, fx: [string, Fx][], share = 1): RaidSnap 
   }) as RaidSnap;
 }
 
-const mateOf = (x: Omit<Wire, 'shots' | 'missiles' | 'bombs' | 'poofs' | 'ab'>): Mate => ({
-  id: x.id, name: x.name, pos: x.pos, heading: x.heading, speed: x.speed, tier: x.own.tier, air: !!x.own.air.up, hearts: x.own.hearts, invuln: x.invuln, outSec: x.outSec, gone: !!x.gone, jump: x.jump, kills: x.own.kills, outposts: x.outposts, gun: x.own.gun,
+const mateOf = (x: Omit<Wire, 'shots' | 'missiles' | 'bombs' | 'holes' | 'poofs' | 'ab'>): Mate => ({
+  id: x.id, name: x.name, pos: x.pos, heading: x.heading, speed: x.speed, tier: x.own.tier, air: craftOf(x.own) !== null, hearts: x.own.hearts, invuln: x.invuln, outSec: x.outSec, gone: !!x.gone, jump: x.jump, kills: x.own.kills, outposts: x.outposts, gun: x.own.gun,
 });
 
 export function unpackRaid(s: RaidSnap): RaidView {
@@ -83,10 +83,10 @@ export function unpackRaid(s: RaidSnap): RaidView {
     sec: s.sec, alert: s.alert, down: s.down, open: !!s.open, field, items: s.items,
     monsters: s.monsters.map(m => ({ next: -1, awake: false, frozenSec: 0, ...m }) as StreetMonster), webs: s.webs.map(([x, y, dx, dy, leftM]) => ({ pos: { x, y }, dir: { x: dx, y: dy }, leftM })),
     players: s.players.map((x): ViewPlayer => {
-      const own = { ...x.own, banner: x.own.banner ?? null, air: { ...x.own.air, up: !!x.own.air.up, glide: x.own.air.glide ?? null } };
+      const own = { ...x.own, banner: x.own.banner ?? null, power: x.own.power ?? null, grab: x.own.grab ?? null, air: { ...x.own.air, up: !!x.own.air.up, glide: x.own.air.glide ?? null } };
       return {
-        ...mateOf({ ...x, own }), own, missiles: x.missiles, bombs: x.bombs, poofs: x.poofs, ab: { ...newAbilities('deflect'), ...x.ab },
-        shots: x.shots.map(([px, py, dx, dy, leftM, power, big]) => ({ pos: { x: px, y: py }, dir: { x: dx, y: dy }, leftM, power, big: !!big, flownM: 9 })),
+        ...mateOf({ ...x, own }), own, missiles: x.missiles, bombs: x.bombs, holes: x.holes, poofs: x.poofs, ab: { ...newAbilities('deflect'), ...x.ab },
+        shots: x.shots.map(([px, py, dx, dy, leftM, power, big]) => ({ pos: { x: px, y: py }, dir: { x: dx, y: dy }, leftM, power, big: big === 1, flownM: 9, ...(big === 2 ? { ball: true as const } : {}) })),
       };
     }),
   };
@@ -98,7 +98,7 @@ export function viewRaid(p: RaidParty): RaidView {
     sec: p.sec, alert: p.raid.alert, down: p.raid.sites.map(s => (s.down ? 1 : 0)), open: p.raid.hq.open, field: p.field, monsters: p.street.monsters, webs: p.street.webs, items: p.street.items,
     players: p.players.map((x): ViewPlayer => {
       const a = x.q.arsenal!, own = ownOf(a);
-      return { ...mateOf({ id: x.id, name: x.name, pos: x.pos, heading: x.heading, speed: x.speed, invuln: x.q.enemies!.invulnSec, outSec: x.outSec, ...(x.gone ? { gone: true as const } : {}), jump: x.jump, outposts: x.outposts, own }), own, ab: x.q.abilities!, shots: a.shots, missiles: a.missileList, bombs: a.bombList, poofs: a.poofs };
+      return { ...mateOf({ id: x.id, name: x.name, pos: x.pos, heading: x.heading, speed: x.speed, invuln: x.q.enemies!.invulnSec, outSec: x.outSec, ...(x.gone ? { gone: true as const } : {}), jump: x.jump, outposts: x.outposts, own }), own, ab: x.q.abilities!, shots: a.shots, missiles: a.missileList, bombs: a.bombList, holes: a.holeList, poofs: a.poofs };
     }),
   };
 }
@@ -113,7 +113,7 @@ export function raidQuest(v: RaidView, me: string, plan: RaidState, fx: Fx[]): Q
   const field: EnemyField = { ...v.field, invulnSec: mine.invuln, graceSec: 0, fx };
   const arsenal: Arsenal = {
     ...newArsenal(1), ...mine.own, items: v.items, monsters: v.monsters, webs: v.webs, fx: [],
-    shots: all.flatMap(x => x.shots), missileList: all.flatMap(x => x.missiles), bombList: all.flatMap(x => x.bombs), poofs: all.flatMap(x => x.poofs),
+    shots: all.flatMap(x => x.shots), missileList: all.flatMap(x => x.missiles), bombList: all.flatMap(x => x.bombs), holeList: all.flatMap(x => x.holes), poofs: all.flatMap(x => x.poofs),
   };
   return {
     kind: 'raid', stops: [], timeLeftSec: 1e6, totalTimeSec: 1e6, over: false, seed: 0, counters: { hearts: mine.own.hearts, sec: v.sec }, enemies: field, arsenal, abilities: { ...mine.ab, fx: [] },

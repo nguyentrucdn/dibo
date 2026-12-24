@@ -93,7 +93,7 @@ export function driveStep(s: RunState, input: DriveInput, dt: number, env: Quest
   let bumped = false;
   const w = WEATHER[s.weather.kind];
   const qm = def.mods?.(s.quest);
-  const mods = { grip: w.grip * (qm?.grip ?? 1), speedMul: w.speedMul * (qm?.speedMul ?? 1), ...(qm?.air ? { air: true } : {}) };
+  const mods = { grip: w.grip * (qm?.grip ?? 1), speedMul: w.speedMul * (qm?.speedMul ?? 1), ...(qm?.air ? { air: true } : {}), ...(qm?.fly ? { turn: qm.fly.turn, accel: qm.fly.accel, cruise: qm.fly.cruise } : {}), ...(qm?.hover ? { hover: true } : {}) };
   if (qm?.glide) glide(s, qm.glide, dt);
   let dashLeft = ab?.dashSec ?? 0;
   for (let i = 0; i < n && !qm?.glide; i++) {
@@ -136,7 +136,7 @@ export function stepRun(s: RunState, input: RunInput, dtSec: number, env: QuestE
   let shot = false;
   if (s.quest.enemies) {
     const v = s.vehicle, solid = (p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
-    shot = stepEnemies(s.quest.enemies, dt, v.pos, { x: Math.cos(v.heading) * v.speed, y: Math.sin(v.heading) * v.speed }, solid, hullAt(v.pos, v.heading), ab, s.quest.enemies.enemies.some(e => e.kind === 'rammer' || e.kind === 'minelayer') ? roadGraph(env.map) : undefined, air).hit;
+    shot = stepEnemies(s.quest.enemies, dt, v.pos, { x: Math.cos(v.heading) * v.speed, y: Math.sin(v.heading) * v.speed }, solid, hullAt(v.pos, v.heading), ab, s.quest.enemies.enemies.some(e => e.kind === 'rammer' || e.kind === 'minelayer') ? roadGraph(env.map) : undefined, air || !!s.quest.arsenal?.wet).hit;
     if (shot) {
       mood += SHOT_MOOD; s.vehicle = { ...s.vehicle, wobbleSec: SHOT_WOBBLE_SEC };
       // Delivery quests: a heart per hit, knocked out at none (Survival and Breakthrough count their own hearts).

@@ -25,7 +25,7 @@ import { surfaceAt } from '../map/spatial';
 export type ItemKind = 'repair' | 'blaster' | 'engine' | 'shield';
 export type BItem = { id: number; kind: ItemKind; pos: Vec2 };
 export type BMonster = StreetMonster;
-export type BShot = { pos: Vec2; dir: Vec2; leftM: number; power: number; big: boolean; flownM: number; /** It has flown over a roof. */ high?: boolean };
+export type BShot = { pos: Vec2; dir: Vec2; leftM: number; power: number; big: boolean; flownM: number; /** It has flown over a roof. */ high?: boolean; /** The Hover tank's plasma ball: slow, and it bursts. */ ball?: true };
 
 /** What carries over from one stage to the next. */
 export type Carry = { vehicle: VehicleId; stage: number; hearts: number; weapon: number; engine: number; shield: number; zaps: number };

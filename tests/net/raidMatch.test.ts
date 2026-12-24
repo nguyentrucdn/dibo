@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { craftOf, setTier, spent, tierDef } from '../../src/game/arsenal';
 import { createFog } from '../../src/game/fog';
 import { newParty, stepParty } from '../../src/game/raid/party';
 import { addEnemy } from '../../src/game/enemies';
@@ -104,5 +105,28 @@ describe('a raid snapshot', () => {
   it('hurts and pick-ups are only yours; booms are everybody’s', () => {
     const at = { x: 0, y: 0 }, all: any = [['a', { k: 'hurt', pos: at }], ['b', { k: 'hurt', pos: at }], ['b', { k: 'boom', pos: at }], ['a', { k: 'dash', pos: at, dir: 0 }], ['b', { k: 'dash', pos: at, dir: 0 }]];
     expect(fxFor('a', all).map(e => e.k)).toEqual(['hurt', 'boom', 'dash']);
+  });
+  it('everyone sees each other’s laser, drones, lightning and black hole', () => {
+    const { H, G, run, party } = game(), a = party.players[0].q.arsenal!, at = (r: RaidRun) => r.state.quest.arsenal!;
+    run(0.3); a.power = { kind: 'laser', sec: 9, cd: 0 }; run(0.5, { honk: true }); expect(a.beam).toBeGreaterThan(0); expect(G.mates[0].own.beam).toBeGreaterThan(0); expect(G.mates[0].own.power!.kind).toBe('laser'); expect(at(G).beam).toBe(0); expect(at(G).power).toBeNull();
+    a.holes = 1; a.special = 'holes'; run(DT, { special: true }); run(0.4); expect(at(G).holeList).toHaveLength(1); expect(at(H).holeList).toHaveLength(1);
+    const fx = fxFor('g', [['h', { k: 'arc', pos: { x: 0, y: 0 }, pts: [{ x: 0, y: 0 }], hit: true }]]); expect(fx).toHaveLength(1);
+  });
+  it('knocked out: the weapon is gone with you', () => {
+    const { run, party } = game(), x = party.players[0], a = x.q.arsenal!; run(0.2); a.power = { kind: 'drones', sec: 9, cd: 0 }; a.hearts = 1; a.tier = 0;
+    party.street.monsters.push({ id: 9999, kind: 'slime', pos: { ...x.pos }, hp: 9, next: -1, awake: true, frozenSec: 0 }); x.q.enemies!.invulnSec = 0; stepParty(party, DT, env, { h: { pos: x.pos, heading: 0, speed: 0, fire: false, jump: x.jump } });
+    expect(x.outSec).toBeGreaterThan(0); expect(a.power).toBeNull(); expect(a.beam).toBe(0);
+  });
+  it('a guest flies the jet, the UFO and the Starfighter as the host sees them', () => {
+    const { H, G, run, party } = game(), a = party.players[1].q.arsenal!; run(0.3);
+    a.air.sec = 9; a.air.craft = 'jet'; run(1.2); expect(craftOf(G.state.quest.arsenal!)).toBe('jet'); expect(craftOf(H.mates[0].own)).toBe('jet'); expect(G.state.vehicle.speed).toBeGreaterThan(10); expect(d(H.mates[0].pos, G.state.vehicle.pos)).toBeLessThan(6);
+    a.air.craft = 'ufo'; const e = addEnemy(party.field, 'turret', { ...party.players[1].pos }); e.hp = 40; run(0.4); expect(G.state.quest.arsenal!.grab).not.toBeNull(); expect(H.mates[0].own.grab).not.toBeNull();
+    a.air.sec = 0; setTier(a, 4, true); run(0.4); expect(craftOf(G.state.quest.arsenal!)).toBe('star'); expect(craftOf(H.mates[0].own)).toBe('star');
+  });
+  it('a guest’s Hoverbike, Mech and Hover tank, with its plasma balls, look the same to both', () => {
+    const { H, G, run, party } = game(), a = party.players[1].q.arsenal!; run(0.3);
+    for (const [tier, name] of [[1, 'Hoverbike'], [2, 'Mech'], [3, 'Hover tank']] as const) { setTier(a, tier, true); run(0.4); for (const own of [G.state.quest.arsenal!, H.mates[0].own]) expect(tierDef(own).name).toBe(name); }
+    a.swapped = 77; run(0.4); expect(spent(G.state.quest.arsenal!, { id: 77, kind: 'swap', pos: { x: 0, y: 0 } })).toBe(true); expect(spent(H.state.quest.arsenal!, { id: 78, kind: 'repair', pos: { x: 0, y: 0 } })).toBe(false);
+    run(0.4, {}, { honk: true }); expect(G.state.quest.arsenal!.shots.some(x => x.ball)).toBe(true); expect(H.state.quest.arsenal!.shots.some(x => x.ball)).toBe(true);
   });
 });

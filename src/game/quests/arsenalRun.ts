@@ -1,13 +1,15 @@
+import { insideWorld, roadAt, surfaceAt } from '../../map/spatial';
 import type { Vec2 } from '../../map/types';
 import {
-  BANNER_SEC, SKILL_EVERY_SEC, STREET_ITEM_SEC, TIERS, arsRnd, crushTier, damageShooter, hurtArsenal, isGunship, killShooter, pickUp, rollItem, stepCombat, streetCtx, tickBoosts,
+  BANNER_SEC, SKILL_EVERY_SEC, STREET_ITEM_SEC, TIERS, arsRnd, crushTier, damageShooter, hasScifi, hurtArsenal, isGunship, killShooter, pickUp, rollItem, spent, stepCombat, streetCtx, tickBoosts, tierDef,
   type Arsenal, type ArsItemKind,
 } from '../arsenal';
 import { ABILITY, SKILL_IDS, USES_PER_PICKUP, collectSkill, dashReaches, dashTouch, dashing, isSkill, stepBounces } from '../abilities';
 import { AIRSHIP_AFTER_SEC, GIANT_AFTER_SEC, flies, isBig, isBuilding, takeGift } from '../bosses';
 import { PICKUP_R } from '../breakthrough';
 import { roadsideSpot, type EnemyField } from '../enemies';
-import { FLIGHT, stepFlight } from '../flight';
+import { FLIGHT, FLY_KINDS, UFO_ODDS, stepFlight, type FlyKind } from '../flight';
+import { stepCraft } from '../ufo';
 import { pushFx } from '../fx';
 import { distToHull, hullAt } from '../hull';
 import { shieldOf } from '../newEnemies';
@@ -18,6 +20,8 @@ import { STRINGS } from '../../strings';
 import { dist } from './common';
 import { CHASE_REACH_M, flowFieldTo, nearestNode, roadGraph, type RoadGraph } from './roadGraph';
 import type { QuestEnv, QuestState, TickCtx } from './types';
+import { WEAPON, WEAPON_KINDS, type WeaponKind } from '../weaponData';
+import { stepWeapons } from '../weapons';
 
 /** What Survival and Destroy the HQ share: you, your ride and gun, what you pick up, and what lands on the streets. */
 
@@ -37,9 +41,14 @@ export function streetSpot(g: RoadGraph, rng: () => number, you: Vec2, at: Vec2,
 /** The monsters' own random numbers, so the machines come just as they did without them. */
 export const monsterRng = (a: Arsenal) => () => { a.monsterSeed = (Math.imul(a.monsterSeed, 1103515245) + 12345) >>> 0; return a.monsterSeed / 2 ** 32; };
 
+/** The weapon discs' own random numbers, so everything else comes as it did without them. */
+const weaponRng = (a: Arsenal) => () => { a.weaponSeed = (Math.imul(a.weaponSeed, 1103515245) + 12345) >>> 0; return a.weaponSeed / 2 ** 32; };
+const isWeapon = (k: ArsItemKind) => (WEAPON_KINDS as string[]).includes(k);
+const anyWeapon = (a: Arsenal): WeaponKind => pick(WEAPON_KINDS, weaponRng(a)());
+
 /** An item on a street `minM`–`maxM` from you (none if no street is in reach). */
-export function placeItem(a: Arsenal, map: Parameters<typeof roadsideSpot>[0], at: Vec2, kind: ArsItemKind, minM: number, maxM: number) {
-  const spot = roadsideSpot(map, createRng(arsRnd(a) * 2 ** 31), at, minM, maxM);
+export function placeItem(a: Arsenal, map: Parameters<typeof roadsideSpot>[0], at: Vec2, kind: ArsItemKind, minM: number, maxM: number, rnd = () => arsRnd(a)) {
+  const spot = roadsideSpot(map, createRng(rnd() * 2 ** 31), at, minM, maxM);
   if (spot) a.items.push({ id: a.nextId++, kind, pos: spot });
 }
 
@@ -58,6 +67,8 @@ export function shootOn(q: QuestState, dt: number, env: QuestEnv, ctx: TickCtx):
     if (hit === 'dead') { q.over = 'defeated'; return false; }
   }
   stepCombat(a, q.enemies!, dt, env, youIn(q, ctx));
+  stepWeapons(a, q.enemies!, dt, env, youIn(q, ctx));
+  stepCraft(a, q.enemies!, dt, env, youIn(q, ctx));
   return true;
 }
 
@@ -68,6 +79,19 @@ export function monstersOn(q: QuestState, dt: number, env: QuestEnv, ctx: TickCt
   c.hearts = a.hearts;
   if (a.hearts <= 0) { q.over = 'defeated'; return false; }
   return true;
+}
+
+/** The two discs of an upgrade lie this far apart. */
+const APART_M = 14;
+/** Beside an upgrade, the sci-fi ride you could have instead. */
+function offerScifi(a: Arsenal, env: QuestEnv): void {
+  if (!hasScifi(a.tier + 1)) return;
+  for (const it of a.items.filter(x => x.kind === 'upgrade' && x.pair === undefined)) {
+    const dir = roadAt(env.index, it.pos)?.dir ?? { x: 1, y: 0 }, solid = (p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
+    const spot = [APART_M, -APART_M].flatMap(m => [{ x: it.pos.x + dir.x * m, y: it.pos.y + dir.y * m }, { x: it.pos.x - dir.y * m, y: it.pos.y + dir.x * m }]).find(p => !solid(p) && insideWorld(env.index, p));
+    it.pair = it.id;
+    if (spot) a.items.push({ id: a.nextId++, kind: 'scifi', pos: spot, pair: it.id });
+  }
 }
 
 /** What you run into (dashing, crushing, picking up), your boosts and your flight. */
@@ -85,8 +109,12 @@ export function driveOn(q: QuestState, dt: number, env: QuestEnv, ctx: TickCtx):
     const hull = hullAt(ctx.pos, ctx.heading);
     for (const e of f.enemies.filter(x => distToHull(x.pos, hull) <= CRUSH_REACH_M && !isBig(x) && !isBuilding(x) && !flies(x) && !shieldOf(f, x))) killShooter(a, f, e);
   }
+  offerScifi(a, env);
+  const gone = new Set<number>();
   a.items = a.items.filter(it => {
-    if (dist(it.pos, ctx.pos) > PICKUP_R) return true;
+    if (it.pair !== undefined && gone.has(it.pair)) return false;
+    if (dist(it.pos, ctx.pos) > PICKUP_R || spent(a, it)) return true;
+    if (it.pair !== undefined) gone.add(it.pair);
     if (isSkill(it.kind)) {
       if (q.abilities) collectSkill(q.abilities, it.kind);
       a.skillIn = SKILL_EVERY_SEC;
@@ -94,23 +122,39 @@ export function driveOn(q: QuestState, dt: number, env: QuestEnv, ctx: TickCtx):
     } else pickUp(a, it.kind);
     a.poofs.push({ pos: { ...it.pos }, ttl: 0.5 });
     pushFx(a.fx, { k: 'pickup', pos: { ...it.pos } });
+    // A swap disc stays for the others.
+    if (it.kind === 'swap') { a.swapped = it.id; it.left = (it.left ?? 1) - 1; return it.left > 0; }
     return false;
   });
+  if (gone.size) a.items = a.items.filter(it => it.pair === undefined || !gone.has(it.pair));
   tickBoosts(a, dt);
   c.hearts = a.hearts;
+  // Out over water: fine on a ride that hovers; if you've just lost it, you're carried to the nearest street.
+  const over = !a.air.up && surfaceAt(env.index, ctx.pos) === 'water';
+  a.wet = over && !!tierDef(a).hovers;
+  f.overMines = !a.air.up && !!tierDef(a).skims;
+  if (over && !a.wet) { a.air.up = a.air.hop = true; a.air.sec = 0; }
   stepFlight(a.air, dt, isGunship(a), env.index, ctx.pos, a.fx);
   // Gliding down, nothing can hurt or hold you.
   if (a.air.glide) { f.invulnSec = Math.max(f.invulnSec, FLIGHT.safeSec); a.stuckSec = 0; }
   return true;
 }
 
+/** The swap disc lies this far from an outpost's other things (m). */
+const SWAP_M = 20;
 /** What big ones left goes on the nearest street, and a fallen Airship starts the clock for the next ones. */
 export function placeFallen(a: Arsenal, g: RoadGraph, sec: number) {
   for (const x of a.fallen.splice(0)) {
     const at = g.nodes[nearestNode(g, x.pos)];
-    for (let i = 0; i < x.items; i++) {
-      const t = (i / x.items) * Math.PI * 2, best: ArsItemKind = a.tier < TIERS.length - 1 ? 'upgrade' : 'repair';
-      a.items.push({ id: a.nextId++, kind: x.boss && i === 0 ? best : rollItem(arsRnd(a)), pos: { x: at.x + Math.cos(t) * 3.5, y: at.y + Math.sin(t) * 3.5 } });
+    const n = x.items + (x.arms ?? 0);
+    for (let i = 0; i < n; i++) {
+      const t = (i / n) * Math.PI * 2, best: ArsItemKind = a.tier < TIERS.length - 1 ? 'upgrade' : 'repair';
+      a.items.push({ id: a.nextId++, kind: i >= x.items ? anyWeapon(a) : x.boss && i === 0 ? best : rollItem(arsRnd(a)), pos: { x: at.x + Math.cos(t) * 3.5, y: at.y + Math.sin(t) * 3.5 } });
+    }
+    if (x.swaps) {
+      // Down the street from the rest, so that you choose to take it.
+      const way = [...g.adj[nearestNode(g, x.pos)]].sort((p, q) => q.len - p.len)[0], to = way ? g.nodes[way.to] : at, k = way ? Math.min(1, SWAP_M / way.len) : 0;
+      a.items.push({ id: a.nextId++, kind: 'swap', pos: { x: at.x + (to.x - at.x) * k, y: at.y + (to.y - at.y) * k }, left: x.swaps });
     }
     if (x.boss) { a.giantAt = sec + GIANT_AFTER_SEC; a.airshipAt = sec + AIRSHIP_AFTER_SEC; }
   }
@@ -123,17 +167,20 @@ export function leavings(a: Arsenal, f: EnemyField, map: Parameters<typeof roads
   if (takeGift(f.enemies)) a.items.push({ id: a.nextId++, kind: 'repair', pos: { ...g.nodes[nearestNode(g, pos)] } });
 }
 
-/** The next 🚁 disc, when it's due. */
+/** The next flight (🚁, ✈️ or 🛸), when it's due. */
 export function flightDisc(a: Arsenal, map: Parameters<typeof roadsideSpot>[0], pos: Vec2): void {
-  if (isGunship(a)) a.items = a.items.filter(it => it.kind !== 'fly');
-  else if (!a.air.up && a.air.nextIn === 0 && !a.items.some(it => it.kind === 'fly')) placeItem(a, map, pos, 'fly', FLIGHT.discMinM, FLIGHT.discMaxM);
+  const isFly = (k: ArsItemKind) => (FLY_KINDS as string[]).includes(k), luck = weaponRng(a);
+  if (isGunship(a)) a.items = a.items.filter(it => !isFly(it.kind));
+  else if (!a.air.up && a.air.nextIn === 0 && !a.items.some(it => isFly(it.kind))) placeItem(a, map, pos, luck() < UFO_ODDS ? 'ufo' : pick<FlyKind>(['fly', 'jet'], luck()), FLIGHT.discMinM, FLIGHT.discMaxM);
 }
 
-/** Every so often an item on a street near you, and a skill disc, one at a time. */
+/** Every so often an item on a street near you, a skill disc and a weapon disc, one of each at a time. */
 export function streetSupplies(a: Arsenal, dt: number, map: Parameters<typeof roadsideSpot>[0], pos: Vec2): void {
   a.streetIn -= dt;
   if (a.streetIn <= 0) { a.streetIn = STREET_ITEM_SEC; placeItem(a, map, pos, rollItem(arsRnd(a)), ITEM_MIN_M, ITEM_MAX_M); }
   // A skill disc near you, one at a time.
   a.skillIn -= dt;
   if (a.skillIn <= 0 && !a.items.some(it => isSkill(it.kind))) placeItem(a, map, pos, SKILL_IDS[Math.floor(arsRnd(a) * SKILL_IDS.length)], SKILL_MIN_M, SKILL_MAX_M);
+  a.weaponIn -= dt;
+  if (a.weaponIn <= 0 && !a.items.some(it => isWeapon(it.kind))) placeItem(a, map, pos, anyWeapon(a), WEAPON.minM, WEAPON.maxM, weaponRng(a));
 }

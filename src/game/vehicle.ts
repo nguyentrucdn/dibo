@@ -7,7 +7,8 @@ export type DriveInput = { throttle: number; steer: number };
  * `fly`: pass over buildings and water (a bat monster in flight). `dash`: go straight ahead at exactly this speed (m/s),
  * whatever the surface or the stick; a wall stops it dead, without a wobble.
  */
-export type Modifiers = { grip: number; speedMul: number; fly?: boolean; dash?: number; /** Your helicopter: flies, at full speed whatever is below. */ air?: boolean };
+export type Modifiers = { grip: number; speedMul: number; fly?: boolean; dash?: number; /** Your helicopter: flies, at full speed whatever is below. */ air?: boolean;
+  /** A plane: never slower than this share of its top speed, and it turns back before the edge. `turn`, `accel`: how sharply, next to a car. */ cruise?: number; turn?: number; accel?: number; /** Glides over water as if it were road. */ hover?: boolean };
 
 export const MAX_SPEED = 20;        // m/s on road (~72 km/h)
 export const OFFROAD_MUL = 0.4;
@@ -29,17 +30,27 @@ const WOBBLE_SEC = 0.6;
 const BOUNCE = -0.3;
 const WOBBLE_FROM = 4;              // m/s: slower wall contact is a nudge, no wobble
 
+/** A plane looks this far ahead for the edge of the map (m), and turns this fast if it gets there all the same (rad/s). */
+const EDGE_M = 60, EDGE_TURN = 4;
+
 const NORMAL: Modifiers = { grip: 1, speedMul: 1 };
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 
 export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index: SpatialIndex, mods: Modifiers = NORMAL): { v: Vehicle; bumped: boolean; impactSpeed: number } {
   const dt = clamp(dtSec, 0, MAX_DT);
-  const throttle = clamp(input.throttle, -1, 1) * (v.wobbleSec > 0 ? 0.5 : 1);
+  const { cruise } = mods, accel = ACCEL * (mods.accel ?? 1);
+  let throttle = clamp(input.throttle, -1, 1) * (v.wobbleSec > 0 ? 0.5 : 1);
+  if (cruise !== undefined) throttle = cruise + (1 - cruise) * Math.max(0, throttle);
   const dash = mods.dash;
-  const steer = dash ? 0 : clamp(input.steer, -1, 1);
+  let steer = dash ? 0 : clamp(input.steer, -1, 1);
   let { speed, heading } = v;
   const pos = { ...v.pos };
+  if (cruise !== undefined && !dash && insideWorld(index, pos)) {
+    const ahead = (turn: number, m: number) => insideWorld(index, { x: pos.x + Math.cos(heading + turn) * m, y: pos.y + Math.sin(heading + turn) * m });
+    // Whichever side has more room; it keeps turning the way it's going if there's nothing in it.
+    if (!ahead(0, EDGE_M)) { const room = (s: number) => [0.6, 1.2, 1.8].filter(t => ahead(s * t, EDGE_M)).length; steer = room(1) >= room(-1) ? 1 : -1; }
+  }
 
   const surface = surfaceAt(index, pos);
   const cap = MAX_SPEED * mods.speedMul * (surface === 'offroad' && !mods.air ? OFFROAD_MUL : 1);
@@ -49,20 +60,20 @@ export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index:
     // The pedal sets the speed you settle at: part throttle = part speed; easing off slows you gently.
     const target = cap * throttle;
     if (speed < 0) speed += BRAKE * mods.grip * throttle * dt;
-    else if (speed < target) speed = Math.min(target, speed + ACCEL * throttle * dt);
+    else if (speed < target) speed = Math.min(target, speed + accel * throttle * dt);
     else if (speed <= cap) speed = Math.max(target, speed - EASE_OFF * dt);
     // Above the surface cap (e.g. just left the road): keep pushing as before, so OVERSPEED_DECEL below
     // nets a gentle slowdown instead of a hard stop.
     else speed += ACCEL * throttle * dt;
   }
-  else if (throttle < 0) speed += (speed > 0 ? BRAKE * mods.grip : ACCEL) * throttle * dt;
-  else speed -= Math.sign(speed) * Math.min(Math.abs(speed), DRAG * dt);
+  else if (throttle < 0) speed += (speed > 0 ? BRAKE * mods.grip * (mods.accel ?? 1) : ACCEL) * throttle * dt;
+  else speed -= Math.sign(speed) * Math.min(Math.abs(speed), DRAG * (mods.accel ?? 1) * dt);
   if (speed > cap) speed = Math.max(cap, speed - OVERSPEED_DECEL * dt);
   speed = clamp(speed, -MAX_REVERSE, Math.max(cap, speed));
   if (dash) speed = dash;
 
   const turnScale = speed < 0 ? -Math.max(PIVOT, Math.min(1, -speed / TURN_FULL_AT)) : Math.max(PIVOT, Math.min(1, speed / TURN_FULL_AT));
-  heading += steer * TURN_RATE * mods.grip * turnScale * dt;
+  heading += steer * TURN_RATE * (mods.turn ?? 1) * mods.grip * turnScale * dt;
 
   // Street assist: when the player isn't steering, ease the heading onto the street's direction.
   if (!dash && !mods.air && Math.abs(steer) < 0.1 && Math.abs(speed) > 1) {
@@ -80,7 +91,7 @@ export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index:
   const steps = Math.max(1, Math.ceil(Math.abs(travel) / MAX_STEP_M));
   const dx = (Math.cos(heading) * travel) / steps, dy = (Math.sin(heading) * travel) / steps;
   let bumped = false, scraped = false;
-  const solid = (s: string) => s === 'building' || s === 'water';
+  const solid = (s: string) => s === 'building' || (s === 'water' && !mods.hover);
   // The edge of the map stops everyone, flying or not: past it there's nothing drawn.
   const blocked = (q: Vec2) => !insideWorld(index, q) || (!mods.fly && !mods.air && solid(surfaceAt(index, q)));
   // If we're already inside something solid (bad spawn, map overlap), let the scooter drive out.
@@ -94,6 +105,7 @@ export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index:
     const options = [{ x: pos.x + dx, y: pos.y }, { x: pos.x, y: pos.y + dy }]
       .filter(q => Math.hypot(q.x - pos.x, q.y - pos.y) > step * 0.35 && !blocked(q))
       .sort((a, b) => Math.hypot(b.x - pos.x, b.y - pos.y) - Math.hypot(a.x - pos.x, a.y - pos.y));
+    if (!options.length && cruise !== undefined) { heading += (steer < 0 ? -1 : 1) * EDGE_TURN * dt; break; }
     if (!options.length) { bumped = true; break; }
     pos.x = options[0].x; pos.y = options[0].y; scraped = true;
   }

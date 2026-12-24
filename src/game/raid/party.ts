@@ -1,7 +1,7 @@
 import { surfaceAt } from '../../map/spatial';
 import type { Vec2 } from '../../map/types';
 import { DEFAULT_SKILL, deflecting, newAbilities, noteStopped, dashing, pressDash, pressSkill, tickAbilities } from '../abilities';
-import { SURVIVAL_TIERS, TIERS, newArsenal, setTier, type ArsItem } from '../arsenal';
+import { TIERS, aloft, newArsenal, setTier, tierDef, type ArsItem } from '../arsenal';
 import type { Web } from '../battle/types';
 import { takeGift, type Body } from '../bosses';
 import { HIT_INVULN_SEC, START_GRACE_SEC, newField, stepEnemies, type EnemyField } from '../enemies';
@@ -76,7 +76,7 @@ export function dropPlayer(p: RaidParty, id: string): void { const x = p.players
 /** Nothing of theirs is left in the air (nobody would be stepping it). */
 function clearAir(x: PartyPlayer): void {
   const a = x.q.arsenal!, ab = x.q.abilities!;
-  a.shots = []; a.missileList = []; a.bombList = []; a.poofs = []; ab.bounces = []; ab.decoy = null;
+  a.shots = []; a.missileList = []; a.bombList = []; a.poofs = []; a.holeList = []; a.beam = 0; a.grab = null; a.jumping = a.wet = false; ab.bounces = []; ab.decoy = null;
 }
 
 /** Hands a player the shared lists (all of them, or the part that is theirs to step). */
@@ -144,7 +144,7 @@ export function stepParty(p: RaidParty, dt: number, env: QuestEnv, inputs: Recor
       own.enemies = parts.enemies[i]; own.bullets = parts.bullets[i]; own.melons = parts.melons[i]; own.rockets = parts.rockets[i]; own.mines = parts.mines[i]; own.mineBlasts = [];
       own.nextId = f.nextId; own.seed = f.seed;
       const vel = { x: Math.cos(x.heading) * x.speed, y: Math.sin(x.heading) * x.speed };
-      if (stepEnemies(own, dt, x.pos, vel, solid, hullAt(x.pos, x.heading), x.q.abilities, g, x.q.arsenal!.air.up, up.filter(y => y !== x).map(body)).hit) shot.add(x);
+      if (stepEnemies(own, dt, x.pos, vel, solid, hullAt(x.pos, x.heading), x.q.abilities, g, aloft(x.q.arsenal!), up.filter(y => y !== x).map(body)).hit) shot.add(x);
       f.nextId = own.nextId; f.seed = own.seed;
       for (const k of ['enemies', 'bullets', 'melons', 'rockets', 'mines', 'mineBlasts'] as const) (next[k] as unknown[]).push(...own[k]);
     });
@@ -202,14 +202,14 @@ export function stepParty(p: RaidParty, dt: number, env: QuestEnv, inputs: Recor
 function knockOut(x: PartyPlayer): void {
   const a = x.q.arsenal!;
   x.outSec = PARTY.outSec; x.q.over = false; x.fire = false; clearAir(x);
-  a.hearts = 0; a.stuckSec = 0; a.air = newFlight(); a.boosts = { armour: 0, speed: 0, rapid: 0 }; a.banner = null;
+  a.hearts = 0; a.stuckSec = 0; a.air = newFlight(); a.boosts = { armour: 0, speed: 0, rapid: 0 }; a.power = null; a.banner = null;
 }
 
 /** Back beside the nearest teammate still going, one vehicle below the team's best. */
 function comeBack(p: RaidParty, x: PartyPlayer, env: QuestEnv): void {
   const mates = p.players.filter(y => y !== x && !y.gone && y.outSec === 0).sort((a, b) => dist(a.pos, x.pos) - dist(b.pos, x.pos)), a = x.q.arsenal!;
   const best = mates.length ? Math.max(...mates.map(y => y.q.arsenal!.tier)) : a.tier;
-  setTier(a, Math.max(0, best - 1)); a.banner = null; a.hearts = SURVIVAL_TIERS[TIERS[a.tier]].hearts;
+  setTier(a, Math.max(0, best - 1)); a.banner = null; a.hearts = tierDef(a).hearts;
   if (mates.length) x.pos = around(env, mates[0].pos, 3).find(q => dist(q, mates[0].pos) >= 7) ?? { ...mates[0].pos };
   x.speed = 0; x.jump += 1; x.q.enemies!.invulnSec = PARTY.safeSec; x.q.over = false;
 }

@@ -1,3 +1,5 @@
+import { BALL } from '../game/arsenal';
+import type { BShot } from '../game/breakthrough';
 import { newField } from '../game/enemies';
 import type { Fx } from '../game/fx';
 import type { QuestEnv } from '../game/quests/types';
@@ -62,6 +64,7 @@ const between = <T extends At>(from: T | undefined, to: T, t: number): T => {
 /** `sec` later, along its way (or earlier: what has only just been fired waits at its start). */
 const along = <T extends At>(x: T, v: { x: number; y: number }, sec: number): T => ({ ...x, pos: { x: x.pos.x + v.x * sec, y: x.pos.y + v.y * sec } });
 const GOO_SPEED = 40, MISSILE_SPEED = 50;
+const shotVel = (x: BShot) => { const v = x.ball ? BALL.speed : GOO_SPEED; return { x: x.dir.x * v, y: x.dir.y * v }; };
 const KEEP = 12;
 /** After this long (a hidden tab), what happened isn't shown any more. */
 const STALE_MS = 1000;
@@ -109,7 +112,7 @@ export class RaidGuest {
       monsters: B.monsters.map(m => between(mo.get(m.id), m, t)), webs: A.webs, items: latest.v.items,
       // My own state is always the newest.
       players: B.players.map(p => {
-        const q = pl.get(p.id), move = { shots: (q ?? p).shots.map(x => along(x, { x: x.dir.x * GOO_SPEED, y: x.dir.y * GOO_SPEED }, sec)), missiles: (q ?? p).missiles.map(x => along(x, { x: x.dir.x * MISSILE_SPEED, y: x.dir.y * MISSILE_SPEED }, sec)) };
+        const q = pl.get(p.id), move = { shots: (q ?? p).shots.map(x => along(x, shotVel(x), sec)), missiles: (q ?? p).missiles.map(x => along(x, { x: x.dir.x * MISSILE_SPEED, y: x.dir.y * MISSILE_SPEED }, sec)) };
         if (p.id === this.me && me) return { ...me, ...move };
         return { ...between(q, p, t), ...move, heading: q ? q.heading + Math.atan2(Math.sin(p.heading - q.heading), Math.cos(p.heading - q.heading)) * t : p.heading };
       }),

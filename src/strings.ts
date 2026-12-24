@@ -69,8 +69,8 @@ export const STRINGS = {
   /** The solo fighting games: like `fightHint` and `fightFollowHint`, plus the dash and the skill (matches with friends have neither). */
   soloFightHint: 'Arrows / WASD point where to go · hold Space to fire plasma · Z = dash · C = skill · V = switch view · M = sound · B = music',
   soloFightFollowHint: '↑ go · ↓ brake · ← → steer · hold Space to fire plasma · Z = dash · C = skill · V = switch view · M = sound · B = music',
-  survivalHint: 'Arrows / WASD point where to go · hold Space to fire · X = missile / bomb (hold X to switch) · Z = dash · C = skill · V = switch view · M = sound · B = music',
-  survivalFollowHint: '↑ go · ↓ brake · ← → steer · hold Space to fire · X = missile / bomb (hold to switch) · Z = dash · C = skill · V = switch view · M = sound · B = music',
+  survivalHint: 'Arrows / WASD point where to go · hold Space to fire · X = missile / bomb / black hole (hold X to switch) · Z = dash · C = skill · V = switch view · M = sound · B = music',
+  survivalFollowHint: '↑ go · ↓ brake · ← → steer · hold Space to fire · X = missile / bomb / black hole (hold to switch) · Z = dash · C = skill · V = switch view · M = sound · B = music',
   fightFollowHint: '↑ go · ↓ brake · ← → steer · hold Space to fire plasma · V = switch view · M = sound · B = music',
   questClassic: 'Classic',
   questClassicBlurb: 'One pickup, one drop. The original.',
@@ -239,7 +239,7 @@ export const STRINGS = {
   btContinue: (stage: number, place: string) => `Continue: stage ${stage} · ${place}`,
   btFlag: 'the flag',
   /** A boss's name on its health bar, and what falls when it does. */
-  flying: '🚁 Take off! Everything comes after you',
+  flying: { heli: '🚁 Take off! Everything comes after you', jet: '✈️ Jet! Dash to drop bombs', ufo: '🛸 UFO! Fly over small enemies to throw them' },
   bossName: { fortress: 'The Fortress', airship: 'The Airship', hq: 'The headquarters' },
   questRaid: 'Destroy the HQ',
   questRaidBlurb: 'Attack! Take out the outposts for better rides, then blow up the headquarters.',
@@ -274,6 +274,9 @@ export const STRINGS = {
   btBest: (stages: number, zaps: number) => `Best run: ${stages} ${stages === 1 ? 'stage' : 'stages'} · ${zaps} zapped`,
   btNewRun: 'New run',
   btPick: 'Pick your vehicle',
+  /** The sci-fi weapons, as you pick them up. */
+  weaponName: { laser: '🔆 Laser!', tesla: '⚡ Tesla gun!', drones: '🛰️ Drones!', holes: '🌀 Black hole' },
+  specialIcon: { missiles: '🚀', bombs: '💣', holes: '🌀' },
   skillPick: 'Pick a skill',
   skillName: { deflect: '🪞 Deflect', emp: '⚡ EMP', decoy: '🎭 Decoy' },
   /** Survival: you drove over a skill disc. */

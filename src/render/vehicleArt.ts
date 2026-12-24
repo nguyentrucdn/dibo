@@ -81,3 +81,54 @@ export const COPTER_SVG = open + grad('body', '#ffcc80', '#ff7a1a', '#b84a00') +
 export const ROTOR_SVG = open + '</defs>' +
   [0, 90].map(a => `<rect x="4" y="60" width="120" height="8" rx="4" fill="#37474f" opacity="0.82" transform="rotate(${a} 64 64)"/><path d="M6 64 L18 64 M110 64 L122 64" stroke="#fff" stroke-width="5" transform="rotate(${a} 64 64)"/>`).join('') +
   '<circle cx="64" cy="64" r="62" fill="#90a4ae" opacity="0.13"/><circle cx="64" cy="64" r="6" fill="#eceff1" stroke="#14191c" stroke-width="2"/></svg>';
+
+/** Your jet, facing +x: a slim orange-and-white dart with swept wings. */
+export const JET_SVG = open + grad('body', '#ffcc80', '#ff7a1a', '#b84a00') + glass + '</defs>' +
+  '<path d="M70 54 L34 8 L22 8 L36 56 Z M70 74 L34 120 L22 120 L36 72 Z" fill="url(#body)" stroke="#7a3200" stroke-width="3.5" stroke-linejoin="round"/>' +
+  '<path d="M46 26 L38 16 L30 16 L38 34 Z M46 102 L38 112 L30 112 L38 94 Z" fill="#fff"/>' +
+  '<path d="M28 56 L12 38 L4 38 L10 60 Z M28 72 L12 90 L4 90 L10 68 Z" fill="#fff" stroke="#7a3200" stroke-width="3" stroke-linejoin="round"/>' +
+  '<path d="M124 64 Q104 50 74 51 L14 54 L8 64 L14 74 L74 77 Q104 78 124 64 Z" fill="#fafafa" stroke="#7a3200" stroke-width="4" stroke-linejoin="round"/>' +
+  '<path d="M124 64 Q114 56 102 53 L102 75 Q114 72 124 64 Z" fill="#ff7a1a"/><path d="M70 58 Q84 55 96 64 Q84 73 70 70 Q64 64 70 58 Z" fill="url(#glass)" stroke="#263238" stroke-width="3"/>' +
+  '<rect x="4" y="57" width="10" height="14" rx="3" fill="#37474f" stroke="#14191c" stroke-width="2.5"/><path d="M20 64 L58 64" stroke="#ff7a1a" stroke-width="4" stroke-linecap="round"/></svg>';
+
+/** The Starfighter: a dark blue wedge with two long guns and three glowing engines. */
+export const STAR_SVG = open + grad('body', '#b3c7ff', '#3d5afe', '#1a237e') + glass + '</defs>' +
+  '<rect x="52" y="13" width="62" height="7" rx="3" fill="#90a4ae" stroke="#14191c" stroke-width="2.5"/><rect x="52" y="108" width="62" height="7" rx="3" fill="#90a4ae" stroke="#14191c" stroke-width="2.5"/>' +
+  '<path d="M112 13 h8 v7 h-8 Z M112 108 h8 v7 h-8 Z" fill="#76ff03"/>' +
+  '<path d="M92 56 L64 8 L30 8 L16 34 L22 58 Z M92 72 L64 120 L30 120 L16 94 L22 70 Z" fill="url(#body)" stroke="#0d1445" stroke-width="4" stroke-linejoin="round"/>' +
+  '<path d="M60 16 L36 16 L28 30 L66 30 Z M60 112 L36 112 L28 98 L66 98 Z" fill="#ff7a1a"/>' +
+  '<path d="M122 64 L92 50 L20 48 L12 64 L20 80 L92 78 Z" fill="url(#body)" stroke="#0d1445" stroke-width="4" stroke-linejoin="round"/>' +
+  '<path d="M66 56 L90 56 L104 64 L90 72 L66 72 Q60 64 66 56 Z" fill="url(#glass)" stroke="#0d1445" stroke-width="3"/>' +
+  '<circle cx="15" cy="42" r="6" fill="#18ffff" stroke="#0d1445" stroke-width="3"/><circle cx="12" cy="64" r="7" fill="#18ffff" stroke="#0d1445" stroke-width="3"/><circle cx="15" cy="86" r="6" fill="#18ffff" stroke="#0d1445" stroke-width="3"/></svg>';
+
+/** Your UFO: a silver saucer with a ring of lights and a green dome. */
+export const UFO_SVG = open + grad('body', '#ffffff', '#b0bec5', '#607d8b') + grad('dome', '#e8ffd9', '#76ff03', '#2e7d32') + '</defs>' +
+  '<circle cx="64" cy="64" r="58" fill="url(#body)" stroke="#263238" stroke-width="4"/><circle cx="64" cy="64" r="43" fill="none" stroke="#546e7a" stroke-width="3"/>' +
+  Array.from({ length: 10 }, (_, i) => { const a = (i * Math.PI) / 5; return `<circle cx="${(64 + 50.5 * Math.cos(a)).toFixed(1)}" cy="${(64 + 50.5 * Math.sin(a)).toFixed(1)}" r="5" fill="${i % 2 ? '#ff7a1a' : '#ffee58'}" stroke="#263238" stroke-width="2"/>`; }).join('') +
+  '<circle cx="64" cy="64" r="26" fill="url(#dome)" stroke="#1b5e20" stroke-width="4"/><ellipse cx="56" cy="54" rx="9" ry="6" fill="#fff" opacity="0.8"/><path d="M96 56 L108 64 L96 72 Z" fill="#ff7a1a" stroke="#263238" stroke-width="2.5" stroke-linejoin="round"/></svg>';
+
+/** The Hoverbike: a long low bike with no wheels, glowing pads and a rider. */
+export const HOVERBIKE_SVG = open + grad('body', '#b2ebf2', '#00acc1', '#006064') + glass + '</defs>' +
+  '<rect x="80" y="38" width="30" height="13" rx="6" fill="#18ffff" stroke="#00363a" stroke-width="3"/><rect x="80" y="77" width="30" height="13" rx="6" fill="#18ffff" stroke="#00363a" stroke-width="3"/>' +
+  '<rect x="10" y="40" width="30" height="13" rx="6" fill="#18ffff" stroke="#00363a" stroke-width="3"/><rect x="10" y="75" width="30" height="13" rx="6" fill="#18ffff" stroke="#00363a" stroke-width="3"/>' +
+  '<path d="M124 64 L100 50 L58 54 L30 46 L8 54 L8 74 L30 82 L58 74 L100 78 Z" fill="url(#body)" stroke="#00363a" stroke-width="4" stroke-linejoin="round"/>' +
+  '<path d="M124 64 L104 55 L104 73 Z" fill="#fffde7" stroke="#00363a" stroke-width="2"/><path d="M84 44 L84 84" stroke="#263238" stroke-width="6" stroke-linecap="round"/>' +
+  '<path d="M40 48 Q60 42 74 50 L84 46 M40 80 Q60 86 74 78 L84 82" stroke="#ff7a1a" stroke-width="9" stroke-linecap="round" fill="none"/>' +
+  '<ellipse cx="50" cy="64" rx="17" ry="19" fill="#ff7a1a" stroke="#7a3200" stroke-width="3.5"/><circle cx="60" cy="64" r="13" fill="#eceff1" stroke="#263238" stroke-width="3.5"/><path d="M64 54 Q74 64 64 74 Z" fill="url(#glass)" stroke="#263238" stroke-width="2"/></svg>';
+
+/** The Mech, from above: broad shoulders, two gun arms and a glass cockpit (its feet are drawn as it walks). */
+export const MECH_SVG = open + grad('body', '#ffe082', '#f9a825', '#a05a00') + glass + '</defs>' +
+  '<rect x="52" y="8" width="66" height="13" rx="4" fill="#455a64" stroke="#14191c" stroke-width="3"/><rect x="52" y="107" width="66" height="13" rx="4" fill="#455a64" stroke="#14191c" stroke-width="3"/><path d="M108 10 v9 M108 109 v9" stroke="#76ff03" stroke-width="5"/>' +
+  '<rect x="26" y="2" width="44" height="30" rx="9" fill="url(#body)" stroke="#4e2c00" stroke-width="4"/><rect x="26" y="96" width="44" height="30" rx="9" fill="url(#body)" stroke="#4e2c00" stroke-width="4"/>' +
+  '<path d="M34 28 L82 32 L96 48 L96 80 L82 96 L34 100 L18 84 L18 44 Z" fill="url(#body)" stroke="#4e2c00" stroke-width="4.5" stroke-linejoin="round"/>' +
+  '<path d="M66 44 L84 44 L92 54 L92 74 L84 84 L66 84 Q58 64 66 44 Z" fill="url(#glass)" stroke="#263238" stroke-width="3.5"/>' +
+  '<rect x="22" y="46" width="24" height="14" rx="3" fill="#455a64" stroke="#14191c" stroke-width="2.5"/><rect x="22" y="68" width="24" height="14" rx="3" fill="#455a64" stroke="#14191c" stroke-width="2.5"/>' +
+  '<path d="M34 9 L46 25 M46 9 L58 25 M34 103 L46 119 M46 103 L58 119" stroke="#263238" stroke-width="5"/></svg>';
+
+/** The Hover tank: a smooth violet shell on two glowing skirts, with a wide plasma cannon. */
+export const HOVERTANK_SVG = open + grad('body', '#d1c4e9', '#7e57c2', '#311b92') + grad('tur', '#ede7f6', '#9575cd', '#4527a0') + '</defs>' +
+  '<path d="M18 18 L106 18 L118 30 L106 38 L18 38 L8 28 Z M18 110 L106 110 L118 98 L106 90 L18 90 L8 100 Z" fill="#18ffff" stroke="#1a0a4a" stroke-width="4" stroke-linejoin="round"/>' +
+  '<path d="M12 40 L28 26 L98 26 L122 52 L122 76 L98 102 L28 102 L12 88 Z" fill="url(#body)" stroke="#1a0a4a" stroke-width="4.5" stroke-linejoin="round"/>' +
+  '<path d="M100 36 L114 52 L114 76 L100 92" fill="none" stroke="#fff" stroke-width="3" opacity="0.6"/><path d="M20 48 L20 80" stroke="#18ffff" stroke-width="6" stroke-linecap="round"/>' +
+  '<rect x="72" y="55" width="52" height="18" rx="7" fill="#37474f" stroke="#0a0a14" stroke-width="3.5"/><rect x="112" y="51" width="13" height="26" rx="5" fill="#ea80fc" stroke="#1a0a4a" stroke-width="3"/>' +
+  '<circle cx="58" cy="64" r="25" fill="url(#tur)" stroke="#1a0a4a" stroke-width="4"/><circle cx="54" cy="64" r="10" fill="#ea80fc" stroke="#1a0a4a" stroke-width="3"/></svg>';

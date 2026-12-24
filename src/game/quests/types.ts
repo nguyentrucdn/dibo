@@ -133,7 +133,7 @@ export interface QuestDef {
   /** Crashes and chaos cost no seconds (races time real driving). */
   noTimePenalties?: boolean;
   /** Driving changes for this quest (multiplied with the weather's). */
-  mods?(q: QuestState): { speedMul: number; grip: number; /** You're flying; `glide`: by itself, to there. */ air?: boolean; glide?: Vec2 | null };
+  mods?(q: QuestState): { speedMul: number; grip: number; /** You're flying; `glide`: by itself, to there. */ air?: boolean; glide?: Vec2 | null; /** How it flies. */ fly?: { cruise?: number; turn?: number; accel?: number }; hover?: boolean };
   /** Arriving anywhere doesn't count yet. */
   locked?(q: QuestState): boolean;
   /** Stop radius in metres (default ARRIVE_M). */

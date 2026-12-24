@@ -118,8 +118,8 @@ describe('Destroy the HQ: on the way', () => {
   });
   it('flight discs only once an outpost has fallen', () => {
     let s = fresh(); const start = { ...s.vehicle.pos }; s.quest.arsenal!.air.nextIn = 0;
-    s = run(s, 1, () => at(s, start)); expect(s.quest.arsenal!.items.some(i => i.kind === 'fly')).toBe(false);
-    s = fell(s, 0); s = run(s, 1, () => at(s, start)); expect(s.quest.arsenal!.items.some(i => i.kind === 'fly')).toBe(true);
+    s = run(s, 1, () => at(s, start)); expect(s.quest.arsenal!.items.some(i => ['fly', 'jet', 'ufo'].includes(i.kind))).toBe(false);
+    s = fell(s, 0); s = run(s, 1, () => at(s, start)); expect(s.quest.arsenal!.items.some(i => ['fly', 'jet', 'ufo'].includes(i.kind))).toBe(true);
   });
 });
 

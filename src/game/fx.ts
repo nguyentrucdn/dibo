@@ -20,6 +20,15 @@ export type Fx =
   /** Survival: a missile or bomb went off (`r`: blast radius, m), and a missile was launched. */
   | { k: 'blast'; pos: Vec2; r: number }
   | { k: 'launch'; pos: Vec2; dir: number }
+  /** The laser burning (`pos`: its end), Tesla's lightning (`pts`: along whom), a drone's shot, and a black hole opening. */
+  | { k: 'beam'; pos: Vec2; dir: number }
+  | { k: 'arc'; pos: Vec2; pts: Vec2[]; hit: boolean }
+  | { k: 'droneShot'; pos: Vec2; dir: number }
+  | { k: 'holeOpen'; pos: Vec2 }
+  /** The UFO's beam picks something up. */
+  | { k: 'lift'; pos: Vec2 }
+  /** The Mech lands from a jump. */
+  | { k: 'stomp'; pos: Vec2 }
   /** Your goo hit a building (`dir`: the way it was flying). */
   | { k: 'splash'; pos: Vec2; dir: number }
   /** A Rammer starts to rev, and hits something (you, a wall). */

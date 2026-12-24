@@ -25,6 +25,8 @@ export type StreetCtx = {
   ab?: Abilities;
   /** You're flying: they take off too. */
   air?: boolean;
+  /** Webs don't hold your ride. */
+  skims?: boolean;
   /** Still in the moment of safety after a hit. */
   safe(): boolean;
   /** Lose a heart (and start that moment). */
@@ -136,7 +138,7 @@ export const monsterAt = (s: Street, p: Vec2): StreetMonster | undefined =>
 export function stepStreetMonsters(s: Street, dt: number, env: QuestEnv, c: StreetCtx): void {
   const g = roadGraph(env.map), { ab } = c, body = hullAt(c.pos, c.heading);
   s.stuckSec = Math.max(0, s.stuckSec - dt);
-  s.webs = flyWebs(s.webs, dt, env, w => webCaught(w, bodyWithin(c, w, WEB_HIT_R) ? c : undefined, ab, () => { s.stuckSec = STUCK_SEC; }), c.air);
+  s.webs = flyWebs(s.webs, dt, env, w => webCaught(w, !c.skims && bodyWithin(c, w, WEB_HIT_R) ? c : undefined, ab, () => { s.stuckSec = STUCK_SEC; }), c.air);
   for (const m of [...s.monsters]) {
     if (!s.monsters.includes(m)) continue;   // a blast got it earlier in this step
     if (m.idle) continue;

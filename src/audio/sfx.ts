@@ -5,7 +5,7 @@
 export type SfxName =
   | 'turret' | 'mortar' | 'whistle' | 'blast' | 'pew' | 'railCharge' | 'rail' | 'zapCharge' | 'zap'
   | 'plasma' | 'pop' | 'boom' | 'clank' | 'shield' | 'ding' | 'pickup' | 'beep' | 'fanfare' | 'sad'
-  | 'deliver' | 'count' | 'go' | 'woof' | 'bump' | 'launch' | 'dash' | 'emp' | 'decoy' | 'slam' | 'rev' | 'hiss' | 'hum' | 'clonk';
+  | 'deliver' | 'count' | 'go' | 'woof' | 'bump' | 'launch' | 'dash' | 'emp' | 'decoy' | 'slam' | 'rev' | 'hiss' | 'hum' | 'clonk' | 'laser' | 'tesla' | 'hole';
 
 /** At most this many copies of one sound play at once (16 turrets must not become a wall of noise). */
 export const MAX_VOICES = 3;
@@ -150,6 +150,15 @@ export class Sfx {
       case 'zapCharge':   // electric hum
         this.tone(ctx, 'sawtooth', 60, 90, t, 1.2, 0.06 * v); this.tone(ctx, 'square', 120, 180, t, 1.2, 0.03 * v);
         return 1.2;
+      case 'laser':       // the beam, a buzz that joins up while you hold it
+        this.tone(ctx, 'sawtooth', 620, 580, t, 0.16, 0.07 * v); this.tone(ctx, 'sine', 1240, 1180, t, 0.16, 0.06 * v);
+        return 0.13;
+      case 'tesla':       // a crackle
+        this.noise(ctx, 'bandpass', 4200, 1800, t, 0.16, 0.35 * v); this.tone(ctx, 'sawtooth', 160, 70, t, 0.14, 0.14 * v);
+        return 0.16;
+      case 'hole':        // the black hole: a deep swell, sucked upwards at the end
+        this.tone(ctx, 'sine', 45, 120, t, 1.5, 0.6 * v); this.noise(ctx, 'bandpass', 200, 2600, t, 1.5, 0.12 * v);
+        return 1.5;
       case 'zap':         // the arc
         this.noise(ctx, 'bandpass', 3500, 1200, t, 0.5, 0.45 * v); this.tone(ctx, 'sawtooth', 110, 55, t, 0.5, 0.2 * v);
         return 0.5;

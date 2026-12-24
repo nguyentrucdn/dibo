@@ -15,7 +15,7 @@ A casual browser game: deliver food, race and fight cartoon monsters on the real
 
 **Battle**
 - **Defend the castle**: keep 4 waves of monsters off the walls.
-- **Survival**: start on a scooter, collect weapons, skills and better rides, and last as long as you can.
+- **Survival**: start on a scooter, collect weapons (even lasers and black holes), skills and better rides (from a car to a hover tank or a Starfighter), and last as long as you can.
 - **Breakthrough**: fight your way across the city to the flag, then on to the next city.
 - **Destroy the HQ**: take out the outposts, then blow up the headquarters.
 
@@ -51,10 +51,10 @@ Hold a drive key longer to go faster.
 | Key | What it does | Where |
 |---|---|---|
 | Space (hold) | Fire | All battle modes |
-| Z | Dash | All battle modes, except castle matches with friends |
+| Z | Dash (a jet also drops bombs, a Mech jumps and slams the ground) | All battle modes, except castle matches with friends |
 | C | Use your skill | Same as Z |
-| X (tap) | Fire a missile or drop a bomb | Survival, Destroy the HQ |
-| X (hold) | Switch between missiles and bombs | Survival, Destroy the HQ |
+| X (tap) | Fire a missile, drop a bomb or throw a black hole | Survival, Destroy the HQ |
+| X (hold) | Switch between them | Survival, Destroy the HQ |
 
 When you play as an attacker in *Defenders vs attackers*, Space uses your skill.
 
