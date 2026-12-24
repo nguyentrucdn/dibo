@@ -24,7 +24,9 @@ import { clonks, hurtStreetMonster, monsterAt, type StreetCtx, type StreetMonste
 export type TierId = 'scooter' | 'car' | 'ifv' | 'mbt' | 'gunship';
 export const TIERS: TierId[] = ['scooter', 'car', 'ifv', 'mbt', 'gunship'];
 export type TierDef = { name: string; /** 'a' or 'an', for the drop-back banner (an IFV, an MBT). */ article: string; hearts: number; speed: number; power: number; fireMul: number; crushTier: number;
-  /** Glides over water; and over mines and webs too; its dash is a jump that slams down; it shoots plasma balls. */ hovers?: true; skims?: true; stomps?: true; balls?: true };
+  /** Glides over water; and over mines and webs too; its dash is a jump that slams down; it shoots plasma balls. */ hovers?: true; skims?: true; stomps?: true; balls?: true;
+  /** 3D Survival's aircraft: how it flies, what it can do besides shoot, and where its guns are (m to each side). */ fly?: { speed: number; cruise?: number; turn?: number; accel?: number }; craft?: Craft; guns?: number[]; look?: SkyLook };
+export type SkyLook = 'heli' | 'jet' | 'racer' | 'star' | 'stealth' | 'nova' | 'saucer';
 export const SURVIVAL_TIERS: Record<TierId, TierDef> = {
   scooter: { name: 'Scooter', article: 'a', hearts: 3, speed: 1.25, power: 1, fireMul: 0.8, crushTier: 0 },
   car: { name: 'Car', article: 'a', hearts: 4, speed: 1.15, power: 1, fireMul: 1, crushTier: 0 },
@@ -40,11 +42,29 @@ export const SCIFI_TIERS: Partial<Record<TierId, TierDef>> = {
   mbt: { name: 'Hover tank', article: 'a', hearts: 9, speed: 0.75, power: 3, fireMul: 1.4, crushTier: 0, hovers: true, balls: true },
   gunship: { name: 'Starfighter', article: 'a', hearts: 5, speed: CRAFT.star.speed, power: 2, fireMul: 0.9, crushTier: 0 },
 };
+const air = (look: SkyLook, name: string, hearts: number, power: number, fireMul: number, craft: Craft, guns: number[], fly: NonNullable<TierDef['fly']>): TierDef => ({ look, name, article: 'a', hearts, power, fireMul, craft, guns, fly, speed: fly.speed, crushTier: 0 });
+/**
+ * 3D Survival's ladder: a helicopter, then at each step one of two aircraft (the second is the 🌟 disc). The Jet drops
+ * bombs through a dash, the Racer turns on the spot, and the Saucer grabs small enemies and throws them.
+ */
+export const SKY_RIDES: [TierDef, TierDef?][] = [
+  [air('heli', 'Helicopter', 4, 1, 0.8, 'heli', [0], { speed: 1.2, turn: 0.9, accel: 1.8 })],
+  [air('jet', 'Jet', 4, 1, 0.7, 'jet', [0], { speed: 1.55, cruise: 0.6, turn: 0.7, accel: 2.2 }), air('racer', 'Racer', 4, 1, 0.55, 'star', [0], { speed: 1.35, cruise: 0.45, turn: 1.15, accel: 2.2 })],
+  [air('star', 'Starfighter', 5, 1, 0.8, 'star', [-1.6, 1.6], { speed: 1.5, cruise: 0.6, turn: 0.8, accel: 2 }), air('stealth', 'Stealth wing', 5, 2, 0.75, 'star', [0], { speed: 1.75, cruise: 0.6, turn: 0.8, accel: 2.4 })],
+  [air('nova', 'Nova', 7, 2, 0.75, 'star', [-2, 2], { speed: 1.65, cruise: 0.5, turn: 0.95, accel: 3 }), air('saucer', 'Saucer', 7, 3, 0.7, 'ufo', [0], { speed: 1.4, turn: 2.2, accel: 4 })],
+];
+/** Its upgrades come sooner: the first after this long, then the next ones. */
+export const SKY_FIRST_UPGRADE_SEC = 25, SKY_UPGRADE_SEC = 60;
+/** The top step of your ladder. */
+export const topTier = (a: Pick<Arsenal, 'sky'>): number => (a.sky ? SKY_RIDES : TIERS).length - 1;
+/** Seconds at this step before the next upgrade comes. */
+export const upgradeAfter = (a: Pick<Arsenal, 'sky' | 'tier'>): number => (a.sky ? (a.tier ? SKY_UPGRADE_SEC : SKY_FIRST_UPGRADE_SEC) : a.tier ? UPGRADE_AFTER_SEC : FIRST_UPGRADE_SEC);
+
 /** The ride on a step of the ladder, if there is one. */
-export const rideAt = (tier: number, scifi: boolean): TierDef | undefined => (TIERS[tier] ? (scifi ? SCIFI_TIERS[TIERS[tier]] : SURVIVAL_TIERS[TIERS[tier]]) : undefined);
+export const rideAt = (tier: number, scifi: boolean, sky?: true): TierDef | undefined => (sky ? SKY_RIDES[tier]?.[scifi ? 1 : 0] : TIERS[tier] ? (scifi ? SCIFI_TIERS[TIERS[tier]] : SURVIVAL_TIERS[TIERS[tier]]) : undefined);
 /** Nothing in it for you: a swap disc you've used, or one with nothing to swap (the others may still want it). */
 export const spent = (a: Pick<Arsenal, 'tier' | 'swapped'>, it: ArsItem): boolean => it.kind === 'swap' && (!hasScifi(a.tier) || a.swapped === it.id);
-export const hasScifi = (tier: number): boolean => !!SCIFI_TIERS[TIERS[tier]];
+export const hasScifi = (tier: number, sky?: true): boolean => !!rideAt(tier, true, sky);
 
 export type ArsItemKind = 'repair' | 'weapon' | 'missiles' | 'bombs' | 'armour' | 'speed' | 'rapid' | 'upgrade' | 'scifi' | 'swap' | FlyKind | WeaponKind | SkillId;
 /** `pair`: two to choose from; taking one takes the other away. */
@@ -59,8 +79,8 @@ export type Grab = { e?: number; m?: number; sec: number; at: Vec2; to?: Vec2 };
 export type Arsenal = {
   /** Index into TIERS. */
   tier: number; hearts: number; gun: number;
-  /** 3D Survival: this is the only ride there is, so the last heart ends the run. */
-  only?: true;
+  /** 3D Survival: you climb SKY_RIDES instead, always in the air. */
+  sky?: true;
   /** Which steps of the ladder you have the sci-fi ride on. */
   scifi: boolean[];
   /** The swap disc you used last (each is for once). */
@@ -111,9 +131,9 @@ export function rollItem(r: number): ArsItemKind {
   return DROP_WEIGHTS[DROP_WEIGHTS.length - 1][0];
 }
 
-export const tierDef = (a: Pick<Arsenal, 'tier' | 'scifi'>): TierDef => (a.scifi[a.tier] && SCIFI_TIERS[TIERS[a.tier]]) || SURVIVAL_TIERS[TIERS[a.tier]];
+export const tierDef = (a: Pick<Arsenal, 'tier' | 'scifi' | 'sky'>): TierDef => (a.sky ? rideAt(a.tier, !!a.scifi[a.tier], true) ?? SKY_RIDES[a.tier][0] : a.scifi[a.tier] && SCIFI_TIERS[TIERS[a.tier]]) || SURVIVAL_TIERS[TIERS[a.tier]];
 /** What you're flying, if you are. */
-export const craftOf = (a: Pick<Arsenal, 'tier' | 'scifi' | 'air'>): Craft | null => (!a.air.up || a.air.hop ? null : TIERS[a.tier] === 'gunship' ? (a.scifi[a.tier] ? 'star' : 'heli') : a.air.craft);
+export const craftOf = (a: Pick<Arsenal, 'tier' | 'scifi' | 'air' | 'sky'>): Craft | null => (!a.air.up || a.air.hop ? null : a.sky ? tierDef(a).craft! : TIERS[a.tier] === 'gunship' ? (a.scifi[a.tier] ? 'star' : 'heli') : a.air.craft);
 
 export const newArsenal = (seed: number): Arsenal => ({
   tier: 0, scifi: [], swapped: 0, grab: null, grabCd: 0, carpet: 0, wet: false, jumping: false, hearts: SURVIVAL_TIERS.scooter.hearts, gun: 1, missiles: 0, bombs: 0, holes: 0, special: 'missiles',
@@ -127,8 +147,8 @@ export const newArsenal = (seed: number): Arsenal => ({
 /** Move to `tier` with full hearts and a fresh 75 s clock; the banner says whether it was up or down. `scifi`: up to its sci-fi ride. */
 export function setTier(a: Arsenal, tier: number, scifi = false): void {
   const from = tierDef(a), up = tier > a.tier;
-  a.tier = Math.max(0, Math.min(TIERS.length - 1, tier));
-  if (up) a.scifi = TIERS.map((_, i) => (i === a.tier ? scifi && hasScifi(i) : !!a.scifi[i]));
+  a.tier = Math.max(0, Math.min(topTier(a), tier));
+  if (up) a.scifi = TIERS.map((_, i) => (i === a.tier ? scifi && hasScifi(i, a.sky) : !!a.scifi[i]));
   const to = tierDef(a);
   a.hearts = to.hearts; a.tierSec = 0;
   a.banner = { text: up ? `${to.name}!` : `Lost the ${from.name} — back to ${to.article} ${to.name}`, sec: BANNER_SEC };
@@ -139,7 +159,7 @@ export function hurtArsenal(a: Arsenal, pos: Vec2): 'ok' | 'dropped' | 'dead' {
   if (a.boosts.armour > 0) { pushFx(a.fx, { k: 'block', pos: { ...pos } }); return 'ok'; }
   a.hearts = Math.max(0, a.hearts - 1);
   if (a.hearts > 0) return 'ok';
-  if (a.tier === 0 || a.only) return 'dead';
+  if (a.tier === 0) return 'dead';
   setTier(a, a.tier - 1);
   return 'dropped';
 }
@@ -150,8 +170,8 @@ export function pickUp(a: Arsenal, kind: Exclude<ArsItemKind, SkillId>): void {
     case 'weapon': a.gun = Math.min(GUN_MAX, a.gun + 1); break;
     case 'missiles': a.missiles = Math.min(AMMO_CAP, a.missiles + AMMO_PER_ITEM); break;
     case 'bombs': a.bombs = Math.min(AMMO_CAP, a.bombs + AMMO_PER_ITEM); break;
-    case 'upgrade': if (a.tier < TIERS.length - 1) setTier(a, a.tier + 1); break;
-    case 'scifi': if (a.tier < TIERS.length - 1) setTier(a, a.tier + 1, true); break;
+    case 'upgrade': if (a.tier < topTier(a)) setTier(a, a.tier + 1); break;
+    case 'scifi': if (a.tier < topTier(a)) setTier(a, a.tier + 1, true); break;
     case 'swap':
       a.scifi = TIERS.map((_, i) => (i === a.tier ? !a.scifi[i] && hasScifi(i) : !!a.scifi[i]));
       a.hearts = Math.min(a.hearts, tierDef(a).hearts); a.banner = { text: `${tierDef(a).name}!`, sec: BANNER_SEC };
@@ -177,11 +197,11 @@ export function tickBoosts(a: Arsenal, dt: number): void {
 /** Driving: the tier's speed, ×1.4 while the speed boost lasts. */
 export const arsenalMods = (a: Arsenal) => {
   const craft = craftOf(a), t = tierDef(a);
-  return { speedMul: (craft ? CRAFT[craft].speed : t.speed) * (a.boosts.speed > 0 ? SPEED_BOOST : 1), grip: 1, air: a.air.up, glide: a.air.glide, ...(craft ? { fly: CRAFT[craft] } : t.hovers ? { hover: true } : {}) };
+  return { speedMul: (craft ? (t.fly ?? CRAFT[craft]).speed : t.speed) * (a.boosts.speed > 0 ? SPEED_BOOST : 1), grip: 1, air: a.air.up, glide: a.air.glide, ...(craft ? { fly: t.fly ?? CRAFT[craft] } : t.hovers ? { hover: true } : {}) };
 };
 /** In the air, or out over water. */
 export const aloft = (a: Pick<Arsenal, 'air' | 'wet'>) => a.air.up || a.wet;
-export const isGunship = (a: Arsenal) => TIERS[a.tier] === 'gunship';
+export const isGunship = (a: Arsenal) => !!a.sky || TIERS[a.tier] === 'gunship';
 /** What you drive over at speed (nothing from the air). */
 export const crushTier = (a: Arsenal) => (a.air.up ? 0 : tierDef(a).crushTier);
 
@@ -294,7 +314,7 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
     for (let i = 0; i < n; i++) {
       const ang = ctx.heading + (i - (n - 1) / 2) * SPREAD, dir = { x: Math.cos(ang), y: Math.sin(ang) };
       // The Starfighter has a gun under each wing.
-      for (const o of craftOf(a) === 'star' ? [-2.5, 2.5] : [0])
+      for (const o of t.guns ?? (craftOf(a) === 'star' ? [-2.5, 2.5] : [0]))
         a.shots.push({ pos: { x: ctx.pos.x + dir.x * MUZZLE_M - dir.y * o, y: ctx.pos.y + dir.y * MUZZLE_M + dir.x * o }, dir, leftM: SHOT_RANGE_M, power: t.power * (balls ? BALL.power : 1), big: a.gun >= 4, flownM: 0, ...(balls ? { ball: true as const } : {}) });
     }
     a.fireCd = cooldownFor(a.gun) * t.fireMul * (balls ? BALL.every : 1) * (a.boosts.rapid > 0 ? 0.5 : 1);

@@ -1,26 +1,32 @@
-import { SCIFI_TIERS, TIERS } from '../arsenal';
+import { SKY_RIDES } from '../arsenal';
 import { STRINGS } from '../../strings';
 import { startSurvival, survival } from './survival';
 import type { QuestDef } from './types';
 
+const START_SHOOTERS = 3;
+
 /**
- * 3D Survival: Survival from the cockpit of a Starfighter, drawn in 3D (scenes/SkyScene). The rules, enemies, items and
- * score are Survival's; you fly all the way, with one set of hearts and no other ride to go up or drop back to.
+ * 3D Survival: Survival in the air, drawn in 3D (scenes/SkyScene). The rules, enemies, items and score are Survival's,
+ * but its ladder is of aircraft: from a helicopter up to a spaceship (arsenal's SKY_RIDES), never touching the ground.
  */
 export const sky: QuestDef = {
   ...survival,
   kind: 'sky',
   start(env, seed) {
-    const r = startSurvival(env, seed, 6), a = r.quest.arsenal!;
+    const r = startSurvival(env, seed, START_SHOOTERS), a = r.quest.arsenal!;
     r.quest.kind = 'sky';
-    a.only = true; r.quest.enemies!.leads = true;
-    a.tier = TIERS.indexOf('gunship'); a.scifi = TIERS.map((_, i) => i === a.tier);
-    a.hearts = r.quest.counters.hearts = SCIFI_TIERS.gunship!.hearts;
+    a.sky = true;
+    a.hearts = r.quest.counters.hearts = SKY_RIDES[0][0].hearts;
     a.air.up = true;
     return r;
   },
+  tick(q, dt, env, ctx) {
+    // They only aim ahead of you once you're in something fast.
+    q.enemies!.leads = q.arsenal!.tier > 0;
+    survival.tick!(q, dt, env, ctx);
+  },
   hud(q) {
     const h = survival.hud(q);
-    return { ...h, task: h.task === STRINGS.survivalTask ? STRINGS.skyTask : h.task, badge: '♥'.repeat(Math.max(0, q.counters.hearts)) };
+    return { ...h, task: h.task === STRINGS.survivalTask ? STRINGS.skyTask : h.task };
   },
 };

@@ -1,7 +1,7 @@
 import type { Vec2 } from '../../map/types';
 import { START_GRACE_SEC, addEnemy, newField, roadsideSpot, type EnemyField } from '../enemies';
 import {
-  BANNER_SEC, FIRST_UPGRADE_SEC, TIERS, UPGRADE_AFTER_SEC, arsenalMods, newArsenal, tierDef, type Arsenal,
+  BANNER_SEC, arsenalMods, newArsenal, tierDef, topTier, upgradeAfter, type Arsenal,
 } from '../arsenal';
 import { SHOOTER_HP } from '../breakthrough';
 import { pushFx } from '../fx';
@@ -37,8 +37,10 @@ const shrink = (from: number, to: number) => (sec: number) => from + (to - from)
 export const spawnEvery = shrink(16, 10), monsterEvery = shrink(14, 8);
 /** New kinds unlock at two thirds of the pace of Destroy the HQ, which shares the lists. */
 export const unlockSec = (sec: number) => sec / 1.5;
-/** 3D Survival: how much faster everything comes (you cover more ground, and can always get away). */
-export const SKY_PACE = 2;
+/** 3D Survival: how much faster everything comes, by your aircraft: a fast one covers more ground, and can always get away. */
+export const SKY_PACE = [1, 1.5, 2, 2.4];
+/** And faster and faster the longer you last: twice as fast after this long, three times after twice as long, and so on. */
+export const SKY_RUSH_SEC = 80;
 const START_MIN_M = 70, START_MAX_M = 130, SPAWN_MIN_M = 80, SPAWN_MAX_M = 140, LEFT_BEHIND_M = 250, AHEAD_M = 110;
 const ENDLESS_SEC = 1e6;
 const SUCCESS_SEC = 60, STAR_SEC = [60, 120, 180] as const;
@@ -52,12 +54,9 @@ const CAP_PER_TIER = 3;
 /** At most this many monsters at once, and in the IFV and MBT. */
 const MAX_MONSTERS = 6, MAX_MONSTERS_ARMOURED = 8;
 
-/** How far up the ladder you are: enemies get tougher with it (in 3D Survival there is no ladder). */
-const rankOf = (a: Arsenal) => (a.only ? 0 : a.tier);
-
 function spawnMonster(a: Arsenal, g: RoadGraph, at: Vec2, sec: number) {
   const kinds = survivalMonsters(unlockSec(sec)).filter(k => roomForMonster(a.monsters, k, at)), rng = monsterRng(a);
-  if (!kinds.length || a.monsters.length >= (rankOf(a) >= 2 ? MAX_MONSTERS_ARMOURED : MAX_MONSTERS)) return;
+  if (!kinds.length || a.monsters.length >= (a.tier >= 2 ? MAX_MONSTERS_ARMOURED : MAX_MONSTERS)) return;
   const kind = pick(kinds, rng()), pos = streetSpot(g, rng, at, at, SPAWN_MIN_M, SPAWN_MAX_M);
   if (!pos) return;
   const id = a.nextId++;
@@ -76,7 +75,7 @@ function bigOnes(a: Arsenal, f: EnemyField, map: Parameters<typeof roadsideSpot>
     const rng = monsterRng(a), kind = pick(GIANTS, rng()), spot = roadsideSpot(map, rng, at, 60, 110) ?? roadsideSpot(map, rng, at, 30, 200);
     if (!spot) return;
     a.giantAt = Infinity;
-    const e = addEnemy(f, kind, spot); e.hp = SHOOTER_HP[kind] + rankOf(a); makeGiant(e);
+    const e = addEnemy(f, kind, spot); e.hp = SHOOTER_HP[kind] + a.tier; makeGiant(e);
     pushFx(a.fx, { k: 'bigIn', pos: { ...e.pos }, kind });
   }
 }
@@ -87,8 +86,8 @@ function spawn(f: EnemyField, seed: number, at: Vec2, sec: number, map: Paramete
   const spot = roadsideSpot(map, rng, at, minM, maxM) ?? roadsideSpot(map, rng, at, 30, 300);
   if (spot) {
     // Its mines are for the streets: no use against someone who never lands.
-    const all = survivalMachines(unlockSec(sec)).filter(k => !a.only || k !== 'minelayer'), kind = pick(all, rng());
-    const e = addEnemy(f, roomFor(f, kind, spot) ? kind : pick(survivalKinds(unlockSec(sec)), rng()), spot); e.hp = SHOOTER_HP[e.kind] + rankOf(a);
+    const all = survivalMachines(unlockSec(sec)).filter(k => !a.sky || k !== 'minelayer'), kind = pick(all, rng());
+    const e = addEnemy(f, roomFor(f, kind, spot) ? kind : pick(survivalKinds(unlockSec(sec)), rng()), spot); e.hp = SHOOTER_HP[e.kind] + a.tier;
   }
 }
 
@@ -140,11 +139,11 @@ export const survival: QuestDef = {
     leavings(a, f, env.map, ctx.pos, c.sec);
     bigOnes(a, f, env.map, ctx.pos, ctx.heading, c.sec);
     // While one is about, everything else comes half as often.
-    const pace = (f.enemies.some(isBig) ? dt / 2 : dt) * (a.only ? SKY_PACE : 1);
+    const pace = (f.enemies.some(isBig) ? dt / 2 : dt) * (a.sky ? SKY_PACE[a.tier] * (1 + c.sec / SKY_RUSH_SEC) : 1);
     c.spawnIn -= pace;
     if (c.spawnIn <= 0) {
       c.spawnIn = spawnEvery(c.sec);
-      if (f.enemies.length < MAX_SHOOTERS + CAP_PER_TIER * rankOf(a)) spawn(f, takeRng(q)() * 2 ** 31, ctx.pos, c.sec, env.map, SPAWN_MIN_M, SPAWN_MAX_M, a);
+      if (f.enemies.length < MAX_SHOOTERS + CAP_PER_TIER * a.tier) spawn(f, takeRng(q)() * 2 ** 31, ctx.pos, c.sec, env.map, SPAWN_MIN_M, SPAWN_MAX_M, a);
     }
     a.monsterIn -= pace;
     if (a.monsterIn <= 0) { a.monsterIn += monsterEvery(c.sec); spawnMonster(a, roadGraph(env.map), ctx.pos, c.sec); }
@@ -155,7 +154,7 @@ export const survival: QuestDef = {
     c.moveIn = 0.5;
     a.items = a.items.filter(it => dist(it.pos, ctx.pos) <= ITEM_FORGET_M);
     // A 🔧 crate once you've spent long enough at this tier (one at a time, none on the Gunship).
-    if (a.tierSec >= (a.tier === 0 ? FIRST_UPGRADE_SEC : UPGRADE_AFTER_SEC) && a.tier < TIERS.length - 1 && !a.items.some(it => it.kind === 'upgrade')) {
+    if (a.tierSec >= upgradeAfter(a) && a.tier < topTier(a) && !a.items.some(it => it.kind === 'upgrade')) {
       placeItem(a, env.map, ctx.pos, 'upgrade', CRATE_MIN_M, CRATE_MAX_M);
     }
     const ahead = { x: ctx.pos.x + Math.cos(ctx.heading) * AHEAD_M, y: ctx.pos.y + Math.sin(ctx.heading) * AHEAD_M };

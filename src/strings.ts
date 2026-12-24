@@ -231,7 +231,7 @@ export const STRINGS = {
   mapLoading: 'Loading map…',
   mapRetrying: 'Map server busy — retrying…',
   questSky: '3D Survival',
-  questSkyBlurb: 'Fly a Starfighter over the city in 3D. Shoot, dash and collect weapons. How long can you last?',
+  questSkyBlurb: 'Start in a helicopter over the city in 3D and work your way up to jets and spaceships. How long can you last?',
   skyTask: 'Stay in the air! Shoot what shoots at you',
   skyHint: '← → turn · ↑ faster · hold Space to fire · X = missile / bomb / black hole (hold to switch) · Z = barrel roll · C = skill · M = sound · B = music',
   skyLoading: 'Getting the 3D city ready…',

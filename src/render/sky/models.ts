@@ -1,36 +1,17 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { EnemyKind } from '../../game/enemies';
 import type { CityStyle } from './cityStyle';
+import { LIE, ball, box, loft, melt, rod, tint, wing } from './shapes';
 
 /**
  * The 3D Survival models: a few plain shapes each, melted into one mesh per moving part so a whole enemy is one or two
  * draws. Everything faces +x and stands on y = 0 (what flies is centred on it). Metres.
  */
 export const PAINT = new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, shininess: 70, specular: 0x4a5058 });
+/** What flies has rounded bodies, so it is lit smoothly. */
+const SLEEK = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 90, specular: 0x6a7078 });
 /** Machines that don't fly stand on a tower this tall, so roofs don't hide them. */
 export const TOWER_M = 13;
-
-type At = { x?: number; y?: number; z?: number; rx?: number; ry?: number; rz?: number };
-const tint = (g: THREE.BufferGeometry, color: number, p: At = {}): THREE.BufferGeometry => {
-  let geo = g.index ? g.toNonIndexed() : g;
-  geo.deleteAttribute('uv');
-  geo = geo.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(p.x ?? 0, p.y ?? 0, p.z ?? 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(p.rx ?? 0, p.ry ?? 0, p.rz ?? 0)), new THREE.Vector3(1, 1, 1)));
-  const c = new THREE.Color(color), n = geo.attributes.position.count, a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) c.toArray(a, i * 3);
-  geo.setAttribute('color', new THREE.BufferAttribute(a, 3));
-  return geo;
-};
-const box = (c: number, x: number, y: number, z: number, p?: At) => tint(new THREE.BoxGeometry(x, y, z), c, p);
-const rod = (c: number, r0: number, r1: number, h: number, p?: At, n = 10) => tint(new THREE.CylinderGeometry(r0, r1, h, n), c, p);
-const ball = (c: number, r: number, p?: At) => tint(new THREE.IcosahedronGeometry(r, 1), c, p);
-/** A flat plate from its outline (x forward, z right). */
-const plate = (c: number, pts: [number, number][], thick: number, p: At = {}) => {
-  const s = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
-  return tint(new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: false }).rotateX(-Math.PI / 2), c, p);
-};
-const melt = (parts: THREE.BufferGeometry[]) => { const g = mergeGeometries(parts)!; g.computeVertexNormals(); return g; };
-const LIE = Math.PI / 2;
 
 export type Model = { root: THREE.Group; /** Turns to its target. */ gun?: THREE.Object3D; /** Spins (a rotor, a radar). */ spin?: THREE.Object3D };
 type Parts = { body: THREE.BufferGeometry; gun?: [THREE.BufferGeometry, number]; spin?: [THREE.BufferGeometry, number] };
@@ -50,16 +31,32 @@ const PARTS: Partial<Record<EnemyKind, () => Parts>> = {
   zapper: () => ({ body: melt([...tower(YELLOW), rod(STEEL, 0.6, 1.2, 5, { y: T + 3 }), ...[1.5, 3, 4.5].map(y => tint(new THREE.TorusGeometry(1.7 - y * 0.2, 0.28, 5, 10), YELLOW, { y: T + y, rx: LIE })), ball(ICE, 1.2, { y: T + 6 })]) }),
   rocketTruck: () => ({ body: melt(tower(ORANGE)), gun: [melt([box(DARK, 4.5, 2.6, 4), ...[-1, 1].flatMap(z => [-0.6, 0.6].map(y => rod(ORANGE, 0.5, 0.5, 5.2, { x: 0.4, y, z, rz: LIE })))]), T + 2.6] }),
   shieldTower: () => ({ body: melt([...tower(0x42a5f5), rod(STEEL, 0.8, 1.4, 4, { y: T + 2 })]), spin: [melt([tint(new THREE.TorusGeometry(2.4, 0.4, 6, 12), 0x42a5f5, {}), ball(0xe3f2fd, 1.2)]), T + 6] }),
-  // Up in the air with you: a rocket sled.
-  rammer: () => ({ body: melt([box(RED, 6, 2.4, 3.4), tint(new THREE.ConeGeometry(2, 3.5, 4), YELLOW, { x: 4.6, rz: -LIE }), rod(DARK, 1, 1.3, 2, { x: -3.6, rz: LIE }), plate(DARK, [[0, -5], [2, 0], [0, 5], [-2, 0]], 0.3, {})]) }),
-  helicopter: () => ({ body: melt([ball(0x5d4037, 2.4), ball(ICE, 1.5, { x: 1.5, y: 0.3 }), rod(0x5d4037, 0.35, 0.8, 7, { x: -4.5, y: 0.4, rz: LIE }), box(RED, 0.3, 2.4, 1.2, { x: -7.6, y: 1.2 }), rod(DARK, 0.3, 0.3, 4.5, { y: -2.6, z: -1.4, rz: LIE }), rod(DARK, 0.3, 0.3, 4.5, { y: -2.6, z: 1.4, rz: LIE })]), spin: [melt([box(DARK, 15, 0.15, 0.7), box(DARK, 0.7, 0.15, 15)]), 2.7] }),
-  airship: () => ({ body: melt([tint(new THREE.SphereGeometry(1, 16, 10).scale(15, 5.6, 5.6), 0x8e2430), tint(new THREE.SphereGeometry(1, 16, 5, 0, Math.PI * 2, 1.2, 0.75).scale(15.2, 5.8, 5.8), 0xffb300), box(DARK, 9, 2.2, 3, { x: 1, y: -6.4 }), ...[-1, 1].flatMap(s => [plate(0xffb300, [[-15.5, 0], [-9, 0], [-14, s * 7]], 0.4), box(0xffb300, 4.5, 5.5, 0.4, { x: -13, y: s * 4 })])]) }),
+  // Up in the air with you: a red interceptor with swept-forward wings, built to ram.
+  rammer: () => ({ body: melt([
+    loft([{ x: -3.6, w: 0.75, h: 0.7 }, { x: -2, w: 1.15, h: 0.95, flat: 0.8 }, { x: 0.5, w: 1.1, h: 0.9 }, { x: 2.4, w: 0.8, h: 0.7 }, { x: 4, w: 0.55, h: 0.5 }, { x: 6, w: 0.04, h: 0.04 }], (x, up, z) => (x > 3.6 ? YELLOW : up < -0.4 ? DARK : Math.abs(z) < 0.22 ? DARK : RED), 18),
+    loft([{ x: 0.4, y: 0.7, w: 0.1, h: 0.05 }, { x: 1.2, y: 0.7, w: 0.42, h: 0.42 }, { x: 2.6, y: 0.5, w: 0.1, h: 0.08 }], () => 0x212121, 12),
+    ...[-1, 1].flatMap(s => [wing(RED, { le: -0.6, te: -2.9, z: s * 0.9, t: 0.35 }, { le: 1.6, te: 0.5, z: s * 4.8, y: 0.2, t: 0.08 }, YELLOW), wing(RED, { le: 2.6, te: 1.6, z: s * 0.6, y: 0.1, t: 0.15 }, { le: 1.9, te: 1.4, z: s * 2, y: 0.15, t: 0.05 }, YELLOW), tint(wing(RED, { le: 0.9, te: -0.9, z: 0, t: 0.14 }, { le: -0.6, te: -1.4, z: s * 1.9, t: 0.05 }, DARK), RED, { x: -2.7, y: 0.6, z: s * 0.7, rx: -s * 1.15 }), rod(0xff9100, 0.35, 0.2, 0.9, { x: -3.9, z: s * 0.42, rz: -LIE }, 10)]),
+    rod(DARK, 0.62, 0.7, 0.6, { x: -3.7, rz: LIE }, 14),
+  ], true) }),
+  helicopter: () => ({ body: melt([
+    loft([{ x: -8, y: 1, w: 0.14, h: 0.2 }, { x: -4, y: 0.7, w: 0.32, h: 0.42 }, { x: -2.2, y: 0.35, w: 1.05, h: 1.15 }, { x: -0.5, y: 0.1, w: 1.45, h: 1.6, flat: 0.85 }, { x: 1.4, y: -0.05, w: 1.35, h: 1.45, flat: 0.85 }, { x: 2.8, y: -0.35, w: 0.95, h: 0.95 }, { x: 3.7, y: -0.6, w: 0.35, h: 0.35 }], (x, up) => (x > -6.4 && x < -5.8 ? YELLOW : up < -0.45 ? 0x3e2f27 : 0x6b5344), 20),
+    loft([{ x: 0.5, y: 0.75, w: 0.9, h: 0.6 }, { x: 1.7, y: 0.5, w: 1.05, h: 0.8 }, { x: 2.8, y: 0.05, w: 0.7, h: 0.6 }, { x: 3.3, y: -0.2, w: 0.2, h: 0.2 }], () => 0x263f4d, 14),
+    rod(DARK, 0.5, 0.8, 1, { x: -0.6, y: 1.9 }, 10), tint(new THREE.TorusGeometry(0.85, 0.16, 6, 14), RED, { x: -8.1, y: 1.5 }), box(DARK, 0.12, 1.5, 0.2, { x: -8.1, y: 1.5, rx: 0.4 }),
+    ...[-1, 1].flatMap(s => [wing(0x5d4637, { le: 0.5, te: -0.7, z: s * 1.2, y: -0.2, t: 0.25 }, { le: 0.2, te: -0.6, z: s * 3.3, y: -0.35, t: 0.12 }, DARK), rod(DARK, 0.42, 0.42, 1.9, { x: -0.1, y: -0.75, z: s * 2.8, rz: LIE }, 12), rod(RED, 0.3, 0.3, 0.12, { x: 0.88, y: -0.75, z: s * 2.8, rz: LIE }, 10), rod(DARK, 0.13, 0.13, 5, { x: 0.2, y: -2.45, z: s * 1.35, rz: LIE }, 6), ...[-1, 1.4].map(x => rod(DARK, 0.09, 0.09, 1.4, { x, y: -1.8, z: s * 1.15, rx: -s * 0.35 }, 5))]),
+    rod(DARK, 0.12, 0.12, 1.6, { x: 3.4, y: -1.2, rz: LIE }, 6),
+  ], true), spin: [melt([rod(DARK, 0.35, 0.35, 0.35, {}, 8), ...[0, 1, 2, 3].map(k => { const a = k * LIE; return box(k ? 0x37474f : 0xffb300, 7.6, 0.1, 0.55, { x: Math.cos(a) * 3.9, z: -Math.sin(a) * 3.9, ry: a, rx: 0.12 }); })]), 2.6] }),
+  airship: () => ({ body: melt([
+    loft([{ x: -15, w: 0.4, h: 0.4 }, { x: -13, w: 2.3, h: 2.3 }, { x: -9, w: 4.4, h: 4.4 }, { x: -3, w: 5.7, h: 5.7 }, { x: 3, w: 5.8, h: 5.8 }, { x: 9, w: 4.7, h: 4.7 }, { x: 13, w: 2.6, h: 2.6 }, { x: 14.6, w: 1.1, h: 1.1 }, { x: 15.2, w: 0.2, h: 0.2 }], (x, up, z) => (x > 12.5 ? 0xffb300 : Math.abs(up) < 0.16 ? 0xffb300 : Math.round(Math.atan2(up, z) * 6) % 2 ? 0x8e2430 : 0xa22c3a), 36),
+    // Its cabin with a row of lit windows, and an engine on each side.
+    loft([{ x: -4, y: -6.4, w: 1, h: 0.7 }, { x: -3, y: -6.5, w: 1.6, h: 1.3, flat: 0.6 }, { x: 4, y: -6.5, w: 1.6, h: 1.3, flat: 0.6 }, { x: 6, y: -6.2, w: 0.5, h: 0.5 }], (_x, up) => (up < -0.3 ? DARK : 0x4e342e), 16),
+    ...[-1, 1].flatMap(s => [...[-2, -0.6, 0.8, 2.2, 3.6].map(x => box(0xffe082, 0.8, 0.6, 0.1, { x, y: -6.4, z: s * 1.6 })), rod(DARK, 0.8, 0.6, 3, { x: -4, y: -4, z: s * 5.6, rz: LIE }, 12), rod(0xffb300, 0.3, 0.8, 0.7, { x: -2.2, y: -4, z: s * 5.6, rz: -LIE }, 12), box(DARK, 0.15, 3.4, 0.35, { x: -5.6, y: -4, z: s * 5.6, rx: 0.6 }), box(DARK, 0.5, 0.35, 2.2, { x: -4, y: -4, z: s * 4.5 }), wing(0xffb300, { le: -8.5, te: -13.5, z: s * 2.5, t: 0.8 }, { le: -12, te: -15.5, z: s * 8, t: 0.3 }, 0x8e2430), tint(wing(0xffb300, { le: 2.5, te: -2.5, z: 0, t: 0.8 }, { le: -1, te: -4.5, z: s * 5.5, t: 0.3 }, 0x8e2430), 0xffb300, { x: -11, y: s * 2.4, rx: -LIE })]),
+  ], true) }),
 };
 const shapes = new Map<EnemyKind, Parts>();
 export function machine(kind: EnemyKind): Model {
   let p = shapes.get(kind);
   if (!p) shapes.set(kind, (p = (PARTS[kind] ?? PARTS.turret!)()));
-  const root = new THREE.Group(); root.add(new THREE.Mesh(p.body, PAINT)); root.traverse(o => { o.castShadow = true; });
+  const root = new THREE.Group(); root.add(new THREE.Mesh(p.body, muzzleY(kind, 1) === 1 ? SLEEK : PAINT)); root.traverse(o => { o.castShadow = true; });
   const add = (x?: [THREE.BufferGeometry, number]) => { if (!x) return undefined; const m = new THREE.Mesh(x[0], PAINT); m.position.y = x[1]; m.rotation.order = 'YZX'; m.castShadow = true; root.add(m); return m; };
   return { root, gun: add(p.gun), spin: add(p.spin) };
 }
@@ -77,22 +74,3 @@ export function treeShape(kind: CityStyle['tree']): THREE.BufferGeometry {
 export const bikeShape = () => melt([box(0xffffff, 1.5, 0.45, 0.4, { y: 0.75 }), box(0xffffff, 0.25, 0.9, 0.45, { x: 0.65, y: 0.95, rz: 0.25 }), ...[-0.72, 0.72].map(x => rod(0x212121, 0.36, 0.36, 0.18, { x, y: 0.36, rx: LIE }, 8)), box(0x3f5d8a, 0.45, 0.85, 0.55, { x: -0.15, y: 1.4 }), ball(0xffcc80, 0.24, { x: -0.1, y: 2 }), tint(new THREE.SphereGeometry(0.29, 6, 4, 0, Math.PI * 2, 0, 1.6), 0xe53935, { x: -0.1, y: 2.03 })]);
 /** A car, a white one: each is painted its own colour. */
 export const carShape = () => melt([box(0xffffff, 4.3, 0.9, 1.9, { y: 0.75 }), box(0x455a64, 2.2, 0.75, 1.7, { x: -0.2, y: 1.5 }), box(0xffffff, 1.8, 0.12, 1.6, { x: -0.2, y: 1.92 }), ...[-1.3, 1.3].flatMap(x => [-0.9, 0.9].map(z => rod(0x212121, 0.42, 0.42, 0.3, { x, y: 0.42, z, rx: LIE }, 8)))]);
-
-/** Your Starfighter. */
-export function starfighter(): THREE.Group {
-  const g = new THREE.Group(), W = 0xeceff1, B = 0x1e88e5;
-  g.add(new THREE.Mesh(melt([
-    rod(W, 0.9, 1.1, 6, { x: -0.6, rz: LIE }), rod(0x455a64, 0.95, 0.6, 0.8, { x: -3.8, rz: LIE }), tint(new THREE.ConeGeometry(0.9, 3.4, 10), B, { x: 4.1, rz: -LIE }), ball(0x263238, 0.85, { x: 1.4, y: 0.75 }),
-    ...[-1, 1].flatMap(s => [
-      plate(W, [[1.6, 0], [-2.2, s * 6], [-3.6, s * 6], [-3.2, 0]], 0.25, { y: -0.2 }), plate(B, [[-1.6, s * 5], [-2.2, s * 6], [-3.6, s * 6], [-3.5, s * 5]], 0.3, { y: -0.2 }),
-      rod(0x455a64, 0.6, 0.7, 3.6, { x: -2.6, z: s * 1.6, rz: LIE }), rod(0x455a64, 0.16, 0.16, 3, { x: 0.4, y: -0.3, z: s * 2.5, rz: LIE }, 6),
-      tint(new THREE.BoxGeometry(2, 2.2, 0.2), B, { x: -3.2, y: 1.3, z: s * 1.6, rx: s * 0.35 }),
-    ]),
-  ]), PAINT));
-  g.children[0].castShadow = true;
-  for (const s of [-1, 1]) {
-    const fire = new THREE.Mesh(new THREE.ConeGeometry(0.55, 3, 8).rotateZ(Math.PI / 2).translate(-1.5, 0, 0), new THREE.MeshBasicMaterial({ color: 0x80e5ff, transparent: true, opacity: 0.85 }));
-    fire.position.set(-4.4, 0, s * 1.6); fire.name = 'fire'; g.add(fire);
-  }
-  return g;
-}

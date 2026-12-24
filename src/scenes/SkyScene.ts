@@ -35,11 +35,11 @@ const FALL_SEC = 1.6;
 const SOUND: Partial<Record<Fx['k'], [SfxName, number?]>> = {
   land: ['blast', 1], zap: ['zap', 1], hurt: ['clank'], block: ['shield'], shoot: ['plasma'], beam: ['laser', 1], arc: ['tesla', 0.7], droneShot: ['pew', 0.5], holeOpen: ['hole', 1], boom: ['boom', 1], ding: ['ding', 1],
   pickup: ['pickup'], blast: ['boom', 1], launch: ['launch'], bigIn: ['slam'], bossPhase: ['boom', 1], bigDown: ['boom'], rev: ['rev', 1], crunch: ['bump', 1], rocket: ['hiss', 1], rocketDown: ['blast', 0.7],
-  shielded: ['shield', 0.6], clonk: ['clonk', 1], bugBlast: ['blast', 1], dash: ['dash'], deflect: ['shield'], bounce: ['shield'], emp: ['emp'], decoy: ['decoy'], decoyPop: ['pop'], brewed: ['decoy', 1], burstOut: ['blast', 0.7],
+  shielded: ['shield', 0.6], clonk: ['clonk', 1], bugBlast: ['blast', 1], dash: ['dash'], deflect: ['shield'], bounce: ['shield'], emp: ['emp'], decoy: ['decoy'], decoyPop: ['pop'], lift: ['decoy', 1], brewed: ['decoy', 1], burstOut: ['blast', 0.7],
 };
 const FIRE: Partial<Record<string, SfxName>> = { turret: 'turret', helicopter: 'turret', catapult: 'mortar', spinner: 'pew', sniper: 'rail' };
 
-/** 3D Survival: Survival's rules, seen from behind a Starfighter. The 3D picture (its own canvas, under this one) is loaded the first time you play it. */
+/** 3D Survival: Survival's rules, seen from behind your aircraft. The 3D picture (its own canvas, under this one) is loaded the first time you play it. */
 export class SkyScene extends Phaser.Scene {
   private state!: RunState;
   private env!: QuestEnv;
@@ -52,13 +52,14 @@ export class SkyScene extends Phaser.Scene {
   private done = false;
   private falling: number | null = null;
   private lastBanner: Arsenal['banner'] = null;
+  private tier = 0;
   private charging = new Map<number, number>();
 
   constructor() { super('sky'); }
 
   create() {
     const ctx = getCtx();
-    this.done = false; this.falling = null; this.lastBanner = null; this.view = null; this.charging.clear(); this.guard = new FpsGuard();
+    this.done = false; this.falling = null; this.lastBanner = null; this.tier = 0; this.view = null; this.charging.clear(); this.guard = new FpsGuard();
     const world = createWorld(ctx.map), calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     this.warp = new TimeWarp(!calm);
     this.env = { map: world.map, index: world.index, featured: new Set(), level: ctx.save.level };
@@ -149,11 +150,15 @@ export class SkyScene extends Phaser.Scene {
     const q = this.state.quest, a = q.arsenal!, ab = q.abilities!, v = this.state.vehicle, kind = loadedSpecial(a), c = this.hud.controls;
     if (a.banner && a.banner !== this.lastBanner) this.hud.showBanner(a.banner.text);
     this.lastBanner = a.banner;
+    if (a.tier !== this.tier) { view.change(v.pos, a.tier > this.tier); sfx.play(a.tier > this.tier ? 'fanfare' : 'sad'); if (a.tier > this.tier) this.warp.slow(); this.tier = a.tier; }
     c.setSpecial(STRINGS.special(STRINGS.specialIcon[kind], a[kind]), a[kind] > 0);
     c.setAbilities({ icon: (ab.uses ?? 0) > 0 ? STRINGS.special(STRINGS.skillIcon[ab.skill], ab.uses!) : null, ...rechargeShare(ab) });
     this.hud.setBoosts([...(['armour', 'speed', 'rapid'] as const).filter(k => a.boosts[k] > 0).map(k => ({ icon: ITEM_ICON[k], sec: a.boosts[k] })), ...(a.power ? [{ icon: ITEM_ICON[a.power.kind], sec: a.power.sec }] : [])]);
     const big = q.enemies!.enemies.find(e => isBig(e)), arrows: HudArrow[] = [];
     if (big && !view.onScreen(big.pos)) arrows.push({ angle: Math.atan2(big.pos.y - v.pos.y, big.pos.x - v.pos.x) + rot, distM: Math.hypot(big.pos.x - v.pos.x, big.pos.y - v.pos.y), role: 'boss', num: 0 });
+    // The way to the nearest upgrade.
+    const far = (p: Vec2) => Math.hypot(p.x - v.pos.x, p.y - v.pos.y), up = a.items.filter(i => i.kind === 'upgrade' || i.kind === 'scifi').sort((x, y) => far(x.pos) - far(y.pos))[0];
+    if (up && (far(up.pos) > 60 || !view.onScreen(up.pos))) arrows.push({ angle: Math.atan2(up.pos.y - v.pos.y, up.pos.x - v.pos.x) + rot, distM: far(up.pos), role: 'upgrade', num: 0 });
     this.hud.render(this.state, view.screen(), arrows, streetNameAt(this.env.index, v.pos), rot, 4);
   }
 

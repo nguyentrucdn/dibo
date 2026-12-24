@@ -1,7 +1,7 @@
 import { insideWorld, roadAt, surfaceAt } from '../../map/spatial';
 import type { Vec2 } from '../../map/types';
 import {
-  BANNER_SEC, SKILL_EVERY_SEC, STREET_ITEM_SEC, TIERS, arsRnd, crushTier, damageShooter, hasScifi, hurtArsenal, isGunship, killShooter, pickUp, rollItem, spent, stepCombat, streetCtx, tickBoosts, tierDef,
+  BANNER_SEC, SKILL_EVERY_SEC, STREET_ITEM_SEC, arsRnd, crushTier, damageShooter, hasScifi, hurtArsenal, isGunship, killShooter, pickUp, rollItem, spent, stepCombat, streetCtx, tickBoosts, tierDef, topTier,
   type Arsenal, type ArsItemKind,
 } from '../arsenal';
 import { ABILITY, SKILL_IDS, USES_PER_PICKUP, collectSkill, dashReaches, dashTouch, dashing, isSkill, stepBounces } from '../abilities';
@@ -82,13 +82,14 @@ export function monstersOn(q: QuestState, dt: number, env: QuestEnv, ctx: TickCt
 }
 
 /** The two discs of an upgrade lie this far apart. */
-const APART_M = 14;
+const APART_M = 14, SKY_APART_M = 22;
 /** Beside an upgrade, the sci-fi ride you could have instead. */
 function offerScifi(a: Arsenal, env: QuestEnv): void {
-  if (!hasScifi(a.tier + 1)) return;
+  if (!hasScifi(a.tier + 1, a.sky)) return;
+  const apart = a.sky ? SKY_APART_M : APART_M;
   for (const it of a.items.filter(x => x.kind === 'upgrade' && x.pair === undefined)) {
     const dir = roadAt(env.index, it.pos)?.dir ?? { x: 1, y: 0 }, solid = (p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
-    const spot = [APART_M, -APART_M].flatMap(m => [{ x: it.pos.x + dir.x * m, y: it.pos.y + dir.y * m }, { x: it.pos.x - dir.y * m, y: it.pos.y + dir.x * m }]).find(p => !solid(p) && insideWorld(env.index, p));
+    const spot = [apart, -apart].flatMap(m => [{ x: it.pos.x + dir.x * m, y: it.pos.y + dir.y * m }, { x: it.pos.x - dir.y * m, y: it.pos.y + dir.x * m }]).find(p => (a.sky || !solid(p)) && insideWorld(env.index, p));
     it.pair = it.id;
     if (spot) a.items.push({ id: a.nextId++, kind: 'scifi', pos: spot, pair: it.id });
   }
@@ -148,7 +149,7 @@ export function placeFallen(a: Arsenal, g: RoadGraph, sec: number) {
     const at = g.nodes[nearestNode(g, x.pos)];
     const n = x.items + (x.arms ?? 0);
     for (let i = 0; i < n; i++) {
-      const t = (i / n) * Math.PI * 2, best: ArsItemKind = a.tier < TIERS.length - 1 ? 'upgrade' : 'repair';
+      const t = (i / n) * Math.PI * 2, best: ArsItemKind = a.tier < topTier(a) ? 'upgrade' : 'repair';
       a.items.push({ id: a.nextId++, kind: i >= x.items ? anyWeapon(a) : x.boss && i === 0 ? best : rollItem(arsRnd(a)), pos: { x: at.x + Math.cos(t) * 3.5, y: at.y + Math.sin(t) * 3.5 } });
     }
     if (x.swaps) {
