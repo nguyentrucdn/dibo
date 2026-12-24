@@ -8,7 +8,7 @@ export type Road = { id: string; cls: RoadClass; pts: Vec2[]; widthM: number; ro
 
 export type AreaKind = 'building' | 'water' | 'park';
 /** ring: polygon vertices, not repeating the first point at the end. */
-export type Area = { id: string; kind: AreaKind; ring: Vec2[] };
+export type Area = { id: string; kind: AreaKind; ring: Vec2[]; /** What the map knows of a building; mostly nothing. */ floors?: number; roof?: 'flat' | 'gable' | 'hip' | 'mansard'; paint?: string; roofPaint?: string };
 
 export type PoiKind = 'shop' | 'food' | 'market' | 'landmark' | 'other';
 export type Poi = { id: string; name: string; kind: PoiKind; pos: Vec2; tags: Record<string, string> };

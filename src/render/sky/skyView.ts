@@ -13,6 +13,7 @@ import { dronesAt } from '../../game/weapons';
 import { pointInRing } from '../../map/spatial';
 import type { Vec2 } from '../../map/types';
 import { drawGround } from '../drawMap';
+import type { LatLon } from '../../map/types';
 import { MAP_COLORS } from '../mapStyle';
 import { monsterDataUri, monsterTexture } from '../monsterArt';
 import { Aircraft, freeAircraft } from './aircraft';
@@ -23,6 +24,7 @@ import { bikeShape, carShape, leafLook, propShape, treeShape, walkerShape } from
 import { sceneryOf, type Tree } from './scenery';
 import type { CityStyle } from './cityStyle';
 import { LIGHT, cityLook, groundLook, hills, skyBall, type CityLook, type Hour, type Light } from './look';
+import { Sights, type Landmark } from './landmarks';
 import { PAINT, TOWER_M, machine, muzzleY, type Model } from './models';
 
 /** Squares are drawn this near, and dropped a little farther out; the haze hides both. */
@@ -95,7 +97,7 @@ export class SkyView {
   /** Fewer sparks and no shaking (slow phones, or people who asked for less movement). */
   light = false; calm = false;
 
-  constructor(host: HTMLElement, heading: number, private icon: (k: ArsItemKind) => { icon: string; color: number }, hour: Hour, private style: CityStyle, /** What is known of the place: which spots are bare ground, whether the map has too few houses, and where the old town is. */ private place: { open: (p: Vec2) => boolean; sparse: boolean; old?: (p: Vec2) => boolean }) {
+  constructor(host: HTMLElement, heading: number, private icon: (k: ArsItemKind) => { icon: string; color: number }, hour: Hour, private style: CityStyle, /** What is known of the place: which spots are bare ground, whether the map has too few houses, and where the old town is. */ private place: { open: (p: Vec2) => boolean; sparse: boolean; old?: (p: Vec2) => boolean; center: LatLon; /** What stands on its horizon, and where. */ sights: [Landmark, number, number][] }) {
     this.gl = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     const el = this.gl.domElement;
     el.style.cssText = 'position:absolute;inset:0;z-index:0;pointer-events:none'; el.dataset.sky = '1';
@@ -122,10 +124,12 @@ export class SkyView {
     this.scene.add(this.me, this.decoy, this.shadow, this.shield, this.reticle, this.balls.mesh, this.beams.mesh, this.faint.mesh, this.rings.mesh, this.domes.mesh, this.carPool.mesh, this.bikePool.mesh, this.walkPool.mesh, this.chunkPool.mesh, this.smoke.points, this.glow.points);
     this.addClouds();
     if (style.hills) this.scene.add((this.range = hills(light, ...style.hills)));
+    if (place.sights.length) { this.sights = new Sights(place.sights, place.center, light); this.scene.add(this.sights.root); }
   }
 
   private skyBall: THREE.Group;
   private range: THREE.Group | null = null;
+  private sights: Sights | null = null;
   private mirror: THREE.WebGLRenderTarget | null = null;
   /** The jets' paint and glass mirror this run's sky, and the ground's colour below. */
   private mirrorSky(light: Light) {
@@ -353,7 +357,7 @@ export class SkyView {
     this.cam.updateMatrixWorld();
     const px = this.H * this.gl.getPixelRatio() / (2 * Math.tan((this.cam.fov * Math.PI) / 360));
     this.glow.scale.value = this.smoke.scale.value = px;
-    this.skyBall.position.copy(this.cam.position); this.range?.position.set(v.pos.x, 0, v.pos.y);
+    this.skyBall.position.copy(this.cam.position); this.range?.position.set(v.pos.x, 0, v.pos.y); this.sights?.follow(v.pos);
     this.clouds.forEach((s, i) => { const at = i * 0.4488 + 0.2, far = 760 + (i % 3) * 90; s.position.set(v.pos.x + Math.cos(at) * far, 135 + (i % 5) * 38, v.pos.y + Math.sin(at) * far); });
   }
 
@@ -592,7 +596,7 @@ export class SkyView {
     this.scene.traverse(o => { if (o instanceof THREE.Mesh && !(o.material === PAINT)) o.geometry.dispose(); });
     for (const id of [...this.offers.keys()]) this.dropOffer(id);
     for (const t of [...this.monsterTex.values(), ...this.itemTex.values(), ...this.names.values()]) t.dispose();
-    freeAircraft(); for (const g of this.shapes.values()) g.dispose(); for (const m of [this.leafMat, this.propMat, this.silk, this.wireMat]) m.dispose();
+    this.sights?.dispose(); freeAircraft(); for (const g of this.shapes.values()) g.dispose(); for (const m of [this.leafMat, this.propMat, this.silk, this.wireMat]) m.dispose();
     this.look.dispose(); this.mirror?.dispose(); this.craft.dispose(); this.fake.dispose(); this.gl.dispose(); this.gl.forceContextLoss(); this.gl.domElement.remove();
   }
 }

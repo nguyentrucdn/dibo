@@ -1,6 +1,6 @@
 import { makeProjection } from './project';
 import { MAP_MARGIN_M } from './spatial';
-import type { AreaKind, BBox, LatLon, MapData, PoiKind, Road, RoadClass, Vec2 } from './types';
+import type { Area, AreaKind, BBox, LatLon, MapData, PoiKind, Road, RoadClass, Vec2 } from './types';
 
 type Tags = Record<string, string>;
 type OsmNode = { type: 'node'; id: number; lat: number; lon: number; tags?: Tags };
@@ -20,6 +20,14 @@ function areaKind(t: Tags): AreaKind | null {
   if (t.natural === 'water' || t.water || t.waterway === 'riverbank') return 'water';
   if (t.leisure === 'park' || t.leisure === 'garden' || t.landuse === 'grass') return 'park';
   return null;
+}
+
+const ROOF: Record<string, Area['roof']> = { flat: 'flat', gabled: 'gable', 'cross_gabled': 'gable', saltbox: 'gable', hipped: 'hip', 'half-hipped': 'hip', pyramidal: 'hip', 'hipped-and-gabled': 'hip', mansard: 'mansard', gambrel: 'mansard' };
+/** What a building's tags say of its looks, for the 3D city. */
+function looks(t: Tags): Partial<Area> {
+  const n = Number.parseFloat(t['building:levels'] ?? ''), m = Number.parseFloat(t.height ?? ''), hex = (c?: string) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c : undefined);
+  const floors = n > 0 ? Math.max(1, Math.round(n)) : m > 0 ? Math.max(1, Math.round(m / 3.2)) : undefined, roof = ROOF[t['roof:shape']], paint = hex(t['building:colour']), roofPaint = hex(t['roof:colour']);
+  return { ...(floors && Number.isFinite(floors) ? { floors: Math.min(200, floors) } : {}), ...(roof ? { roof } : {}), ...(paint ? { paint } : {}), ...(roofPaint ? { roofPaint } : {}) };
 }
 
 function poiKind(t: Tags): PoiKind | null {
@@ -128,9 +136,9 @@ export function parseOverpass(json: unknown, bbox: BBox, opts: ParseOpts = {}): 
   const out: MapData = { center, bounds: { w: ne.x - sw.x, h: sw.y - ne.y }, roads: [], areas: [], pois: [] };
   const M = AREA_CLIP_MARGIN_M;
   const clipRect = opts.clip ?? { x0: sw.x - M, y0: ne.y - M, x1: ne.x + M, y1: sw.y + M };
-  const pushArea = (id: string, kind: AreaKind, ring: Vec2[]) => {
+  const pushArea = (id: string, kind: AreaKind, ring: Vec2[], t: Tags) => {
     const clipped = clipRing(ring, clipRect);
-    if (clipped.length) out.areas.push({ id, kind, ring: clipped });
+    if (clipped.length) out.areas.push({ id, kind, ring: clipped, ...(kind === 'building' ? looks(t) : {}) });
   };
 
   const elements = isObj(json) && Array.isArray(json.elements) ? json.elements.filter(isObj) : [];
@@ -187,7 +195,7 @@ export function parseOverpass(json: unknown, bbox: BBox, opts: ParseOpts = {}): 
     }
     const kind = areaKind(t);
     const ring = toRing(w.nodes);
-    if (kind && ring) pushArea(`w${w.id}`, kind, ring);
+    if (kind && ring) pushArea(`w${w.id}`, kind, ring, t);
     if (ring) addAreaPoi(`w${w.id}`, t, ring);
   }
 
@@ -202,7 +210,7 @@ export function parseOverpass(json: unknown, bbox: BBox, opts: ParseOpts = {}): 
     const ids = joinRing(outers as number[][]);
     const ring = ids && toRing(ids);
     if (ring) {
-      pushArea(`r${r.id}`, kind, ring);
+      pushArea(`r${r.id}`, kind, ring, t);
       addAreaPoi(`r${r.id}`, t, ring);
     }
   }

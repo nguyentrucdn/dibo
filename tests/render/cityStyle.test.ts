@@ -3,6 +3,9 @@ import { CITIES } from '../../src/map/cities';
 import { WORLD_PLACES } from '../../src/game/travel';
 import { STYLE, oldTown, styleAt, type StyleId } from '../../src/render/sky/cityStyle';
 import { FLY_M, TALLEST_M, buildingMeshes, heightOf } from '../../src/render/sky/houses';
+import { FAMOUS, famousAt, lookOf } from '../../src/render/sky/famous';
+import { LANDMARKS, Sights, landmarkShape } from '../../src/render/sky/landmarks';
+import { LIGHT } from '../../src/render/sky/look';
 import type { Area, Vec2 } from '../../src/map/types';
 
 const mid = (id: string) => { const b = CITIES.find(c => c.id === id)!.bbox; return { lat: (b.south + b.north) / 2, lon: (b.west + b.east) / 2 }; };
@@ -32,7 +35,7 @@ describe('what each place’s houses look like', () => {
     expect(avg('hoian')).toBeLessThan(7.5); expect(avg('hanoi')).toBeGreaterThan(11); expect(avg('amsterdam')).toBeGreaterThan(avg('hoian') + 4); expect(avg('japan')).toBeLessThan(avg('eastAsia'));
   });
   it('every style: walls out, roofs up, nothing near your flying height, and most small houses with the roof it is known for', () => {
-    for (const [id, st] of Object.entries(STYLE)) {
+    for (const [id, st] of [...Object.entries(STYLE), ...Object.entries(FAMOUS).map(([k, v]) => [k, v.style] as const)]) {
       let sloped = 0;
       for (let i = 0; i < 60; i++) {
         const w = 5 + (i % 4) * 3, h = 9 + (i % 5) * 3, m = buildingMeshes([box(`${id}${i}`, w, h)], fan, st);
@@ -53,5 +56,28 @@ describe('what each place’s houses look like', () => {
     const c = mid('hoi-an-ancient-town'), old = oldTown('hoian', c)!; expect(old({ x: 0, y: 0 })).toBe(true); expect(old({ x: 1500, y: 0 })).toBe(false); expect(oldTown('hanoi', c)).toBeUndefined();
     const list = Array.from({ length: 60 }, (_, i) => box(`o${i}`, 5, 14)), a = buildingMeshes(list, fan, STYLE.hoian), b = buildingMeshes(list, fan, STYLE.hoian, { old: () => false });
     expect(a.roofs[1].index.length).toBeGreaterThan(600); expect(b.roofs[1].index.length).toBe(0); expect(b.roofs[2].index.length).toBeGreaterThan(0);
+  });
+  it('every city on Travel the world has a look of its own, and something to see on the horizon where it has a sight', () => {
+    const got = WORLD_PLACES.map(p => famousAt(p) ?? styleAt(p));
+    expect(new Set(got).size).toBe(WORLD_PLACES.length); expect(got.filter(g => !(g in FAMOUS))).toEqual(['saigon']);
+    // The game's own cities keep theirs.
+    expect(CITIES.map(c => famousAt(mid(c.id)))).toEqual(CITIES.map(() => undefined));
+    expect(lookOf({ lat: 48.86, lon: 2.35 }).sights[0][0]).toBe('eiffel'); expect(lookOf({ lat: 48.1, lon: -1.68 }).sights).toEqual([]);
+  });
+  it('what the map knows of a building counts: its floors (up to where you fly) and its roof', () => {
+    const b = box('x', 10, 14), at = (floors: number) => heightOf({ ...b, floors }, STYLE.hoian);
+    expect(at(1)).toBeLessThan(4.1); expect(at(4)).toBeGreaterThan(at(2) + 6); expect(at(60)).toBeLessThanOrEqual(TALLEST_M); expect(at(60)).toBeGreaterThan(15);
+    const slopes = (roof: Area['roof']) => buildingMeshes([{ ...b, roof }], fan, FAMOUS.paris.style).roofs.some(m => m.normal.some((v, i) => i % 3 === 1 && v > 0.1 && v < 0.99));
+    expect(slopes('flat')).toBe(false); expect(slopes('hip')).toBe(true);
+  });
+  it('a crooked block has a sloping roof all round where that is the custom', () => {
+    const L: Area = { id: 'L', kind: 'building', ring: [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 12 }, { x: 12, y: 12 }, { x: 12, y: 30 }, { x: 0, y: 30 }] };
+    const n = buildingMeshes([L], fan, FAMOUS.prague.style).roofs.flatMap(m => m.normal.filter((v, i) => i % 3 === 1 && v > 0.1 && v < 0.99)); expect(n.length).toBe(24);
+  });
+  it('landmarks are whole, stand on the ground, and stay out of reach at their true bearing', () => {
+    for (const k of LANDMARKS) { const p = [...landmarkShape(k).getAttribute('position').array]; expect(p.every(Number.isFinite), k).toBe(true); expect(Math.max(...p.filter((_, i) => i % 3 === 1)), k).toBeGreaterThan(30); }
+    const s = new Sights([['obelisk', 0.001, 0], ['dome', 0, 0.1]], { lat: 0, lon: 0 }, LIGHT.day); s.follow({ x: 0, y: 0 });
+    const [a, b] = s.root.children.map(o => o.position); expect(a.z).toBeLessThan(-400); expect(Math.abs(a.x)).toBeLessThan(1); expect(b.x).toBeGreaterThan(700); expect(b.x).toBeLessThan(800);
+    s.dispose();
   });
 });

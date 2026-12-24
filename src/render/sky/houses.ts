@@ -13,7 +13,7 @@ export const TALLEST_M = 19;
 const WINDOW_M = 3.4, FLOOR_M = 3.2, SHOP_M = 3.4;
 export const GRID = 4;
 /** Up to this size a house gets the roof its place is known for; bigger or crooked ones are flat. */
-const PEAK_MAX_M2 = 420, PEAK_M = 5;
+const PEAK_MAX_M2 = 420, PEAK_M = 5, TOP_M = 22.5;
 /** What can cover a roof (the first is also used for everything plain), and the kinds of ground floor. */
 export const COVERS = ['tiles', 'yinyang', 'tin', 'slate'] as const;
 export const GROUNDS = ['awning', 'sign', 'wood', 'house'] as const;
@@ -31,6 +31,8 @@ export const hash = (s: string) => { let h = 2166136261; for (let i = 0; i < s.l
 export const area2 = (r: Vec2[]) => r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p.x * q.y - q.x * p.y; }, 0);
 const rgb = (hex: string, k = 1): RGB => [1, 3, 5].map(i => Math.min(1, (parseInt(hex.slice(i, i + 2), 16) / 255) * k)) as RGB;
 const times = (c: RGB, k: number): RGB => [Math.min(1, c[0] * k), Math.min(1, c[1] * k), Math.min(1, c[2] * k)];
+/** A colour the map gives, toned towards what is usual there: people often tag plain “red”. */
+const tagged = (hex: string | undefined, usual: RGB): RGB => (hex ? (rgb(hex).map((v, i) => v * 0.45 + usual[i] * 0.55) as RGB) : usual);
 const mesh = (): Mesh => ({ pos: [], normal: [], color: [], uv: [], index: [] });
 const inside = (p: Vec2, r: Vec2[]) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i].y > p.y !== r[j].y > p.y && p.x < ((r[j].x - r[i].x) * (p.y - r[i].y)) / (r[j].y - r[i].y) + r[i].x) c = !c; return c; };
 const pickOf = <T>(list: readonly T[], r: number) => list[Math.floor(r * list.length) % list.length];
@@ -46,6 +48,7 @@ export function houseOf(a: Area, st: CityStyle, old = true): House {
 export function heightOf(a: Area, st: CityStyle, old = true): number {
   const m2 = Math.abs(area2(a.ring)) / 2, [lo, hi] = houseOf(a, st, old).floors;
   if (m2 < 14) return 3.2;
+  if (a.floors) return Math.min(TALLEST_M - hash(`${a.id}h`) * 2.5, SHOP_M + (a.floors - 1) * FLOOR_M + hash(`${a.id}h`) * 0.6);
   const floors = lo + Math.floor(hash(a.id) * (hi - lo + 1)) + (m2 > 350 ? 1 : 0);
   return Math.min(TALLEST_M, SHOP_M + floors * FLOOR_M + hash(`${a.id}h`) * 1.2);
 }
@@ -119,7 +122,7 @@ export function buildingMeshes(list: Area[], triangulate: (ring: Vec2[]) => numb
     const turned = area2(a.ring) > 0 ? a.ring : [...a.ring].reverse(), ring = turned.filter((p, i) => { const q = turned[(i + 1) % turned.length]; return Math.hypot(p.x - q.x, p.y - q.y) > 0.05; });
     if (ring.length < 3) continue;
     const r = (k: string) => hash(a.id + k), m2 = area2(ring) / 2, mid = { x: ring.reduce((s, p) => s + p.x, 0) / ring.length, y: ring.reduce((s, p) => s + p.y, 0) / ring.length };
-    const old = around.old?.(mid) ?? true, t = houseOf(a, st, old), h = heightOf(a, st, old), base = r('w'), wall = rgb(pickOf(t.walls, base), 0.98 + r('v') * 0.1), tiles = rgb(pickOf(t.roofs, r('t')), 0.94 + base * 0.12);
+    const old = around.old?.(mid) ?? true, t = houseOf(a, st, old), h = heightOf(a, st, old), base = r('w'), wall = times(tagged(a.paint, rgb(pickOf(t.walls, base))), 0.98 + r('v') * 0.1), tiles = times(tagged(a.roofPaint, rgb(pickOf(t.roofs, r('t')))), 0.94 + base * 0.12);
     const storeys = h > SHOP_M + 2, y0 = storeys ? SHOP_M : 0, floors = Math.max(1, Math.round((h - y0) / FLOOR_M)), cover = roofs[COVERS.indexOf(t.cover ?? 'tiles')];
     // Where in the picture it starts, so that not every house has its lights on in the same rooms.
     const du = Math.floor(base * 97) % GRID, dv = Math.floor(base * 389) % GRID, face = walls[t.face ? pickOf(t.face, r('s')) : Math.floor(r('s') * st.faces.length)];
@@ -153,12 +156,12 @@ export function buildingMeshes(list: Area[], triangulate: (ring: Vec2[]) => numb
       if (t.vines && r('y') < t.vines) for (let k = 0; k < 4; k++) { const s = e.len * (0.08 + r('z') * 0.6) + k * 0.55, y = SHOP_M + 0.1 + r(`u${k}`) * 0.8; if (s + 0.5 < e.len) greens.push({ x: e.p.x + e.u.x * s + e.n.x * 0.6, y, z: e.p.y + e.u.y * s + e.n.y * 0.6, size: 1 + r(`o${k}`) * 0.6, kind: 'vine' }); }
     }
     const convex = edges.every((e, i) => { const o = edges[(i + 1) % edges.length]; return e.u.x * o.u.y - e.u.y * o.u.x > -0.04; });
-    const kind: RoofKind = convex && ring.length <= 9 && m2 >= 14 && m2 < PEAK_MAX_M2 ? weighted(t.kinds, k => k[1], r('r'))[0] : 'flat';
+    const kind: RoofKind = convex && ring.length <= 9 && m2 >= 14 && m2 < PEAK_MAX_M2 ? (a.roof && !(a.roof === 'gable' && t.kinds.some(([k]) => k === 'stepped' || k === 'rows')) ? a.roof : weighted(t.kinds, k => k[1], r('r'))[0]) : 'flat';
 
     if (kind === 'gable' || kind === 'stepped' || kind === 'rows') {
       // Ridges along the longest side; or (`rows`) along the street, one roof behind the other all the way back.
       const u = kind === 'rows' ? main?.u ?? { x: -longest.u.y, y: longest.u.x } : longest.u, off = (p: Vec2) => -p.x * u.y + p.y * u.x, all = ring.map(off), lo = Math.min(...all), hi = Math.max(...all);
-      const n = kind === 'rows' ? Math.max(1, Math.round((hi - lo) / 7.5)) : 1, half = (hi - lo) / n / 2, rise = Math.min(PEAK_M, half * t.pitch), eave = kind === 'stepped' ? 0 : Math.min(t.eave ?? 0.4, half * 0.4);
+      const n = kind === 'rows' ? Math.max(1, Math.round((hi - lo) / 7.5)) : 1, half = (hi - lo) / n / 2, rise = Math.min(PEAK_M, TOP_M - h, half * t.pitch), eave = kind === 'stepped' ? 0 : Math.min(t.eave ?? 0.4, half * 0.4);
       /** Height above the wall's top; past the edge it goes on down. */
       const lift = (x: number) => { const k = (x - lo) / half; return rise * (k < 0 ? k : k > 2 * n ? 2 * n - k : 1 - Math.abs((k % 2) - 1)); };
       const cuts = (p: Vec2, q: Vec2): Vec2[] => { const A = off(p), B = off(q), at: number[] = [0]; for (let k = 1; k < 2 * n; k++) { const s = (lo + half * k - A) / (B - A); if (s > 0.01 && s < 0.99) at.push(s); } return [...at.sort((x, y) => x - y), 1].map(s => ({ x: p.x + (q.x - p.x) * s, y: p.y + (q.y - p.y) * s })); };
@@ -193,7 +196,7 @@ export function buildingMeshes(list: Area[], triangulate: (ring: Vec2[]) => numb
       edges.forEach((e, i) => put(e, e.p, e.q, i, h, h));
       // One slope up from each wall: to a ridge (or a point on a square house), or (a mansard) steeply to a smaller roof with a flat top.
       const u = longest.u, along = (p: Vec2) => (p.x - mid.x) * u.x + (p.y - mid.y) * u.y, L = Math.max(...ring.map(p => Math.abs(along(p)))), W = Math.max(...ring.map(p => Math.abs(-(p.x - mid.x) * u.y + (p.y - mid.y) * u.x))), span = Math.sqrt(m2), man = kind === 'mansard', k = 1 - Math.min(0.3, 2.4 / span), E = Math.max(0, L - W);
-      const rise = man ? 2.7 : Math.min(PEAK_M, W * t.pitch), eave = man ? 0 : Math.min(t.eave ?? 0.4, W * 0.4), foot = grown(edges, eave), y = h - (eave * rise) / (W || 1) + 0.1, top = h + rise;
+      const rise = man ? 2.7 : Math.min(PEAK_M, TOP_M - h, W * t.pitch), eave = man ? 0 : Math.min(t.eave ?? 0.4, W * 0.4), foot = grown(edges, eave), y = h - (eave * rise) / (W || 1) + 0.1, top = h + rise;
       const up = ring.map(p => { if (man) return { x: mid.x + (p.x - mid.x) * k, y: mid.y + (p.y - mid.y) * k }; const s = Math.max(-E, Math.min(E, along(p))); return { x: mid.x + u.x * s, y: mid.y + u.y * s }; });
       edges.forEach((e, i) => {
         const j = (i + 1) % edges.length, p = foot[i], q = foot[j], out = Math.max(0.1, Math.abs(e.u.x * (up[i].y - p.y) - e.u.y * (up[i].x - p.x))), l = Math.hypot(out, top - y);
@@ -209,14 +212,34 @@ export function buildingMeshes(list: Area[], triangulate: (ring: Vec2[]) => numb
       continue;
     }
 
+    if (t.attic && a.roof !== 'flat' && m2 > 60 && (!convex || m2 >= PEAK_MAX_M2 || ring.length > 9)) {
+      // Too big or crooked for a plain roof: a sloping one goes round the edge, with a flat top inside.
+      const steep = t.attic === 'steep', most = steep ? 1.1 : Math.min(3.6, Math.sqrt(m2) * 0.2), y = h + 0.05;
+      // As deep as fits: a narrow wing or a short wall leaves less room.
+      const deep = [1, 0.6, 0.35, 0.18].map(k => most * k).find(d => { const top = grown(edges, -d); return area2(top) / 2 > m2 * 0.25 && top.every((p, i) => { const q = top[(i + 1) % top.length], e = edges[i]; return (q.x - p.x) * e.u.x + (q.y - p.y) * e.u.y > -0.01; }); });
+      if (deep) {
+        const top = grown(edges, -deep), rise = steep ? 2.6 : Math.min(3, deep * t.pitch);
+        edges.forEach((e, i) => {
+          put(e, e.p, e.q, i, h, h);
+          const A = top[i], B = top[(i + 1) % top.length], l = Math.hypot(deep, rise);
+          slope(cover, [[e.p.x, y, e.p.y], [e.q.x, y, e.q.y], [B.x, h + rise, B.y], [A.x, h + rise, A.y]], [(e.n.x * rise) / l, deep / l, (e.n.y * rise) / l], times(tiles, 0.94 + (i % 2) * 0.08), e.u);
+          if (steep && e.len > 4) for (let m = 2; m < e.len - 1.6; m += 3.4) boxOn(plain, { x: e.p.x + e.u.x * m - e.n.x * 0.8, y: e.p.y + e.u.y * m - e.n.y * 0.8 }, h + 0.3, 1.2, 1.6, [0.86, 0.85, 0.8]);
+        });
+        const n = cover.pos.length / 3; for (const p of top) { cover.pos.push(p.x, h + rise, p.y); cover.normal.push(0, 1, 0); cover.color.push(...times(tiles, 0.98)); cover.uv.push(p.x / 2.4, p.y / 2.4); }
+        for (const [i, j, k] of triangulate(top)) { const A = top[i], B = top[j], C = top[k], up = (B.x - A.x) * (C.y - A.y) - (C.x - A.x) * (B.y - A.y) < 0; cover.index.push(n + i, n + (up ? j : k), n + (up ? k : j)); }
+        if (t.chimney) for (let i = 0; i < Math.min(4, m2 / 150); i++) { const e = edges[Math.floor(r(`l${i}`) * edges.length)], p = { x: e.p.x + e.u.x * e.len * 0.5 - e.n.x * (deep + 0.8), y: e.p.y + e.u.y * e.len * 0.5 - e.n.y * (deep + 0.8) }; if (inside(p, top)) boxOn(plain, p, h + rise - 0.2, 1, 1.6, rgb(t.chimney)); }
+        continue;
+      }
+    }
+
     // Flat: a pale terrace behind a low wall; on some big houses a skirt of tiles runs round its edge.
-    const terrace = t.kinds.some(([x]) => x === 'flat') || !!t.skirt, rim = terrace && m2 > 24 ? 0.7 : 0;
+    const terrace = (t.kinds.some(([x]) => x === 'flat') && !(t.attic === 'slope' && a.roof !== 'flat' && !t.deck && (!convex || m2 >= PEAK_MAX_M2))) || !!t.skirt, rim = terrace && m2 > 24 ? 0.7 : 0;
     edges.forEach((e, i) => {
       put(e, e.p, e.q, i, h + rim, h + rim);
       if (rim) wallPiece(plain, e.q, e.p, h, h + rim, times(wall, 0.8), times(wall, 0.95));
       if (t.skirt && rim) { const o = (p: Vec2) => ({ x: p.x + e.n.x * 0.9, y: p.y + e.n.y * 0.9 }), A = o(e.p), B = o(e.q), k = Math.hypot(0.9, 0.9); slope(cover, [[e.p.x, h + rim + 0.1, e.p.y], [e.q.x, h + rim + 0.1, e.q.y], [B.x, h - 0.1, B.y], [A.x, h - 0.1, A.y]], [(e.n.x * 0.9) / k, 0.9 / k, (e.n.y * 0.9) / k], tiles, e.u); wallPiece(plain, A, B, h - 0.3, h - 0.1, times(tiles, 0.6), times(tiles, 0.75)); }
     });
-    const roof = terrace ? times(rgb(base < 0.3 ? '#c9a58c' : '#cfc8bb'), 0.8 + base * 0.25) : times(tiles, 0.95), into = terrace ? plain : cover, n = into.pos.length / 3;
+    const roof = terrace ? times(rgb(t.deck ?? (base < 0.3 ? '#c9a58c' : '#cfc8bb')), (t.deck ? 0.9 : 0.8) + base * (t.deck ? 0.15 : 0.25)) : times(tiles, 0.95), into = terrace ? plain : cover, n = into.pos.length / 3;
     for (const p of ring) { into.pos.push(p.x, h, p.y); into.normal.push(0, 1, 0); into.color.push(...roof); if (terrace) into.uv.push(0, 0); else into.uv.push(p.x / 2.4, p.y / 2.4); }
     for (const [i, j, k] of triangulate(ring)) {
       const A = ring[i], B = ring[j], C = ring[k], up = (B.x - A.x) * (C.y - A.y) - (C.x - A.x) * (B.y - A.y) < 0;

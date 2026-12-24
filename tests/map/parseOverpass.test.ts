@@ -19,6 +19,13 @@ describe('parseOverpass', () => {
     expect(byId.w101).toMatchObject({ cls: 'minor', widthM: 7 });
     expect(byId.w105).toMatchObject({ cls: 'alley', widthM: 4 });
   });
+  it('keeps what the map says of a building’s looks, and nothing it can’t use', () => {
+    const at = [[0, 0], [0, 0.0002], [0.0002, 0.0002], [0.0002, 0]], node = at.map(([lat, lon], i) => ({ type: 'node', id: i + 1, lat, lon }));
+    const of = (tags: Record<string, string>) => parseOverpass({ elements: [...node, { type: 'way', id: 9, nodes: [1, 2, 3, 4, 1], tags: { building: 'yes', ...tags } }] }, { south: -0.001, west: -0.001, north: 0.001, east: 0.001 }).areas[0];
+    expect(of({ 'building:levels': '5', 'roof:shape': 'hipped', 'building:colour': '#aabbcc' })).toMatchObject({ floors: 5, roof: 'hip', paint: '#aabbcc' });
+    expect(of({ height: '16 m' }).floors).toBe(5);
+    expect(Object.keys(of({ 'building:levels': 'lots', 'roof:shape': 'odd', 'building:colour': 'red' })).sort()).toEqual(['id', 'kind', 'ring']);
+  });
   it('flags roundabouts', () => {
     expect(map.roads.find(r => r.id === 'w103')!.roundabout).toBe(true);
     expect(map.roads.find(r => r.id === 'w100')!.roundabout).toBe(false);
