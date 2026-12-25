@@ -21,7 +21,7 @@ const hit = (s: ReturnType<typeof fresh>) => {
   return stepRun(s, idle, 1 / 60, env);
 };
 
-describe('3D Survival', () => {
+describe('Flight Survival', () => {
   const ride = (s: ReturnType<typeof fresh>) => tierDef(s.quest.arsenal!).name;
   it('you start in a helicopter, in the air and always flying; it can hover', () => {
     let s = fresh();

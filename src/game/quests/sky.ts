@@ -7,7 +7,7 @@ import type { QuestDef } from './types';
 const START_SHOOTERS = 3;
 
 /**
- * 3D Survival: Survival in the air, drawn in 3D (scenes/SkyScene). The rules, enemies, items and score are Survival's,
+ * Flight Survival: Survival in the air, drawn in 3D (scenes/SkyScene). The rules, enemies, items and score are Survival's,
  * but its ladder is of aircraft: from a helicopter up to a spaceship (arsenal's SKY_RIDES), never touching the ground.
  */
 export const sky: QuestDef = {

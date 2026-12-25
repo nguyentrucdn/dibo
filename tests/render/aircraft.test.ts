@@ -14,7 +14,7 @@ const box = (look: (typeof looks)[number]) => {
   return all.getSize(new THREE.Vector3()).multiplyScalar(SIZE);
 };
 
-describe('the aircraft of 3D Survival', () => {
+describe('the aircraft of Flight Survival', () => {
   it('has a different look for each ride', () => { expect(new Set(looks).size).toBe(7); });
   it.each(looks)('%s is whole, and about as big as what can be hit', look => {
     for (const p of artOf(look).parts) expect([...p.g.getAttribute('position').array].every(Number.isFinite)).toBe(true);

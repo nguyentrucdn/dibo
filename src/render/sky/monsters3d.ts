@@ -6,7 +6,7 @@ import { turnOf } from '../monsterArt';
 import { LIE, loft, melt, rod, tint, turned, wing } from './shapes';
 
 /**
- * 3D Survival's monsters: each a few parts, some of which move with what it is doing. They face +x, about 1 unit from
+ * Flight Survival's monsters: each a few parts, some of which move with what it is doing. They face +x, about 1 unit from
  * the middle to the skin, and are made bigger to fit what can be hit. Kinds match the 2D pictures' colours and faces.
  */
 export type MonsterPose = {

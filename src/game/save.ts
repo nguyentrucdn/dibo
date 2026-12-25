@@ -18,7 +18,7 @@ export type SaveData = {
   survivalBest?: Record<string, number>;
   /** Best Survival score per city/place. */
   survivalHigh?: Record<string, number>;
-  /** 3D Survival's own records. */
+  /** Flight Survival's own records. */
   skyBest?: Record<string, number>;
   skyHigh?: Record<string, number>;
   /** Breakthrough: the run in progress, and the best run so far. */
@@ -146,7 +146,7 @@ export function addRecentPlace(s: SaveData, place: SavedPlace): SaveData {
 /** Preferences live apart from progress, so New game doesn't reset them. */
 export type QuestChoice = QuestKind | 'surprise';
 /** `name` is the player name for games with friends (1–12 characters, trimmed); unset until first asked. `sound`: false = muted (unset = on). `music`: false = no background music (unset = on). `skill`: the last one picked for a fighting game. */
-export type Settings = { view: 'map' | 'follow'; quest: QuestChoice; name?: string; sound?: boolean; music?: boolean; skill?: SkillId; /** Enemies whose tip you've had. */ met?: string[] };
+export type Settings = { view: 'map' | 'follow'; quest: QuestChoice; name?: string; sound?: boolean; music?: boolean; skill?: SkillId; /** Battles on the flat map instead of in 3D. */ flatBattles?: true; /** Enemies whose tip you've had. */ met?: string[] };
 export const NAME_MAX = 12;
 
 /** A usable player name (trimmed, 1–12 characters), or undefined. */
@@ -173,6 +173,7 @@ export function loadSettings(storage: Storage): Settings {
     ...(name ? { name } : {}),
     ...(v.sound === false ? { sound: false } : {}),
     ...(v.music === false ? { music: false } : {}),
+    ...(v.flatBattles === true ? { flatBattles: true as const } : {}),
     ...(isSkill(v.skill) ? { skill: v.skill } : {}),
     ...(met.length ? { met } : {}),
   };

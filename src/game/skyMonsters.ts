@@ -4,7 +4,7 @@ import type { EnemyField } from './enemies';
 import type { Monster, MonsterKind, SkyMonsterKind } from './quests/types';
 
 /**
- * The monsters that live in the sky: only in 3D Survival. They steer themselves (the street ones just come at you), and
+ * The monsters that live in the sky: only in Flight Survival. They steer themselves (the street ones just come at you), and
  * what they throw flies with the machines' shots, so Deflect, the EMP and the moment of safety after a hit work on it
  * too. Metres, seconds, radians.
  */

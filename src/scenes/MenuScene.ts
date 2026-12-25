@@ -13,7 +13,7 @@ const FONT = 'system-ui, -apple-system, sans-serif';
 const ORANGE = 0xff7a1a, DARK = 0x7a3200;
 /** Each mode's tile colours: fill and border. */
 const TILE_COLORS: Record<TileId, [number, number]> = {
-  deliveries: [0xfff3e0, 0xff7a1a], battle: [0xffebee, 0xc62828], challenges: [0xfff8e1, 0xf9a825],
+  deliveries: [0xfff3e0, 0xff7a1a], battle: [0xffebee, 0xc62828], battle2d: [0xe3f2fd, 0x1565c0], challenges: [0xfff8e1, 0xf9a825],
   friends: [0xe8f5e9, 0x2e7d32], records: [0xf3e5f5, 0x7b1fa2],
 };
 
@@ -41,7 +41,7 @@ export class MenuScene extends Phaser.Scene {
     };
 
     const resumeId = continueCity(save, CITIES.map(c => c.id));
-    const tiles = menuTiles(save, cityNameOf(save));
+    const tiles = menuTiles(save, cityNameOf(save), loadSettings(storage).flatBattles);
     const rows = Math.ceil(tiles.length / 2), tileH = H < 640 ? 76 : 92, gap = 10;
     const contentH = 150 + (resumeId ? 70 : 0) + rows * (tileH + gap) + 50;
     let y = Math.max(16, (H - contentH) / 2);
@@ -83,6 +83,7 @@ export class MenuScene extends Phaser.Scene {
     const go: Record<TileId, () => void> = {
       deliveries: () => this.scene.start('quest', { group: 'deliveries' }),
       battle: () => this.scene.start('quest', { group: 'battle' }),
+      battle2d: () => this.scene.start('quest', { group: 'battle2d' }),
       challenges: () => this.scene.start('quest', { group: 'challenges' }),
       friends: () => this.scene.start('friends', {}),   // fresh: not last visit's code or error
       records: () => this.scene.start('records'),

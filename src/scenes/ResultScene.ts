@@ -104,7 +104,7 @@ export class ResultScene extends Phaser.Scene {
         const st = safeStorage(), { breakthrough: _gone, ...rest } = loadSave(st);
         writeSave(st, rest);
         this.scene.start('breakthrough', { pick: true });
-      } else this.scene.start('quest', { group: groupOf(loadSettings(safeStorage()).quest), target: 'current' });
+      } else { const s = loadSettings(safeStorage()); this.scene.start('quest', { group: groupOf(s.quest, s.flatBattles), target: 'current' }); }
     });
     this.input.keyboard?.once('keydown-ESC', toMenu);
     this.input.keyboard?.once('keydown-ENTER', next);

@@ -10,7 +10,7 @@ import type { BBox, MapData, Vec2 } from './types';
 export const CHUNK_TARGET_M = 500;
 /** Squares this close to you are fetched. */
 export const PREFETCH_M = 300;
-/** 3D Survival sees some 560 m, so its squares are fetched from farther off. */
+/** Flight Survival sees some 560 m, so its squares are fetched from farther off. */
 export const SKY_PREFETCH_M = 750;
 /** Squares farther than this stop being drawn (their data is kept). */
 export const KEEP_DRAWN_M = 1000;

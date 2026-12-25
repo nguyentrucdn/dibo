@@ -27,7 +27,7 @@ export type TierId = 'scooter' | 'car' | 'ifv' | 'mbt' | 'gunship';
 export const TIERS: TierId[] = ['scooter', 'car', 'ifv', 'mbt', 'gunship'];
 export type TierDef = { name: string; /** 'a' or 'an', for the drop-back banner (an IFV, an MBT). */ article: string; hearts: number; speed: number; power: number; fireMul: number; /** How far its gun shoots (m); the Tesla goes by it too. */ rangeM: number; crushTier: number;
   /** Glides over water; and over mines and webs too; its dash is a jump that slams down; it shoots plasma balls. */ hovers?: true; skims?: true; stomps?: true; balls?: true;
-  /** 3D Survival's aircraft: how it flies, what it can do besides shoot, and where its guns are (m to each side). */ fly?: { speed: number; cruise?: number; turn?: number; accel?: number }; craft?: Craft; guns?: number[]; look?: SkyLook };
+  /** Flight Survival's aircraft: how it flies, what it can do besides shoot, and where its guns are (m to each side). */ fly?: { speed: number; cruise?: number; turn?: number; accel?: number }; craft?: Craft; guns?: number[]; look?: SkyLook };
 export type SkyLook = 'heli' | 'jet' | 'racer' | 'star' | 'stealth' | 'nova' | 'saucer';
 export const SURVIVAL_TIERS: Record<TierId, TierDef> = {
   scooter: { name: 'Scooter', article: 'a', hearts: 3, speed: 1.25, power: 1, fireMul: 0.8, rangeM: 55, crushTier: 0 },
@@ -46,7 +46,7 @@ export const SCIFI_TIERS: Partial<Record<TierId, TierDef>> = {
 };
 const air = (look: SkyLook, name: string, hearts: number, power: number, fireMul: number, rangeM: number, craft: Craft, guns: number[], fly: NonNullable<TierDef['fly']>): TierDef => ({ look, name, article: 'a', hearts, power, fireMul, rangeM, craft, guns, fly, speed: fly.speed, crushTier: 0 });
 /**
- * 3D Survival's ladder: a helicopter, then at each step one of two aircraft (the second is the 🌟 disc). The Jet drops
+ * Flight Survival's ladder: a helicopter, then at each step one of two aircraft (the second is the 🌟 disc). The Jet drops
  * bombs through a dash, the Racer turns on the spot, and the Saucer grabs small enemies and throws them.
  */
 export const SKY_RIDES: [TierDef, TierDef?][] = [
@@ -81,7 +81,7 @@ export type Grab = { e?: number; m?: number; sec: number; at: Vec2; to?: Vec2 };
 export type Arsenal = {
   /** Index into TIERS. */
   tier: number; hearts: number; gun: number;
-  /** 3D Survival: you climb SKY_RIDES instead, always in the air. */
+  /** Flight Survival: you climb SKY_RIDES instead, always in the air. */
   sky?: true;
   /** Which steps of the ladder you have the sci-fi ride on. */
   scifi: boolean[];

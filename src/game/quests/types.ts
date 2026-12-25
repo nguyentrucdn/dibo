@@ -10,7 +10,7 @@ import type { Abilities, SkillId } from '../abilities';
 
 export type QuestKind = 'classic' | 'batch' | 'combo' | 'fight' | 'taxi' | 'pup' | 'race' | 'survival' | 'breakthrough' | 'raid' | 'sky';
 
-/** Only in 3D Survival (skyMonsters.ts); the others are drawn in 2D too. */
+/** Only in Flight Survival (skyMonsters.ts); the others are drawn in 2D too. */
 export type SkyMonsterKind = 'wasp' | 'jelly' | 'eye' | 'gargoyle' | 'phoenix' | 'dragon' | 'serpent';
 export type StreetMonsterKind = 'slime' | 'ghost' | 'zombie' | 'brute' | 'king' | 'bat' | 'frog' | 'spider' | 'splitter' | 'mini' | 'boomBug' | 'beetle' | 'mole' | 'witch';
 export type MonsterKind = StreetMonsterKind | SkyMonsterKind;

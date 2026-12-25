@@ -25,7 +25,7 @@ function world(m: StreetMonster) {
 }
 
 describe('the monsters of the sky', () => {
-  it('come one kind after another, only in 3D Survival, wasps in threes, and big ones one at a time', () => {
+  it('come one kind after another, only in Flight Survival, wasps in threes, and big ones one at a time', () => {
     expect(skyKinds(10)).toEqual([]); expect(skyKinds(20)).toEqual(['wasp']); expect(skyKinds(1e3).sort()).toEqual([...KINDS].sort());
     const seen = (quest: 'sky' | 'survival') => {
       const r = startRun(env, createFog(map), 5, quest), q = r.quest, a = q.arsenal!, got = new Set<MonsterKind>(); q.counters.sec = 600; a.giantAt = a.airshipAt = 1e9;

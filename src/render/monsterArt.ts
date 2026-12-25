@@ -221,7 +221,7 @@ export const MONSTER_SVG: Record<StreetMonsterKind, string> = {
 const TURN: Record<MonsterKind, [number, number] | null> = {
   slime: [110, 225], ghost: [100, -90], zombie: [45, -55], brute: [-50, 100], king: null, bat: [85, -60], frog: [-60, 110], spider: [-85, 115],
   splitter: [120, 40], mini: [120, 40], boomBug: [-30, 25], beetle: [-85, 60], mole: [-25, 190], witch: [-60, 75],
-  // (3D Survival's own; they have no picture here.)
+  // (Flight Survival's own; they have no picture here.)
   wasp: [-25, 150], jelly: [-110, 60], eye: [120, -120], gargoyle: [40, -60], phoenix: [-25, 190], dragon: [-110, 130], serpent: [110, -120],
 };
 /** How far a skin turns a kind's colours (degrees). */

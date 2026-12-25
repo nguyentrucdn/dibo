@@ -7,6 +7,7 @@ import type { VehicleId } from '../game/vehicles';
 import { CITIES } from '../map/cities';
 import { STRINGS } from '../strings';
 import { safeStorage } from './context';
+import { useList } from './look3d';
 import type { GroupId } from './menuModel';
 import { pickerLayout } from './pickerLayout';
 import { tapGuard } from './tapGuard';
@@ -34,6 +35,7 @@ export class SkillScene extends Phaser.Scene {
         return;
       }
       writeSettings(storage, { ...settings, quest: data.quest });
+      useList(storage, data.group, data.quest);
       this.scene.start(data.target === 'current' ? 'run' : 'cities');
     };
     const goBack = () => {

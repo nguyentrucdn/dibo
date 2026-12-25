@@ -22,7 +22,7 @@ import { HudScene } from './ui/hud';
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'app',
-  // See-through, so that 3D Survival's picture can show from under it; the page has the background colour.
+  // See-through, so that Flight Survival's picture can show from under it; the page has the background colour.
   transparent: true,
   antialias: true,
   scale: { mode: Phaser.Scale.RESIZE, width: window.innerWidth, height: window.innerHeight },

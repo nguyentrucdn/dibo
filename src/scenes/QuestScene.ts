@@ -7,14 +7,15 @@ import { STRINGS } from '../strings';
 import { getCtx, safeStorage } from './context';
 import { GROUPS, groupOf, needsSkill, playScene, type GroupId } from './menuModel';
 import { cityNameOf } from './MenuScene';
+import { useList } from './look3d';
 import { pickerLayout } from './pickerLayout';
 import { tapGuard } from './tapGuard';
 
 const FONT = 'system-ui, -apple-system, sans-serif';
-const GROUP_TITLE: Record<GroupId, string> = { deliveries: `🛵 ${STRINGS.deliveries}`, battle: `⚔️ ${STRINGS.battle}`, challenges: `🏁 ${STRINGS.challenges}` };
+const GROUP_TITLE: Record<GroupId, string> = { deliveries: `🛵 ${STRINGS.deliveries}`, battle: `⚔️ ${STRINGS.battle}`, battle2d: `🗺️ ${STRINGS.battle2d}`, challenges: `🏁 ${STRINGS.challenges}` };
 
 /**
- * Pick a game from one group (Deliveries, Battle, Challenges), then the city — or, from the results screen
+ * Pick a game from one group (Deliveries, Battle, Battle 2D, Challenges), then the city — or, from the results screen
  * (`current`), play it again right here. Defend the castle asks for a skill first (SkillScene). Breakthrough has its own trip and skips the city.
  */
 export class QuestScene extends Phaser.Scene {
@@ -25,12 +26,13 @@ export class QuestScene extends Phaser.Scene {
     const settings = loadSettings(storage);
     const save = loadSave(storage);
     const current = data.target === 'current';
-    const group = data.group ?? groupOf(settings.quest);
+    const group = data.group ?? groupOf(settings.quest, settings.flatBattles);
     const here = current ? getCtx().city : null;
     const best = here ? save.bestChain?.[here.id] : undefined;
     const run = save.breakthrough;
 
     const go = (choice: QuestChoice) => {
+      if (!needsSkill(choice)) useList(storage, group, choice);   // (else once the skill is picked)
       if (choice === 'breakthrough') { this.scene.stop('run'); this.scene.start('breakthrough', {}); return; }
       if (needsSkill(choice)) { this.scene.start('skill', { quest: choice, group, target: data.target }); return; }
       writeSettings(storage, { ...loadSettings(storage), quest: choice });

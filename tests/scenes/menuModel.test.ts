@@ -5,17 +5,26 @@ import { defaultSave } from '../../src/game/save';
 const name = (id: string) => ({ 'hanoi-old-quarter': 'Hanoi', 'da-lat': 'Da Lat' } as Record<string, string>)[id] ?? id;
 
 describe('home menu tiles', () => {
-  it('five tiles: the three kinds of game, then friends and records', () => {
-    expect(menuTiles(defaultSave(), name).map(t => t.id)).toEqual(['deliveries', 'battle', 'challenges', 'friends', 'records']);
+  it('six tiles: Battle and Battle 2D side by side, two to a row', () => {
+    const tiles = menuTiles(defaultSave(), name);
+    expect(tiles.map(t => t.id)).toEqual(['deliveries', 'challenges', 'battle', 'battle2d', 'friends', 'records']);
+    expect(tiles.filter(t => t.id.startsWith('battle')).map(t => t.title)).toEqual(['Battle', 'Battle 2D']);
   });
 
   it('each kind of game holds only its own games', () => {
     expect(GROUPS.deliveries).toEqual(['classic', 'batch', 'combo', 'taxi', 'surprise']);
     expect(GROUPS.battle).toEqual(['fight', 'survival', 'sky', 'breakthrough', 'raid']);
+    expect(GROUPS.battle2d).toEqual(['fight', 'survival', 'breakthrough', 'raid']);   // (Flight Survival is only in 3D)
     expect(GROUPS.challenges).toEqual(['race', 'pup']);
     expect(groupOf('taxi')).toBe('deliveries');
     expect(groupOf('survival')).toBe('battle');
     expect(groupOf('pup')).toBe('challenges');
+  });
+
+  it('going back leads to the list you came from: Battle 2D when battles are flat', () => {
+    for (const k of GROUPS.battle2d) { expect(groupOf(k, true)).toBe('battle2d'); expect(groupOf(k, false)).toBe('battle'); }
+    expect(groupOf('sky', true)).toBe('battle');
+    expect(groupOf('taxi', true)).toBe('deliveries');
   });
 
   it('subtitles show what is in progress', () => {
@@ -28,6 +37,10 @@ describe('home menu tiles', () => {
     expect(t.battle).toContain('Hanoi');
     const best = Object.fromEntries(menuTiles({ ...defaultSave(), breakthroughBest: { stages: 4, zaps: 30 } }, name).map(x => [x.id, x.sub]));
     expect(best.battle).toContain('4');
+    // Playing battles in 2D: the news is on that tile instead.
+    const flat = Object.fromEntries(menuTiles(s, name, true).map(x => [x.id, x.sub]));
+    expect(flat.battle2d).toContain('stage 3');
+    expect(flat.battle).not.toContain('stage 3');
   });
 });
 
@@ -60,7 +73,7 @@ describe('records', () => {
 
 describe('which games ask for a skill first', () => {
   it('only Defend the castle (Breakthrough asks after the vehicle, and in Survival you collect one)', () => {
-    const asking = Object.values(GROUPS).flat().filter(needsSkill);
+    const asking = [...new Set(Object.values(GROUPS).flat())].filter(needsSkill);
     expect(asking).toEqual(['fight']);
   });
 });

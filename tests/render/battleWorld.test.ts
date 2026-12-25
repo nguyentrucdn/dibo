@@ -17,7 +17,7 @@ import { threatsTo } from '../../src/scenes/threats';
 const looks: Looks = { icon: ITEM_ICON, color: ITEM_COLOR }, at = { x: 1, y: 2 };
 const run = (q: object): RunState => ({ quest: { kind: 'survival', stops: [], timeLeftSec: 1, totalTimeSec: 1, over: false, seed: 0, counters: {}, ...q }, vehicle: { pos: at, heading: 0.5, speed: 3, wobbleSec: 0 } }) as unknown as RunState;
 describe('a battle as the 3D street draws it', () => {
-  it('every game but 3D Survival is at street level; the battles are seen from higher up', () => {
+  it('every game but Flight Survival is at street level; the battles are seen from higher up', () => {
     for (const g of [...GROUPS.deliveries, ...GROUPS.battle, ...GROUPS.challenges]) if (g !== 'surprise') { expect(atStreetLevel(g), g).toBe(g !== 'sky'); expect(isBattle(g), g).toBe(['fight', 'survival', 'breakthrough', 'raid'].includes(g)); }
   });
   it('every item has a disc, and an upgrade shows the ride it gives', () => {

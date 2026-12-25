@@ -124,7 +124,7 @@ export const MONSTERS: Record<MonsterKind, { tier: number; hp: number; speed: nu
   mole: { tier: 2, hp: NEW.mole.hp, speed: NEW.mole.speed, size: 1.1 },
   witch: { tier: 2, hp: NEW.witch.hp, speed: NEW.witch.speed, size: 1.1 },
   beetle: { tier: 2, hp: NEW.beetle.hp, speed: NEW.beetle.speed, size: 1.2 },
-  // 3D Survival only.
+  // Flight Survival only.
   ...(Object.fromEntries(Object.entries(SKY).map(([k, { tier, hp, speed, size }]) => [k, { tier, hp, speed, size }])) as Record<SkyMonsterKind, { tier: number; hp: number; speed: number; size: number }>),
 };
 export const WAVES: { count: number; kinds: MonsterKind[]; boss?: MonsterKind }[] = [

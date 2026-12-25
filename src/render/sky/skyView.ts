@@ -44,7 +44,7 @@ type Shown = { model: Model; last: Vec2; dir: number };
 
 /** A cone 1 m long from the origin back along -x, where it comes to a point. */
 const TAIL = new THREE.ConeGeometry(1, 1, 8, 1, true).rotateZ(Math.PI / 2).translate(-0.5, 0, 0);
-/** The 3D picture of a 3D Survival run. It only reads the run's state; what happens is decided by the game's rules. */
+/** The 3D picture of a Flight Survival run. It only reads the run's state; what happens is decided by the game's rules. */
 export class SkyView extends Stage {
   private craft = new Aircraft();
   private me = this.craft.root;

@@ -38,7 +38,7 @@ const shrink = (from: number, to: number) => (sec: number) => from + (to - from)
 export const spawnEvery = shrink(16, 10), monsterEvery = shrink(14, 8);
 /** New kinds unlock at two thirds of the pace of Destroy the HQ, which shares the lists. */
 export const unlockSec = (sec: number) => sec / 1.5;
-/** 3D Survival: how much faster everything comes, by your aircraft: a fast one covers more ground, and can always get away. */
+/** Flight Survival: how much faster everything comes, by your aircraft: a fast one covers more ground, and can always get away. */
 export const SKY_PACE = [1, 1.5, 2, 2.4];
 /** And faster and faster the longer you last: twice as fast after this long, three times after twice as long, and so on. */
 export const SKY_RUSH_SEC = 110;
@@ -54,13 +54,13 @@ const CAP_PER_TIER = 3;
 
 /** At most this many monsters at once, and in the IFV and MBT. */
 const MAX_MONSTERS = 6, MAX_MONSTERS_ARMOURED = 8;
-/** How often a new monster in 3D Survival is one of the sky's own. */
+/** How often a new monster in Flight Survival is one of the sky's own. */
 const SKY_SHARE = 0.65;
 /** Those are worth several street ones, so they come this much less often. */
 const SKY_MONSTERS_EVERY = 1.5;
 
 function spawnMonster(a: Arsenal, g: RoadGraph, at: Vec2, sec: number) {
-  // In 3D Survival the sky's own come more and more often.
+  // In Flight Survival the sky's own come more and more often.
   const rng = monsterRng(a), street: MonsterKind[] = survivalMonsters(unlockSec(sec)), own: MonsterKind[] = a.sky ? skyKinds(sec) : [], room = (l: MonsterKind[]) => l.filter(k => roomForMonster(a.monsters, k, at) && roomInSky(a.monsters, k));
   const sky = room(own), kinds = sky.length && rng() < SKY_SHARE ? sky : room(street).length ? room(street) : sky;
   if (!kinds.length || a.monsters.length >= (a.tier >= 2 ? MAX_MONSTERS_ARMOURED : MAX_MONSTERS)) return;

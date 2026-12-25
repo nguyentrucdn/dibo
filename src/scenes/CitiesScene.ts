@@ -47,7 +47,7 @@ export class CitiesScene extends Phaser.Scene {
     }
     y += rows * CITY_ROW;
     const back = this.add.text(cx, y + 8, STRINGS.back, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5, 0).setInteractive({ useHandCursor: true });
-    const toGames = () => this.scene.start('quest', { group: groupOf(quest) });
+    const toGames = () => this.scene.start('quest', { group: groupOf(quest, loadSettings(safeStorage()).flatBattles) });
     tap(back, toGames);
     this.input.keyboard?.once('keydown-ESC', toGames);
     scrollable(this, contentH, setDragged);

@@ -4,20 +4,22 @@ import type { QuestKind } from '../game/quests/types';
 import type { QuestChoice, SaveData } from '../game/save';
 import { STRINGS, points } from '../strings';
 
-export type GroupId = 'deliveries' | 'battle' | 'challenges';
+export type GroupId = 'deliveries' | 'battle' | 'battle2d' | 'challenges';
 export type TileId = GroupId | 'friends' | 'records';
 
-/** The games under each tile: deliveries, fighting, and the odd city challenges. */
+/** The games under each tile: deliveries, fighting (in 3D, or on the flat map), and the odd city challenges. */
 export const GROUPS: Record<GroupId, QuestChoice[]> = {
   deliveries: ['classic', 'batch', 'combo', 'taxi', 'surprise'],
   battle: ['fight', 'survival', 'sky', 'breakthrough', 'raid'],
+  battle2d: ['fight', 'survival', 'breakthrough', 'raid'],
   challenges: ['race', 'pup'],
 };
-export const groupOf = (kind: QuestChoice): GroupId =>
-  (Object.keys(GROUPS) as GroupId[]).find(g => GROUPS[g].includes(kind)) ?? 'deliveries';
+/** The list a game is in; `flat`: battles are being played in 2D. */
+export const groupOf = (kind: QuestChoice, flat = false): GroupId =>
+  flat && GROUPS.battle2d.includes(kind) ? 'battle2d' : (Object.keys(GROUPS) as GroupId[]).find(g => GROUPS[g].includes(kind)) ?? 'deliveries';
 /** The scene a game is played in. */
 export const playScene = (c: QuestChoice): 'run' | 'sky' => (c === 'sky' ? 'sky' : 'run');
-/** Games drawn at street level in 3D: all but 3D Survival, which flies over the city in its own screen. */
+/** Games drawn at street level in 3D: all but Flight Survival, which flies over the city in its own screen. */
 export const atStreetLevel = (k: QuestKind): boolean => k !== 'sky';
 /** Those seen from higher up, with a radar rather than a mini-map. */
 export const isBattle = (k: QuestKind): boolean => k === 'fight' || k === 'survival' || k === 'breakthrough' || k === 'raid';
@@ -26,16 +28,15 @@ export const needsSkill = (c: QuestChoice): c is 'fight' => c === 'fight';
 export type Tile = { id: TileId; icon: string; title: string; sub: string };
 
 /** The home screen's modes, each with a live subtitle (what's in progress, or what it is). */
-export function menuTiles(s: SaveData, cityName: (id: string) => string): Tile[] {
+export function menuTiles(s: SaveData, cityName: (id: string) => string, flat = false): Tile[] {
   const run = s.breakthrough, best = s.breakthroughBest;
+  // A Breakthrough run in progress (or your best) is the news on the battle tile you last played from.
+  const news = run ? `🚩 ${STRINGS.btContinue(run.stage, nextName(run.next, cityName))}` : best ? `🚩 ${STRINGS.btBest(best.stages, best.zaps)}` : null;
   return [
     { id: 'deliveries', icon: '🛵', title: STRINGS.deliveries, sub: STRINGS.deliveriesSub },
-    {
-      id: 'battle', icon: '⚔️', title: STRINGS.battle,
-      // A Breakthrough run in progress (or your best) is the news here.
-      sub: run ? `🚩 ${STRINGS.btContinue(run.stage, nextName(run.next, cityName))}` : best ? `🚩 ${STRINGS.btBest(best.stages, best.zaps)}` : STRINGS.battleSub,
-    },
     { id: 'challenges', icon: '🏁', title: STRINGS.challenges, sub: STRINGS.challengesSub },
+    { id: 'battle', icon: '⚔️', title: STRINGS.battle, sub: (!flat && news) || STRINGS.battleSub },
+    { id: 'battle2d', icon: '🗺️', title: STRINGS.battle2d, sub: (flat && news) || STRINGS.battle2dSub },
     { id: 'friends', icon: '👥', title: STRINGS.playWithFriends, sub: STRINGS.playWithFriendsSub },
     { id: 'records', icon: '🏆', title: STRINGS.records, sub: STRINGS.recordsSub },
   ];

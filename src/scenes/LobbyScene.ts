@@ -12,6 +12,7 @@ import type { GuestSession, HostSession } from '../net/session';
 import { STRINGS } from '../strings';
 import { beginCity } from './beginCity';
 import { safeStorage } from './context';
+import { battlesIn3d, canChoose3d, setBattles3d } from './look3d';
 import { css, el } from './dom';
 import { joinText } from './FriendsScene';
 import { placeCity, type LoadedPlace } from './loadPlace';
@@ -76,7 +77,17 @@ export class LobbyScene extends Phaser.Scene {
     const renameSave = el('button', css.btn, STRINGS.mpSave);
     renameSave.type = 'submit';
     renameForm.append(renameInput, renameSave);
-    panel.append(title, copy, copyNote, what, keepOpen, lists, renameBtn, renameForm, switchBtn, startBtn, status, leave);
+    // Everybody sees the game the way they like: on the flat map or in 3D.
+    const lookRow = el('div', `${css.row};align-items:center;margin-top:10px`);
+    const showLook = () => {
+      const now = battlesIn3d(safeStorage());
+      lookRow.replaceChildren(el('span', 'flex:1;color:#5d4037;font-size:14px', STRINGS.mpLook), ...[false, true].map(on => {
+        const b = el('button', now === on ? css.btn : `${css.ghost};width:auto`, on ? STRINGS.look3d : STRINGS.look2d);
+        b.setAttribute('aria-pressed', String(now === on)); b.onclick = () => { setBattles3d(safeStorage(), on); showLook(); }; return b;
+      }));
+    };
+    if (canChoose3d()) showLook(); else lookRow.style.display = 'none';
+    panel.append(title, copy, copyNote, what, keepOpen, lists, renameBtn, renameForm, lookRow, switchBtn, startBtn, status, leave);
     const editName = () => {
       if (started) return;
       renameBtn.style.display = 'none';

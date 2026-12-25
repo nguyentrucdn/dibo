@@ -4,7 +4,7 @@ import { picture } from './bits';
 import { LIE, ball, box, loft, melt, rod, tint, turned, wing, type Chord } from './shapes';
 
 /**
- * The aircraft you fly in 3D Survival, from the helicopter to the two spaceships. Each is a few parts, some of which
+ * The aircraft you fly in Flight Survival, from the helicopter to the two spaceships. Each is a few parts, some of which
  * move with how you fly. They face +x and are drawn at SIZE of the measures here (metres).
  */
 export const SIZE = 0.66;

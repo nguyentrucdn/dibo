@@ -287,7 +287,7 @@ export class HudScene extends Phaser.Scene {
     for (const [t, w] of [[this.timer, 5], [this.task, 4]] as const) t.setColor(on ? '#ffffff' : '#222').setStroke(on ? '#10183a' : '#fff', w);
   }
 
-  /** 3D Survival has only one view. May arrive before create(). */
+  /** Flight Survival has only one view. May arrive before create(). */
   setViewButton(on: boolean) { this.viewOn = on; if (this.viewBtn?.scene) this.viewBtn.setVisible(on); }
   private viewOn = true;
 

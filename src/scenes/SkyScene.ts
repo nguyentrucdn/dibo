@@ -43,7 +43,7 @@ const SOUND: Partial<Record<Fx['k'], [SfxName, number?]>> = {
 };
 const FIRE: Partial<Record<string, SfxName>> = { turret: 'turret', helicopter: 'turret', catapult: 'mortar', spinner: 'pew', sniper: 'rail' };
 
-/** 3D Survival: Survival's rules, seen from behind your aircraft. The 3D picture (its own canvas, under this one) is loaded the first time you play it. */
+/** Flight Survival: Survival's rules, seen from behind your aircraft. The 3D picture (its own canvas, under this one) is loaded the first time you play it. */
 export class SkyScene extends Phaser.Scene {
   private state!: RunState;
   private env!: QuestEnv;

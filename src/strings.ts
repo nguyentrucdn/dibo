@@ -152,6 +152,10 @@ export const STRINGS = {
   tooFewRoads: 'Not enough streets here to drive. Try a town centre.',
   tooFewPlaces: 'Not enough shops or restaurants here for deliveries. Try a busier spot.',
   viewSwitch: 'View',
+  look2d: '2D',
+  look3d: '3D',
+  /** In the lobby of a game with friends: each player's own choice. */
+  mpLook: 'Your view',
   viewButton: (view: 'map' | 'follow') => (view === 'map' ? 'View: Map' : 'View: Follow'),
   viewShort: (view: 'map' | 'follow') => (view === 'map' ? 'Map' : 'Follow'),
   followHint: '↑ go · ↓ brake · ← → steer · Space = beep · V = switch view · M = sound · B = music',
@@ -228,7 +232,7 @@ export const STRINGS = {
   survivalTitle: 'Survival',
   mapLoading: 'Loading map…',
   mapRetrying: 'Map server busy — retrying…',
-  questSky: '3D Survival',
+  questSky: 'Flight Survival',
   questSkyBlurb: 'Start in a helicopter over the city in 3D and work your way up to jets and spaceships. How long can you last?',
   /** Shown the first time you meet each. */
   skyMonster: { wasp: '🐝 Wasps! They come in threes', jelly: '🪼 Jellyfish: keep away when it glows', eye: '👁️ Eye: turn when its beam goes bright', gargoyle: '🗿 Gargoyle: shoot it when it isn’t stone', phoenix: '🔥 Phoenix: dodge its dive, then break the egg', dragon: '🐉 Dragon: slip between the fireballs', serpent: '🐍 Serpent: hit it anywhere, mind the head' },
@@ -305,7 +309,9 @@ export const STRINGS = {
   deliveries: 'Deliveries',
   deliveriesSub: 'Delivery, Batch, Combo, Taxi',
   battle: 'Battle',
-  battleSub: 'Survival, 3D Survival, Breakthrough, Defend the castle, Destroy the HQ',
+  battleSub: 'Survival, Flight Survival, Breakthrough, Defend the castle, Destroy the HQ',
+  battle2d: 'Battle 2D',
+  battle2dSub: 'The battles on the flat map, seen from above',
   challenges: 'Challenges',
   challengesSub: 'Street race, Runaway pup',
   anywhereCard: 'Anywhere…',
@@ -313,7 +319,7 @@ export const STRINGS = {
   /** The game you picked, as the city list's heading. */
   questTitle: {
     classic: '🛵 Delivery', batch: '📦 Batch delivery', combo: '🔗 Combo', taxi: '🚕 Taxi!', surprise: '🎲 Surprise me',
-    fight: '🏰 Defend the castle', survival: '🎯 Survival', sky: '🛩️ 3D Survival', breakthrough: '🚩 Breakthrough', raid: '💥 Destroy the HQ', race: '🏁 Street race', pup: '🐶 Runaway pup',
+    fight: '🏰 Defend the castle', survival: '🎯 Survival', sky: '🛩️ Flight Survival', breakthrough: '🚩 Breakthrough', raid: '💥 Destroy the HQ', race: '🏁 Street race', pup: '🐶 Runaway pup',
   } as Record<string, string>,
   records: 'Records',
   recordsSub: 'Your best runs',
@@ -321,7 +327,7 @@ export const STRINGS = {
   recBreakthrough: (stages: number, zaps: number) => `${stages} ${stages === 1 ? 'stage' : 'stages'} · ${zaps} zapped`,
   recExplored: 'Explored',
   recSurvivalHigh: 'Survival high score',
-  recSkyHigh: '3D Survival high score',
+  recSkyHigh: 'Flight Survival high score',
   recSurvival: 'Longest survival',
   recChain: 'Longest chain',
   recRace: 'Fastest race',

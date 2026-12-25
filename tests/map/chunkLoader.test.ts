@@ -45,7 +45,7 @@ describe('ChunkLoader', () => {
     expect(s.calls).toHaveLength(1);
   });
 
-  it('3D Survival asks from farther off, before the edge comes into sight', () => {
+  it('Flight Survival asks from farther off, before the edge comes into sight', () => {
     const at = { x: 0, y: 100 };   // some 500 m from the edge
     const usual = setup(), sky = setup(SKY_PREFETCH_M);
     usual.loader.update(at); sky.loader.update(at);

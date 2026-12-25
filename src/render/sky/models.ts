@@ -3,7 +3,7 @@ import type { EnemyKind } from '../../game/enemies';
 import { LIE, ball, box, loft, melt, rod, tint, wing } from './shapes';
 
 /**
- * The 3D Survival models: a few plain shapes each, melted into one mesh per moving part so a whole enemy is one or two
+ * The Flight Survival models: a few plain shapes each, melted into one mesh per moving part so a whole enemy is one or two
  * draws. Everything faces +x and stands on y = 0 (what flies is centred on it). Metres.
  */
 export const PAINT = new THREE.MeshPhongMaterial({ vertexColors: true, flatShading: true, shininess: 70, specular: 0x4a5058 });
