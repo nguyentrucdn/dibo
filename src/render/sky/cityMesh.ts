@@ -22,15 +22,26 @@ export function facing(roads: MapData['roads']): Street {
 }
 
 /** Many places have few houses on the map: under this share of the land built on (water and parks aside), the gaps along the streets are filled. */
-const SPARSE = 0.2;
-export function isSparse(map: Pick<MapData, 'areas' | 'bounds'>): boolean {
+const SPARSE = 0.2, /** In a crowded city more of it is, and the big buildings alone come to over a quarter. */ CROWDED = 0.4;
+export function isSparse(map: Pick<MapData, 'areas' | 'bounds'>, share = SPARSE): boolean {
   const all = map.bounds.w * map.bounds.h; let built = 0, open = 0;
   for (const a of map.areas) { const m2 = Math.abs(area2(a.ring)) / 2; if (a.kind === 'building') built += m2; else open += m2; }
-  return built < SPARSE * (all - Math.min(open, all * 0.6));
+  return built < share * (all - Math.min(open, all * 0.6));
 }
-/** Made-up houses along streets, front to the street, wherever `free` says there is nothing. `taken`: the middles of those already there (added to). They are only for show. `packed`: how many more rows stand behind, as in a crowded town. */
-export function fillLots(roads: MapData['roads'], free: (p: Vec2) => boolean, taken: Vec2[], packed = 0): Area[] {
-  const out: Area[] = [];
+/** Whether to fill in houses. A crowded city's map can hold every big building and hardly a house, so more is asked of it. */
+export const needsHouses = (map: Pick<MapData, 'areas' | 'bounds'>, style: { packed?: number }) => isSparse(map, style.packed ? CROWDED : SPARSE);
+/** The islands inside roundabouts, as circles [x, y, radius]. (One can come as a ring or as several arcs: three points of any give the whole circle.) */
+function islands(roads: MapData['roads']): [number, number, number][] {
+  return roads.flatMap(({ roundabout, pts }): [number, number, number][] => {
+    const n = pts.length - 1; if (!roundabout || n < 2) return [];
+    const ring = Math.hypot(pts[0].x - pts[n].x, pts[0].y - pts[n].y) < 1, o = pts[0], p = pts[Math.round(ring ? n / 3 : n / 2)], q = pts[ring ? Math.round((n * 2) / 3) : n];
+    const bx = p.x - o.x, by = p.y - o.y, cx = q.x - o.x, cy = q.y - o.y, d = 2 * (bx * cy - by * cx), b2 = bx * bx + by * by, c2 = cx * cx + cy * cy;
+    const x = (cy * b2 - by * c2) / d, y = (bx * c2 - cx * b2) / d, r = Math.hypot(x, y); return r < 90 ? [[o.x + x, o.y + y, r]] : [];
+  });
+}
+/** Made-up houses along streets, front to the street, wherever `bare` says there is nothing. `taken`: the middles of those already there (added to). They are only for show. `packed`: how many more rows stand behind, as in a crowded town. */
+export function fillLots(roads: MapData['roads'], bare: (p: Vec2) => boolean, taken: Vec2[], packed = 0): Area[] {
+  const out: Area[] = [], round = islands(roads), free = (p: Vec2) => round.every(([x, y, r]) => Math.hypot(p.x - x, p.y - y) > r) && bare(p);
   for (const r of roads) {
     if (r.cls === 'alley') continue;
     for (let i = 0; i + 1 < r.pts.length; i++) {

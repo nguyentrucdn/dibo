@@ -56,7 +56,7 @@ export const STYLE = {
       // French villas: yellow, green shutters, a hipped roof.
       { share: 2, min: 130, max: 420, floors: [1, 2], kinds: [['hip', 1]], pitch: 0.7, cover: 'tiles', roofs: ['#a8472f', '#96432f'], walls: ['#eec25e', '#f0cd7a'], face: [0], shops: 0.2, balconies: 0.2, eave: 0.7, row: undefined },
     ],
-    awnings: ['#c0392b', '#2e7d4f', '#d98e2b', '#2f5f9e'], top: 'tank', trees: [['plane', 6], ['round', 2], ['flame', 2]], bikes: 0.8, poles: true, stalls: true, boats: 'swan',
+    awnings: ['#c0392b', '#2e7d4f', '#d98e2b', '#2f5f9e'], top: 'tank', trees: [['plane', 6], ['round', 2], ['flame', 2]], bikes: 0.8, poles: true, stalls: true, boats: 'swan', packed: 3,
   },
   /** One or two floors of deep yellow plaster under dark tiles, brown wooden shutters, silk lanterns over the streets. */
   hoian: {
@@ -76,18 +76,22 @@ export const STYLE = {
     ],
     awnings: ['#8c2f22', '#6b4326', '#b5482f', '#3f6b52'], ground: '#d9cfa4', trees: [['areca', 4], ['round', 3], ['palm', 2], ['banana', 2], ['flame', 1]], bikes: 0.95, lanterns: true, stalls: true, boats: 'sampan',
   },
-  /** Concrete and glass: tall blocks with bands, pale tube houses, flat roofs with tanks. */
+  /** After photos of the city: narrow white, grey and pastel houses wall to wall, flat roofs with tanks and tin; low homes under grey and rusty tin down the alleys; offices and hotels between. */
   saigon: {
-    walls: ['#e9ecee', '#dbe2e5', '#f2ead8', '#dfe8ec', '#f0dcc4', '#f3e3a8', '#eadfd0', '#f0cdb8'], roofs: ['#8d9aa0', '#a9553f', '#5b87a0'], kinds: [['flat', 8], ['gable', 2]], pitch: 0.3, floors: [2, 4], shop: 'sign', shops: 0.75, row: true, cover: 'tin', balconies: 0.75, canopy: 0.5, eave: 0.35,
-    faces: [f(BAND, { band: '#f4f6f7', glass: '#4f87a6' }), f(WIDE, { balcony: '#9aa6ab', band: '#ffffff' }), f([6, 8, 52, 46], { glass: '#5fa0bd', frame: '#dfe8ec' }), f(TALL, { shutter: '#5a8f7a', frame: WHITE, arch: true })],
+    walls: ['#fbfaf5', '#f4f4ef', '#fbf0d4', '#fdfbf5', '#e8eef0', '#fbe09a', '#b4e2ea', '#f9c6b2', '#cdeacb', '#f4d8b6', '#9ed3ea'], roofs: ['#9aa1a2', '#878f93', '#a3563f', '#6b93ab', '#8f5444', '#7fa08e'], kinds: [['flat', 8], ['gable', 2]], pitch: 0.28, floors: [1, 4], shop: 'sign', shops: 0.75, row: true, cover: 'tin', balconies: 0.75, canopy: 0.6, eave: 0.35, deck: '#d8d5cb',
+    faces: [f(BAND, { band: '#f4f6f7', glass: '#4f87a6' }), f(WIDE, { balcony: '#9aa6ab', band: '#ffffff', frame: WHITE }), f([6, 8, 52, 46], { glass: '#5fa0bd', frame: '#dfe8ec' }), f(TALL, { shutter: '#5a8f7a', frame: WHITE, arch: true }), f(MID, { frame: WHITE, band: '#fffaf0' }), f(MID, { frame: '#7d8a90', glass: '#4f6f80' })],
     houses: [
-      { share: 7, max: 300, face: [1, 1, 3] },
-      // Offices of glass and bands of concrete.
-      { share: 5, min: 220, floors: [4, 5], kinds: [['flat', 1]], walls: ['#e9ecee', '#cfd8dc', '#dfe8ec', '#b9cdd6'], face: [0, 2], row: undefined, balconies: 0, canopy: 0 },
+      // The tube houses.
+      { share: 7, max: 330, face: [1, 1, 4, 5] },
+      // Down the alleys: one or two low floors under tin, grey or gone rusty.
+      { share: 3, max: 180, floors: [0, 1], kinds: [['gable', 1]], roofs: ['#9aa1a2', '#8c8f8c', '#a3563f', '#8a4a3a', '#b0683f', '#7a8488'], face: [4, 5], balconies: 0.15, canopy: 0 },
+      // Offices and hotels: white and cream with rows of windows, some all glass.
+      { share: 6, min: 220, floors: [3, 5], kinds: [['flat', 1]], walls: ['#f4f3ee', '#ece4d2', '#e3e7e8', '#f0e6cc', '#d5dcdf'], face: [1, 4, 5, 0], row: undefined, balconies: 0.1, canopy: 0 },
+      { share: 2, min: 400, floors: [4, 5], kinds: [['flat', 1]], walls: ['#dfe8ec', '#cfd8dc', '#b9cdd6'], face: [0, 2], row: undefined, balconies: 0, canopy: 0 },
       // French buildings: cream and yellow, tiled.
-      { share: 2, min: 150, floors: [1, 2], kinds: [['hip', 1]], pitch: 0.55, cover: 'tiles', roofs: ['#b5563a', '#a84c34'], walls: ['#f3d488', '#f5e6c0'], face: [3], row: undefined, balconies: 0.3 },
+      { share: 1, min: 150, floors: [1, 2], kinds: [['hip', 1]], pitch: 0.55, cover: 'tiles', roofs: ['#b5563a', '#a84c34'], walls: ['#f3d488', '#f5e6c0'], face: [3], row: undefined, balconies: 0.3 },
     ],
-    awnings: ['#e53935', '#00897b', '#fb8c00', '#1e63c4'], top: 'tank', trees: [['plane', 6], ['palm', 2], ['flame', 2]], bikes: 0.75, poles: true, stalls: true, boats: 'sampan',
+    awnings: ['#e53935', '#00897b', '#fb8c00', '#1e63c4'], top: 'tank', ground: '#c4c0b2', trees: [['plane', 6], ['palm', 2], ['flame', 2]], bikes: 0.85, poles: true, stalls: true, boats: 'sampan', packed: 4,
   },
   /** After photos of the town: small white, cream and pastel houses close together all over the hills; flat roofs, grey tin, dark slate and faded orange tiles; pines between. */
   dalat: {
@@ -109,27 +113,30 @@ export const STYLE = {
   },
   /** Mekong delta: low bright shophouses, tin roofs in red and blue, palms. */
   cantho: {
-    walls: ['#f3d9a4', '#bfe0dc', '#f2c6b4', '#e9ecd9', '#a9d3dd', '#f6e7bf'], roofs: ['#b8483a', '#4d86a8', '#8c9ba3', '#c35c44'], kinds: [['gable', 5], ['flat', 5]], pitch: 0.32, floors: [1, 2], shop: 'sign', shops: 0.75, row: true, cover: 'tin', balconies: 0.75, canopy: 0.5, eave: 0.35,
+    walls: ['#f3d9a4', '#bfe0dc', '#f2c6b4', '#e9ecd9', '#a9d3dd', '#f6e7bf'], roofs: ['#a5503f', '#5f8aa3', '#9aa1a2', '#8c9396', '#a8604a'], kinds: [['gable', 5], ['flat', 5]], pitch: 0.32, floors: [1, 2], shop: 'sign', shops: 0.75, row: true, cover: 'tin', balconies: 0.75, canopy: 0.5, eave: 0.35,
     faces: [f(WIDE, { balcony: '#8fa3a8' }), f(MID, { shutter: '#4c8f9a' }), f(WIDE, { band: '#ffffff' })],
-    houses: [{ share: 6 }, { share: 3, max: 220, floors: [0, 0], kinds: [['gable', 3], ['hip', 1]], pitch: 0.5, row: undefined, shops: 0.4, eave: 0.8 }],
-    awnings: ['#d84343', '#1f8f8a', '#efaa2e', '#2f6fb5'], top: 'tank', ground: '#b5c67e', trees: [['palm', 5], ['banana', 3], ['areca', 2], ['round', 2]], bikes: 0.85, poles: true, stalls: true, boats: 'sampan',
+    houses: [{ share: 6 }, { share: 3, max: 220, floors: [0, 0], kinds: [['gable', 3], ['hip', 1]], pitch: 0.5, row: undefined, shops: 0.4, eave: 0.8 },
+      // Hotels, schools and offices.
+      { share: 8, min: 300, walls: ['#f7f6f1', '#f5edd6', '#f0e4c6', '#e6ebec'], floors: [2, 4], kinds: [['flat', 2], ['hip', 1]], cover: 'tiles', roofs: ['#b5613f', '#a8563a'], pitch: 0.45, row: undefined, shops: 0.3, balconies: 0.2, canopy: 0 }],
+    awnings: ['#d84343', '#1f8f8a', '#efaa2e', '#2f6fb5'], top: 'tank', ground: '#a9b886', trees: [['palm', 5], ['banana', 3], ['areca', 2], ['round', 2]], bikes: 0.85, poles: true, stalls: true, boats: 'sampan', deck: '#cbc7bc', packed: 3,
   },
   /** Mountain town: plain low houses, grey fibre-cement and rusty tin, some stone and earth walls. */
   hagiang: {
-    walls: ['#e8dfc8', '#f0d9a0', '#cfdccf', '#e3c79a', '#e6d3b0', '#cddad8'], roofs: ['#8b9196', '#4f7a94', '#a04c3c', '#6f7d86'], kinds: [['gable', 5], ['flat', 4]], pitch: 0.35, floors: [1, 3], shop: 'sign', shops: 0.75, row: true, cover: 'tin', balconies: 0.75, canopy: 0.5, eave: 0.35,
+    walls: ['#e8dfc8', '#f0d9a0', '#cfdccf', '#e3c79a', '#e6d3b0', '#cddad8'], roofs: ['#8b9196', '#4f7a94', '#a04c3c', '#6f7d86'], kinds: [['gable', 5], ['flat', 4]], pitch: 0.35, floors: [0, 2], shop: 'sign', shops: 0.75, row: true, cover: 'tin', balconies: 0.75, canopy: 0.5, eave: 0.35,
     faces: [f(MID, { shutter: '#6b4a30' }), f(WIDE, { band: '#eef0ea', balcony: '#8fa3a8' }), f(SMALL, { wall: 'earth', frame: '#5a3a24' })],
     houses: [
       { share: 6, face: [0, 1] },
       // The hill people's houses: thick walls of rammed earth on a stone foot, under grey tiles.
       { share: 3, max: 260, floors: [0, 1], walls: ['#cf9f63', '#c49358', '#d6ab70'], roofs: ['#a39a92', '#958c86', '#aca096'], cover: 'yinyang', kinds: [['gable', 1]], pitch: 0.7, eave: 1, face: [2], shops: 0.05, row: undefined, stone: true, balconies: 0 },
     ],
-    awnings: ['#a83e34', '#3f7a58', '#c78a35', '#47709a'], top: 'tank', ground: '#9db873', trees: [['fir', 3], ['blossom', 3], ['banana', 2], ['round', 3]], bikes: 0.8, poles: true, stalls: true, hills: [230, 1],
+    awnings: ['#a83e34', '#3f7a58', '#c78a35', '#47709a'], top: 'tank', ground: '#9db873', trees: [['fir', 3], ['blossom', 3], ['banana', 2], ['round', 3]], bikes: 0.8, poles: true, stalls: true, hills: [230, 1], packed: 1,
   },
   vietnam: {
     walls: ['#f0d9a0', '#e8c37a', '#cfe0da', '#f2e6d0', '#f0cdb4', '#e9ecee'], roofs: ['#b5482f', '#4f7d9c', '#8c9ba3', '#a8553c'], kinds: [['flat', 5], ['gable', 4]], pitch: 0.35, floors: [1, 3], shop: 'sign', shops: 0.75, row: true, cover: 'tin', balconies: 0.75, canopy: 0.5, eave: 0.35,
     faces: [f(TALL, { balcony: IRON }), f(MID, { shutter: '#4a8a68' }), f(WIDE, { balcony: '#8fa3a8', band: '#ffffff' })],
-    houses: [{ share: 6 }, { share: 3, max: 260, floors: [0, 1], cover: 'tiles', roofs: ['#b5613f', '#a8563a'], kinds: [['gable', 2], ['hip', 1]], pitch: 0.55, face: [1], shops: 0.4, eave: 0.7, row: undefined }],
-    awnings: SHOP, top: 'tank', ground: '#c9cc94', trees: [['round', 4], ['areca', 3], ['palm', 3], ['flame', 2]], bikes: 0.8, poles: true, stalls: true, boats: 'sampan',
+    houses: [{ share: 6 }, { share: 3, max: 260, floors: [0, 1], cover: 'tiles', roofs: ['#b5613f', '#a8563a'], kinds: [['gable', 2], ['hip', 1]], pitch: 0.55, face: [1], shops: 0.4, eave: 0.7, row: undefined },
+      { share: 8, min: 300, walls: ['#f7f6f1', '#f5edd6', '#f0e4c6', '#e6ebec'], floors: [2, 4], kinds: [['flat', 2], ['hip', 1]], cover: 'tiles', roofs: ['#b5613f', '#a8563a'], pitch: 0.45, row: undefined, shops: 0.3, balconies: 0.2, canopy: 0 }],
+    awnings: SHOP, top: 'tank', ground: '#c9cc94', trees: [['round', 4], ['areca', 3], ['palm', 3], ['flame', 2]], bikes: 0.8, poles: true, stalls: true, boats: 'sampan', deck: '#cbc7bc', packed: 2,
   },
   // ── Europe ──
   /** Canal houses: dark brick, tall white-framed windows, stepped and pointed gables. */

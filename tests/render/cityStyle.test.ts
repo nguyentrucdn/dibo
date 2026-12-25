@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { CITIES } from '../../src/map/cities';
 import { WORLD_PLACES } from '../../src/game/travel';
 import { STYLE, oldTown, styleAt, type CityStyle, type StyleId } from '../../src/render/sky/cityStyle';
-import { FLY_M, TALLEST_M, buildingMeshes, heightOf } from '../../src/render/sky/houses';
+import { FLY_M, TALLEST_M, buildingMeshes, heightOf, houseOf } from '../../src/render/sky/houses';
 import { FAMOUS, famousAt, lookOf } from '../../src/render/sky/famous';
 import { LANDMARKS, Sights, landmarkShape } from '../../src/render/sky/landmarks';
 import { LIGHT } from '../../src/render/sky/look';
@@ -67,6 +67,12 @@ describe('what each place’s houses look like', () => {
     // Bright red roofs are the exception.
     const roofs = [st.roofs, ...(st.houses ?? []).map(h => h.roofs ?? [])].flat(), bright = roofs.filter(r => parseInt(r.slice(1, 3), 16) - parseInt(r.slice(3, 5), 16) > 95);
     expect(bright.length).toBeLessThan(roofs.length / 5);
+  });
+  it('Hồ Chí Minh City: mostly narrow pale houses with flat roofs, low tin-roofed ones in the alleys, few big yellow blocks', () => {
+    const st: CityStyle = STYLE.saigon, ids = Array.from({ length: 300 }, (_, i) => i), small = ids.map(i => houseOf(box(`b${i}`, 5, 13), st)), big = ids.map(i => houseOf(box(`b${i}`, 40, 30), st));
+    expect(st.packed).toBeGreaterThan(1); expect(st.ground).toBeDefined();
+    const low = small.filter(h => h.floors[1] <= 1).length; expect(low).toBeGreaterThan(45); expect(low).toBeLessThan(140);
+    expect(big.filter(h => h.cover === 'tiles').length).toBeLessThan(60);
   });
   it('every city on Travel the world has a look of its own, and something to see on the horizon where it has a sight', () => {
     const got = WORLD_PLACES.map(p => famousAt(p) ?? styleAt(p));

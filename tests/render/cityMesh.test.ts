@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { alongStreet, driveAlong, facing, fillLots, isSparse, squaresOf } from '../../src/render/sky/cityMesh';
+import { alongStreet, driveAlong, facing, fillLots, isSparse, needsHouses, squaresOf } from '../../src/render/sky/cityMesh';
 import { FLY_M, TALLEST_M, buildingMeshes, heightOf } from '../../src/render/sky/houses';
 import { sceneryOf } from '../../src/render/sky/scenery';
-import { STYLE } from '../../src/render/sky/cityStyle';
-import type { Area, Vec2 } from '../../src/map/types';
+import { STYLE, type CityStyle } from '../../src/render/sky/cityStyle';
+import { FAMOUS } from '../../src/render/sky/famous';
+import { readFileSync } from 'node:fs';
+import type { Area, MapData, Vec2 } from '../../src/map/types';
 
 const box = (id: string, x: number, y: number, w: number, h: number, flip = false): Area => {
   const ring = [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
@@ -72,6 +74,26 @@ describe('streets with no houses on the map', () => {
     const spots = (r: Vec2[]) => [0.02, 0.35, 0.65, 0.98].flatMap(u => [0.02, 0.35, 0.65, 0.98].map(v => ({ x: r[0].x + (r[1].x - r[0].x) * u + (r[3].x - r[0].x) * v, y: r[0].y + (r[1].y - r[0].y) * u + (r[3].y - r[0].y) * v })));
     const clash = many.slice(one.length).filter(a => many.some(b => b !== a && (spots(a.ring).some(p => within(p, b.ring)) || spots(b.ring).some(p => within(p, a.ring)))));
     expect(clash.map(a => a.id)).toEqual([]);
+  });
+  it('Hồ Chí Minh City’s map has its big buildings but few of its houses: they are added all the same, by the thousand', () => {
+    const map = JSON.parse(readFileSync('public/cities/saigon-district-1.json', 'utf8')) as MapData;
+    expect(isSparse(map)).toBe(false); expect(needsHouses(map, STYLE.saigon)).toBe(true); expect(needsHouses(map, STYLE.hoian as CityStyle)).toBe(false);
+    const near = map.areas.filter(x => x.kind === 'building').length;
+    expect(fillLots(map.roads, () => true, [], (STYLE.saigon as CityStyle).packed).length).toBeGreaterThan(near * 4);
+  });
+  it('the same for the rest of Vietnam, but not where the map knows the houses: old Hanoi, and Hội An with its fields', () => {
+    const mapOf = (id: string) => JSON.parse(readFileSync(`public/cities/${id}.json`, 'utf8')) as MapData, need = (id: string, st: CityStyle) => needsHouses(mapOf(id), st);
+    for (const st of [STYLE.cantho, STYLE.hagiang, STYLE.vietnam, STYLE.hanoi, FAMOUS.hue.style, FAMOUS.danang.style] as CityStyle[]) expect(st.packed).toBeGreaterThan(0);
+    expect(need('can-tho-ninh-kieu', STYLE.cantho)).toBe(true); expect(need('ha-giang-town', STYLE.hagiang)).toBe(true);
+    expect(need('hanoi-old-quarter', STYLE.hanoi)).toBe(false); expect(need('hoi-an-ancient-town', STYLE.hoian)).toBe(false);
+  });
+  it('no house stands on the island of a roundabout, whether it is one ring on the map or several arcs', () => {
+    const at = (k: number) => ({ x: Math.cos((k / 24) * 2 * Math.PI) * 32, y: Math.sin((k / 24) * 2 * Math.PI) * 32 }), arc = (from: number, to: number) => ({ ...road(Array.from({ length: to - from + 1 }, (_, i) => at(from + i))), roundabout: true });
+    const arms = [road([{ x: 32, y: 0 }, { x: 150, y: 0 }]), road([{ x: -150, y: 10 }, { x: -30, y: 10 }])], off = (p: Vec2) => Math.abs(Math.hypot(p.x, p.y) - 32) > 3.4 && !(Math.abs(p.x) > 30 && (Math.abs(p.y) < 3.4 || Math.abs(p.y - 10) < 3.4));
+    for (const ring of [[arc(0, 24)], [arc(0, 7), arc(7, 13), arc(13, 24)]]) {
+      const lots = fillLots([...ring, ...arms], off, [], 3);
+      expect(lots.length).toBeGreaterThan(20); expect(lots.filter(l => l.ring.some(p => Math.hypot(p.x, p.y) < 32)).map(l => l.id)).toEqual([]);
+    }
   });
   it('but nothing where there is no room, and only where the map really is short of houses', () => {
     expect(fillLots([road([{ x: 0, y: 0 }, { x: 200, y: 0 }])], () => false, [])).toEqual([]);
