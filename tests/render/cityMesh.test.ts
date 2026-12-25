@@ -2,9 +2,12 @@ import { describe, it, expect } from 'vitest';
 import { alongStreet, driveAlong, facing, fillLots, isSparse, inTown, lanesOf, needsHouses, squaresOf } from '../../src/render/sky/cityMesh';
 import { FLY_M, TALLEST_M, buildingMeshes, heightOf } from '../../src/render/sky/houses';
 import { sceneryOf } from '../../src/render/sky/scenery';
+import { asWide, betweenHouses, clearOf, mediansOf, roadsAt } from '../../src/render/sky/avenues';
+import { decksOf, onDeck, railsOf } from '../../src/render/sky/bridges';
 import { STYLE, type CityStyle } from '../../src/render/sky/cityStyle';
 import { FAMOUS } from '../../src/render/sky/famous';
 import { readFileSync } from 'node:fs';
+import { insideRing } from '../../src/render/mapStyle';
 import type { Area, MapData, Vec2 } from '../../src/map/types';
 
 const box = (id: string, x: number, y: number, w: number, h: number, flip = false): Area => {
@@ -140,5 +143,67 @@ describe('houses and their street', () => {
     expect(sceneryOf(sq, STYLE.hoian, look)).toEqual(a); expect(a.trees.length).toBeGreaterThan(20);
     for (const t of a.trees) expect(on(t)).toBe(false);
     for (const s of a.stands) expect(wet(s)).toBe(s.kind === 'sampan'); expect(a.stands.some(s => s.kind === 'sampan')).toBe(true); expect(a.stands.some(s => s.kind === 'lantern' && s.up! > 4)).toBe(true);
+  });
+  describe('avenues', () => {
+    // Four one-way roads side by side, as Mai Chí Thọ is mapped: two main ones, and one along each side.
+    const rect = { x0: 0, y0: -125, x1: 250, y1: 125 }, one = (id: string, y: number, name = 'Mai Chí Thọ', back = false): MapData['roads'][number] => ({ id, name, cls: 'major', pts: [{ x: back ? 300 : -50, y }, { x: back ? -50 : 300, y }], widthM: 10, roundabout: false, oneway: true, lanes: 3 });
+    const avenue = asWide([one('a', -45), one('b', -15), one('c', 15, undefined, true), one('d', 45, undefined, true)]), all = { clear: () => true, open: () => true };
+    it('roads are as wide as their lanes, never narrower than before; the map’s own stay as they were', () => {
+      const r = one('a', 0), w = (more: object) => asWide([{ ...r, ...more }])[0].widthM;
+      expect(w({})).toBeGreaterThanOrEqual(11.5); expect(w({ lanes: 6 })).toBeGreaterThanOrEqual(21); expect(w({ lanes: 1 })).toBe(10); expect(w({ lanes: undefined })).toBe(10); expect(r.widthM).toBe(10);
+    });
+    it('a small street narrows to fit between its real houses; big roads, streets with room and houses built over a street change nothing', () => {
+      const street = (id: string, cls: 'minor' | 'major' | 'alley', widthM: number): MapData['roads'][number] => ({ id, cls, pts: [{ x: 0, y: 0 }, { x: 100, y: 0 }], widthM, roundabout: false }), w = (r: MapData['roads'][number], ...houses: Area[]) => betweenHouses([r], houses)[0].widthM;
+      const s = street('s', 'minor', 7), close = w(s, box('h', 40, 2.6, 10, 10)); expect(close).toBeLessThanOrEqual(5.2); expect(close).toBeGreaterThan(4); expect(s.widthM).toBe(7);
+      expect(w(s, box('h', 40, 5, 10, 10))).toBe(7); expect(w(s, box('h', 40, -5, 10, 10))).toBe(7); expect(w(s, box('h', 40, 1.7, 10, 10))).toBe(4);
+      expect(w(street('m', 'major', 10), box('h', 40, 3, 10, 10))).toBe(10); expect(w({ ...s, lanes: 2 }, box('h', 40, 2.6, 10, 10))).toBeLessThan(6);
+    });
+    it('what lies between the halves of an avenue is a green strip, however the roads run; different streets have none', () => {
+      const ms = mediansOf(avenue, rect), at = (p: Vec2) => ms.some(m => insideRing(m.ring, p));
+      for (const y of [-30, 0, 30]) for (const x of [20, 125, 230]) expect(at({ x, y })).toBe(true);
+      for (const y of [-60, -45, -15, 15, 45, 60]) expect(at({ x: 125, y })).toBe(false);
+      expect(mediansOf(asWide([one('a', 0), one('b', 30, 'Khác')]), rect)).toEqual([]); expect(mediansOf(asWide([one('a', 0), one('b', 200)]), rect)).toEqual([]);
+      const two = one('a', 0); delete two.oneway; expect(mediansOf(asWide([two, { ...two, id: 'b', pts: two.pts.map(p => ({ ...p, y: 30 })) }]), rect)).toEqual([]);
+    });
+    it('no made-up house stands in an avenue or on any road, even one slipping between its corners', () => {
+      const lane: MapData['roads'][number] = { id: 'l', cls: 'alley', pts: [{ x: -50, y: 66 }, { x: 300, y: 70 }], widthM: 4, roundabout: false }, roads = [...avenue, lane], ms = mediansOf(roads, rect), on = roadsAt(roads);
+      const lots = fillLots(roads, () => true, [], 3, clearOf(roads, ms)); expect(lots.length).toBeGreaterThan(20);
+      for (const l of lots) { l.ring.forEach((p, i) => { const e = l.ring[(i + 1) % 4]; for (let k = 0; k <= 1; k += 0.05) expect(on({ x: p.x + (e.x - p.x) * k, y: p.y + (e.y - p.y) * k })).toBe(false); }); expect(l.ring.some(p => Math.abs(p.y) < 45)).toBe(false); }
+    });
+    it('nothing stands on another road; no stalls, scooters or poles in the green strip', () => {
+      const ms = mediansOf(avenue, rect), sq = { key: 'a', rect, buildings: [], areas: ms, roads: avenue }, on = roadsAt(avenue);
+      for (const style of Object.values(STYLE)) { const { trees, stands } = sceneryOf(sq, style, all); expect(trees.some(t => Math.abs(t.y) < 40)).toBe(true); for (const t of [...trees, ...stands.filter(s => s.kind !== 'lantern')]) expect(on(t)).toBe(false); for (const s of stands) if (['stall', 'parked', 'pole'].includes(s.kind)) expect(Math.abs(s.y)).toBeGreaterThan(45); }
+    });
+  });
+  describe('bridges', () => {
+    const river: Area = { id: 'r', kind: 'water', ring: box('r', 0, -200, 200, 400).ring }, rect = { x0: -200, y0: -200, x1: 400, y1: 200 };
+    const way = (id: string, y: number, more = {}): MapData['roads'][number] => ({ id, cls: 'major', pts: [{ x: -200, y }, { x: 400, y }], widthM: 10, roundabout: false, ...more });
+    const sq = (roads: MapData['roads'], areas = [river]) => ({ key: 'a', rect, buildings: [], areas, roads }), all = { clear: () => true, open: () => false };
+    const over = (p: Vec2) => p.x > 0 && p.x < 200;
+    it('a road over water is a bridge even if the map doesn’t say so; a marked one is a bridge all along', () => {
+      const guessed = decksOf(sq([way('a', 0)])); expect(guessed.length).toBeGreaterThan(10); for (const d of guessed) expect(over({ x: (d.a.x + d.b.x) / 2, y: 0 })).toBe(true);
+      expect(decksOf(sq([way('a', 0)], []))).toEqual([]);
+      expect(onDeck(decksOf(sq([way('a', 0, { bridge: true })], [])))({ x: -100, y: 4 })).toBe(true);
+    });
+    it('no trees, stalls, parked scooters, poles or hanging wires on one, only lamps; the streets at both ends keep theirs', () => {
+      for (const style of Object.values(STYLE)) {
+        const { trees, stands, wires } = sceneryOf(sq([way('a', 0), way('b', 13)]), style, all);
+        expect(trees.filter(over)).toEqual([]); expect(trees.some(t => t.x < 0) && trees.some(t => t.x > 200)).toBe(true);
+        expect(new Set(stands.filter(p => over(p) && !['sampan', 'swan', 'rowboat'].includes(p.kind)).map(p => p.kind))).toEqual(new Set(['lamp']));
+        for (const w of wires) expect(over({ x: w.a[0], y: 0 }) || over({ x: w.b[0], y: 0 })).toBe(false);
+      }
+    });
+    it('boats keep off the bridge', () => {
+      const boats = (roads: MapData['roads']) => sceneryOf(sq(roads), STYLE.hoian, all).stands.filter(p => p.kind === 'sampan'), roads = [-150, -100, -50, 0, 50, 100, 150].map(y => way(`r${y}`, y));
+      expect(boats([]).length).toBeGreaterThan(5); expect(boats([]).some(b => roads.some(r => Math.abs(b.y - r.pts[0].y) < 9))).toBe(true);
+      for (const b of boats(roads)) for (const r of roads) expect(Math.abs(b.y - r.pts[0].y)).toBeGreaterThan(9);
+    });
+    it('no trees by a marked flyover on land', () => { expect(sceneryOf(sq([way('a', 0, { bridge: true })], []), STYLE.saigon ?? STYLE.plain, all).trees).toEqual([]); });
+    it('railings run along both edges, but not across a road beside or joining it', () => {
+      const one = railsOf(sq([way('a', 0)])); expect(one.some(r => r.y > 5) && one.some(r => r.y < -5)).toBe(true); for (const r of one) expect(Math.abs(r.y)).toBeGreaterThan(5);
+      const roads = [way('a', 0), way('b', 10), { ...way('c', 0), pts: [{ x: 100, y: 0 }, { x: 100, y: 200 }] }], two = railsOf(sq(roads));
+      for (const r of two) { expect(r.y < -5 || r.y > 15 || Math.abs(r.x - 100) > 5).toBe(true); expect(Math.abs(r.y) > 5 || Math.abs(r.x - 100) > 5).toBe(true); expect(Math.abs(r.y - 10) > 5).toBe(true); }
+      expect(two.length).toBeGreaterThan(20);
+    });
   });
 });

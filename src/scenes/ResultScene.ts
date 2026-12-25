@@ -11,8 +11,6 @@ export type ResultData = {
   match?: boolean; noCoins?: boolean;
   /** The scene it was played in ('run' if not given). */
   play?: 'run' | 'sky';
-  /** Travel the world: how the level went, and (when the city is done) where you fly next. */
-  travel?: { outcome: 'retry' | 'next' | 'city'; next?: string };
   /** Breakthrough: on to the next city, or the run is over. */
   breakthrough?: { outcome: 'next' | 'over'; next?: string; stage?: number };
 };
@@ -73,25 +71,22 @@ export class ResultScene extends Phaser.Scene {
       return;
     }
     const btnY = y + 22;
-    const tr = d.travel, bt = d.breakthrough;
-    // Flying on to a new city (Travel or Breakthrough): a blue button that counts down and goes by itself.
-    const flying = tr?.outcome === 'city' || bt?.outcome === 'next';
-    const label = bt ? (bt.outcome === 'next' ? STRINGS.flyTo(bt.next ?? '') : STRINGS.btRetry(bt.stage ?? 1))
-      : !tr ? STRINGS.nextRun : tr.outcome === 'city' ? STRINGS.flyTo(tr.next ?? '') : tr.outcome === 'next' ? STRINGS.nextLevel : STRINGS.tryAgain;
+    const bt = d.breakthrough;
+    // Flying on to a new city (Breakthrough): a blue button that counts down and goes by itself.
+    const flying = bt?.outcome === 'next';
+    const label = bt ? (bt.outcome === 'next' ? STRINGS.flyTo(bt.next ?? '') : STRINGS.btRetry(bt.stage ?? 1)) : STRINGS.nextRun;
     const btnLabel = this.add.text(cx, btnY, label, { fontFamily: FONT, fontSize: '18px', color: '#fff', fontStyle: 'bold' }).setOrigin(0.5);
     const btn = this.add.rectangle(cx, btnY, Math.max(180, btnLabel.width + 70), 46, flying ? 0x1565c0 : 0xff7a1a)
       .setStrokeStyle(2, flying ? 0x0d3b66 : 0x7a3200).setInteractive({ useHandCursor: true });
     btnLabel.setDepth(1);
-    // In travel mode the levels pick the quest, so there's no "Change quest".
-    const menuBtn = this.add.text(tr || bt?.outcome === 'next' ? cx : cx - 60, btnY + 40, STRINGS.menu, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5).setInteractive({ useHandCursor: true });
-    const questBtn = this.add.text(cx + 50, btnY + 40, bt ? STRINGS.btNewRun : STRINGS.changeQuest, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5).setInteractive({ useHandCursor: true }).setVisible(!tr && bt?.outcome !== 'next');
+    const menuBtn = this.add.text(bt?.outcome === 'next' ? cx : cx - 60, btnY + 40, STRINGS.menu, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    const questBtn = this.add.text(cx + 50, btnY + 40, bt ? STRINGS.btNewRun : STRINGS.changeQuest, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5).setInteractive({ useHandCursor: true }).setVisible(bt?.outcome !== 'next');
     y = btnY + 40 + 12 + 16;
     panel.fillStyle(0xffffff, 0.97).fillRoundedRect(cx - panelW / 2, top, panelW, y - top, 16).setDepth(-1);
 
     let left = AUTO_FLY_SEC;
     // Breakthrough: on to the next city, or (knocked out) the same stage again.
     const next = bt ? () => { this.scene.stop('run'); this.scene.start('breakthrough', {}); }
-      : tr?.outcome === 'city' ? () => { this.scene.stop('run'); this.scene.start('travel'); }
       : () => { this.scene.stop(); this.scene.start(play); };
     // City done: fly on by yourself after a short countdown (the button flies now).
     if (flying) {

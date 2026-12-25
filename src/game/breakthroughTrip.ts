@@ -3,7 +3,7 @@ import { ITEM_CAPS, newCarry, type Carry } from './breakthrough';
 import { CITIES } from '../map/cities';
 import type { Rng } from './rng';
 import type { SaveData, SavedPlace } from './save';
-import { WORLD_PLACES } from './travel';
+import { WORLD_PLACES } from '../map/worldPlaces';
 import { VEHICLES, VEHICLE_IDS, type VehicleId } from './vehicles';
 
 /**

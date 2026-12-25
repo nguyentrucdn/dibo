@@ -4,11 +4,11 @@ export type LatLon = { lat: number; lon: number };
 export type BBox = { south: number; west: number; north: number; east: number };
 
 export type RoadClass = 'major' | 'minor' | 'alley';
-export type Road = { id: string; cls: RoadClass; pts: Vec2[]; widthM: number; roundabout: boolean; name?: string };
+export type Road = { id: string; cls: RoadClass; pts: Vec2[]; widthM: number; roundabout: boolean; name?: string; /** The map marks it as a bridge or flyover. */ bridge?: true; oneway?: true; /** How many lanes the map says it has. */ lanes?: number };
 
 export type AreaKind = 'building' | 'water' | 'park';
 /** ring: polygon vertices, not repeating the first point at the end. */
-export type Area = { id: string; kind: AreaKind; ring: Vec2[]; /** What the map knows of a building; mostly nothing. */ floors?: number; roof?: 'flat' | 'gable' | 'hip' | 'mansard'; paint?: string; roofPaint?: string };
+export type Area = { id: string; kind: AreaKind; ring: Vec2[]; /** What the map knows of a building; mostly nothing. */ floors?: number; roof?: 'flat' | 'gable' | 'hip' | 'mansard'; paint?: string; roofPaint?: string; /** 3D only: cut down to a low wall, where a castle or headquarters stands. */ low?: true };
 
 export type PoiKind = 'shop' | 'food' | 'market' | 'landmark' | 'other';
 export type Poi = { id: string; name: string; kind: PoiKind; pos: Vec2; tags: Record<string, string> };

@@ -9,7 +9,6 @@ import { MONSTER_SVG, monsterColor, monsterDataUri, monsterPose, monsterTexture 
 import { RIDER_SVG, TAXI_SVG, riderTexture } from '../render/taxiArt';
 import { SCOOTER_SVG } from '../render/scooterArt';
 import { pickWeather, weatherCoins } from '../game/weather';
-import { LEVELS_PER_CITY, afterLevel, travelEnvLevel, travelQuest, travelSeverity } from '../game/travel';
 import { PUP_SVG, pupPose, pupScale } from '../render/pupArt';
 import { SEE_M } from '../game/quests/pup';
 import type { RiderKind } from '../game/quests/types';
@@ -44,8 +43,9 @@ import { clearMatch, getMatch } from '../net/matchContext';
 import { matchSaveEffect } from '../net/match';
 import { matchClock, matchHud, rankLines, resultTitle, skillButton } from '../net/matchView';
 import type { DrawnBattle } from '../net/protocol';
-import { AIR_SCALE, PUDDLE_R, ROAR_M, SKILL_CUE_SEC, SKILL_OF, VANISH_ALPHA, WAVES, leaping, vanished } from '../game/battle/battle';
-import type { BattlePlayer, Puddle, Web } from '../game/battle/types';
+import { drawPuddles, drawSkillCues, drawStuck } from '../render/fight/groundArt';
+import { AIR_SCALE, VANISH_ALPHA, WAVES, leaping, vanished } from '../game/battle/battle';
+import type { Web } from '../game/battle/types';
 import { ITEM_COLOR, ITEM_ICON } from './itemLook';
 import { getCtx } from './context';
 import { ABILITY, dashing, rechargeShare, type Decoy } from '../game/abilities';
@@ -70,6 +70,14 @@ import { COPTER_TEXTURE, CRAFT_TEXTURE, ROTOR_TEXTURE, VEHICLE_TEXTURE, loadVehi
 import { FLIGHT, STOMP } from '../game/flight';
 import { TIERS, craftOf, rideAt, spent, tierDef, type Arsenal } from '../game/arsenal';
 import type { ResultData } from './ResultScene';
+import { squaresOf } from '../render/sky/cityMesh';
+import { firstQuality, has3d, QualityGuard } from '../render/sky/street/quality';
+import type { StreetView } from '../render/sky/street/streetView';
+import type * as Worlds from '../render/sky/street/battleWorld';
+import { place3d } from './place3d';
+import { atStreetLevel, isBattle } from './menuModel';
+import { threatsTo } from './threats';
+
 import { MatchRun, type MatchEnd } from './runMatch';
 import { RaidRun } from './runRaid';
 import { TeamSprites } from '../render/teamSprites';
@@ -150,6 +158,15 @@ export class RunScene extends Phaser.Scene {
   private camRot = 0;
   private env!: QuestEnv;
   /** Survival's endless map: the run's own growing copy of the city, what fetches it and what draws it. */
+  /** The 3D street, once it is ready: then the flat map is the mini-map in the corner. `making`: the run waits for it. */
+  private street: StreetView | null = null;
+  private making = false;
+  /** What turns a battle's state into a 3D picture (loaded with the street), damage numbers over that picture, and what was last shown of a match. */
+  private worlds: typeof Worlds | null = null;
+  private popups3d: Popups | null = null;
+  private quality!: QualityGuard;
+  /** This device can't do 3D (found out in an earlier run): flat from the start. */
+  private static flat = false;
   private endless: { world: World; loader: ChunkLoader; tiles: ChunkTiles; cells: number } | null = null;
   private markerNums: Phaser.GameObjects.Text[] = [];
 
@@ -189,7 +206,7 @@ export class RunScene extends Phaser.Scene {
     loadVehicleArt(this);
     // The road shooters: a base and a gun each, rasterised at 2× for crisp zoom.
     // Other colours and paints, for the solo fights only.
-    const ctx = getCtx(), looks = !!ctx.breakthrough || !!ctx.travel || SOLO_FIGHTS.includes(loadSettings(ctx.storage).quest);
+    const ctx = getCtx(), looks = !!ctx.breakthrough || SOLO_FIGHTS.includes(loadSettings(ctx.storage).quest);
     for (const [kind, art] of Object.entries(SHOOTER_ART) as [EnemyKind, { base: string; gun?: string; yard?: string }][]) {
       for (const p of looks ? [0, 1, 2] : [0]) {
         if (!this.textures.exists(shooterTexture(kind, 'base', p))) this.load.svg(shooterTexture(kind, 'base', p), svgUri(paintMachine(art.base, p)), { width: 256, height: 256 });
@@ -230,11 +247,9 @@ export class RunScene extends Phaser.Scene {
     this.shooterSprites = new Map(); this.charging = new Map(); this.honked = false; this.fightHearts = -1; this.cueLast = null;
     this.fogLayer = new FogLayer(this, ctx.map, ctx.fog);
 
-    // Travel the world: the level's quest, difficulty and weather come from the trip, not the quest picker.
-    const trip = ctx.travel ? ctx.save.travel : undefined;
     // Breakthrough: the stage, and what you carried into it (vehicle, hearts, upgrades), come from the saved run.
     const bt = ctx.breakthrough ? ctx.save.breakthrough : undefined;
-    this.env = { map: ctx.map, index: ctx.index, featured: new Set(Object.keys(ctx.facts)), level: trip ? travelEnvLevel(trip) : bt ? bt.stage : ctx.save.level };
+    this.env = { map: ctx.map, index: ctx.index, featured: new Set(Object.keys(ctx.facts)), level: bt ? bt.stage : ctx.save.level };
     if (bt) this.env.carry = { vehicle: bt.vehicle, stage: bt.stage, hearts: bt.hearts, weapon: bt.weapon, engine: bt.engine, shield: bt.shield, zaps: bt.zaps };
     this.env.skill = bt ? bt.skill : loadSettings(ctx.storage).skill;
     // A match with friends is handed over once: a later solo run never sees it.
@@ -255,10 +270,10 @@ export class RunScene extends Phaser.Scene {
     else {
       const seed = (Date.now() ^ (Math.random() * 1e9)) >>> 0;
       // Surprise me is resolved per run, so Next run can bring a different quest.
-      const kind = bt ? 'breakthrough' : trip ? travelQuest(trip) : resolveQuest(loadSettings(ctx.storage).quest, createRng(seed ^ 0x9e3779b9), this.lastKind);
+      const kind = bt ? 'breakthrough' : resolveQuest(loadSettings(ctx.storage).quest, createRng(seed ^ 0x9e3779b9), this.lastKind);
       this.lastKind = kind;
-      // Weather gets wilder as you level up (or travel on); races stay sunny so times are fair.
-      const weather = kind === 'race' || kind === 'breakthrough' ? 'sunny' : pickWeather(createRng(seed ^ 0x5bd1e995), trip ? travelSeverity(trip) : ctx.save.level - 1);
+      // Weather gets wilder as you level up; races stay sunny so times are fair.
+      const weather = kind === 'race' || kind === 'breakthrough' ? 'sunny' : pickWeather(createRng(seed ^ 0x5bd1e995), ctx.save.level - 1);
       if (kind === 'survival') this.startEndless(ctx.map);
       this.state = startRun(this.env, ctx.fog, seed, kind, weather);
       // The score to beat.
@@ -315,7 +330,7 @@ export class RunScene extends Phaser.Scene {
     const cam = this.cameras.main;
     this.look = { x: 0, y: 0 };
     cam.setZoom(zoomFor(this.scale.width, this.scale.height));
-    const onResize = (size: Phaser.Structs.Size) => cam.setZoom(zoomFor(size.width, size.height));
+    const onResize = (size: Phaser.Structs.Size) => { if (this.street) { this.street.resize(size.width, size.height); if (!this.battling) this.placeMiniMap(); if (this.done) this.street.frame(this.state, 0, 0, this.lastWorld ?? undefined); } else cam.setZoom(zoomFor(size.width, size.height)); };
     this.scale.on('resize', onResize);
     this.events.once('shutdown', () => this.scale.off('resize', onResize));
     cam.setBackgroundColor('#e9e1c9');
@@ -324,8 +339,10 @@ export class RunScene extends Phaser.Scene {
     this.hud = this.scene.get('hud') as HudScene;
     this.hud.mates = []; this.hud.wait = null;
     const raidLevel = this.state.quest.raid?.level ?? 1;
-    this.hud.setTravel(raidLevel > 1 ? `💥 ${STRINGS.raidLevel(raidLevel)} · ${STRINGS.hqName[hqAt(raidLevel)]}` : trip ? STRINGS.travelChip(trip.place.name.split(' · ')[0], trip.level, LEVELS_PER_CITY) : bt ? `🚩 ${STRINGS.btStage(bt.stage)} · ${ctx.city.name.split(' · ')[0]}` : null);
+    this.hud.setStage(raidLevel > 1 ? `💥 ${STRINGS.raidLevel(raidLevel)} · ${STRINGS.hqName[hqAt(raidLevel)]}` : bt ? `🚩 ${STRINGS.btStage(bt.stage)} · ${ctx.city.name.split(' · ')[0]}` : null);
     this.applyView(loadSettings(ctx.storage).view);
+    this.street = null; this.making = false; this.popups3d = null; this.hud.threats = [];
+    if (atStreetLevel(this.state.quest.kind) && !RunScene.flat && has3d()) this.startStreet();
     this.others = this.match ? new PlayerSprites(this) : null;
     // The round can end from the network at any moment: note it, and finish on the next frame.
     this.match?.whenOver(e => { this.matchEnd = e; });
@@ -344,12 +361,59 @@ export class RunScene extends Phaser.Scene {
       this.scene.start('menu');
     };
     const toggleView = () => {
+      if (this.street) { this.street.view = 1 - this.street.view; return; }
       this.applyView(this.view === 'map' ? 'follow' : 'map');
       writeSettings(getCtx().storage, { ...loadSettings(getCtx().storage), view: this.view });
     };
     this.hud.events.on('menu', toMenu);
     this.hud.events.on('view', toggleView);
     this.events.once('shutdown', () => { this.hud.events.off('menu', toMenu); this.hud.events.off('view', toggleView); });
+  }
+
+  /** In a battle the picture is taken from higher up, and there is a radar instead of a mini-map. */
+  private get battling() { return isBattle(this.state.quest.kind); }
+  private lastWorld: Worlds.World | null = null;
+  /** Where houses make way in 3D: the castle, the outposts, the headquarters and what guards it. */
+  private rooms(roomOf: (k: EnemyKind) => number | undefined): (Vec2 & { r: number })[] {
+    const q = this.state.quest, castle = this.match ? this.match.site : q.fight?.castle;
+    return [...(castle ? [{ ...castle.pos, r: castle.r * 0.8 + 3 }] : []), ...(q.enemies?.enemies ?? []).flatMap(e => { const r = roomOf(e.kind); return r ? [{ ...e.pos, r }] : []; })];
+  }
+  /** Makes the 3D street behind the game; the run starts when it is there. If it can't be made, the run is flat. */
+  private startStreet() {
+    let gone = false; this.making = true; this.hud.setNotice(STRINGS.skyLoading); this.cameras.main.setVisible(false);
+    this.events.once('shutdown', () => { gone = true; this.street?.dispose(); this.street = null; this.hud.setMiniMap(false); this.hud.threats = []; this.hud.setNotice(null); });
+    const nav = navigator as Navigator & { deviceMemory?: number };
+    this.quality = new QualityGuard(firstQuality({ touch: matchMedia('(pointer: coarse)').matches, cores: nav.hardwareConcurrency, memoryGb: nav.deviceMemory }));
+    Promise.all([import('../render/sky/street/streetView'), import('../render/sky/street/battleWorld'), import('../render/sky/street/machines')]).then(([{ StreetView }, worlds, { ROOM_M }]) => {
+      if (gone) return;
+      this.worlds = worlds;
+      const { style, place, level } = place3d(this.env), v = this.state.vehicle, b = worldBounds(this.env.map), q = this.quality.now;
+      const view = new StreetView(this.game.canvas.parentElement!, v.heading, 'day', style, place, level, q === 'flat' ? 'light' : q, this.battling ? { rooms: this.rooms(k => ROOM_M[k]) } : undefined);
+      this.street = view; view.calm = this.fx.reduced; view.resize(this.scale.width, this.scale.height);
+      view.add(squaresOf(this.env.map, { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h })); view.grow(v.pos, true);
+      this.applyView('follow'); if (this.battling) { this.hud.setMiniMap(false, true); this.popups3d = new Popups(this.hud, this.fx); } else { this.placeMiniMap(); this.hud.setMiniMap(true); }
+      for (const l of this.labels) l.text.setVisible(false);
+    }).catch((e: unknown) => { console.error(e); if (!gone) this.goFlat(); })
+      .finally(() => { if (gone) return; this.making = false; this.cameras.main.setVisible(!this.street || !this.battling); this.hud.setNotice(null); });
+  }
+  /** The flat map, small, in its corner. */
+  private placeMiniMap() {
+    const { x, y, size } = this.hud.miniMap(); this.cameras.main.setViewport(x, y, size, size).setZoom(size / 190); this.scooter.setScale(VEHICLE_SCALE * 2.6);
+  }
+  /** 3D is too much here: on with the flat map, from where you are. */
+  private goFlat() {
+    this.street?.dispose(); this.street = null; RunScene.flat = true; this.hud.setMiniMap(false); this.hud.threats = []; this.popups3d = null; this.cameras.main.setVisible(true);
+    const W = this.scale.width, H = this.scale.height; this.cameras.main.setViewport(0, 0, W, H).setZoom(zoomFor(W, H)); this.scooter.setScale(VEHICLE_SCALE);
+    for (const l of this.labels) l.text.setVisible(true);
+    this.applyView(loadSettings(getCtx().storage).view);
+  }
+  private showStreet(dt: number, realDt: number, world?: Worlds.World) {
+    const st = this.street!, q = this.quality.step(realDt); if (q === 'flat') { this.goFlat(); return; }
+    const v = this.state.vehicle; this.lastWorld = world ??= this.battling ? this.worlds!.worldOf(this.state, { icon: ITEM_ICON, color: ITEM_COLOR }, this.raid?.mates, !!this.raid && this.raid.self.outSec > 0) : undefined!;
+    st.setQuality(q); st.grow(v.pos); st.frame(this.state, dt, realDt, world);
+    if (!world) return;
+    this.popups3d?.updateOver(dt, v.pos, (p, up) => st.place(p, up));
+    this.hud.threats = threatsTo(v.pos, world.field?.enemies ?? [], world.monsters, p => st.sees(p)).map(d => ({ ...d, angle: d.angle + followRotation(st.heading) }));
   }
 
   /** Survival: the run plays on its own copy of the city, which grows as squares of map arrive. */
@@ -365,7 +429,11 @@ export class RunScene extends Phaser.Scene {
   private growMap(pos: Vec2, heading: number) {
     const e = this.endless!;
     e.loader.update(pos);
-    for (const a of e.loader.takeApplied()) e.tiles.add(a.key, a.rect, a.part);
+    for (const a of e.loader.takeApplied()) {
+      e.tiles.add(a.key, a.rect, a.part);
+      // (Houses from the exact cut, so none stands twice where squares meet; the ground from the wider one, so it has no seams.)
+      this.street?.add(squaresOf({ roads: a.part.draw.roads, areas: [...a.part.areas.filter(x => x.kind === 'building'), ...a.part.draw.areas.filter(x => x.kind !== 'building')] }, a.rect, `${a.key}:`));
+    }
     const added = e.tiles.step(pos);
     if (added.length) this.labels = [...this.labels.filter(l => l.text.active), ...added];
     const status = e.loader.edgeStatus(pos, heading);
@@ -409,13 +477,13 @@ export class RunScene extends Phaser.Scene {
   }
 
   update(_t: number, deltaMs: number) {
-    if (this.done || !this.hud.controls) return;
+    if (this.done || !this.hud.controls || this.making) return;
     if (this.match) { this.updateMatch(this.match, deltaMs); return; }
     const s = this.state;
     const cam = this.cameras.main;
     const shooting = s.quest.kind === 'fight' || s.quest.kind === 'breakthrough' || s.quest.kind === 'survival' || s.quest.kind === 'raid';
     this.hud.controls.setActionLabel(shooting ? STRINGS.fire : 'BEEP');
-    const input = this.hud.controls.read(s.vehicle.heading, this.view, this.camRot, shooting, deltaMs / 1000);
+    const input = this.hud.controls.read(s.vehicle.heading, this.view, this.street ? followRotation(this.street.heading) : this.camRot, shooting, deltaMs / 1000);
     if (this.guard.step(deltaMs / 1000)) this.fx.light = true;
     // Game time: slower during a freeze or slow motion (fights only ask for those).
     const dt = this.warp.step(deltaMs / 1000);
@@ -443,27 +511,31 @@ export class RunScene extends Phaser.Scene {
     if (honk && !this.honked && !shooting) sfx.play('beep');
     this.honked = honk;
     this.moveCamera(deltaMs);
-    const screen = worldToScreen(v.pos, cam.midPoint, this.camRot, cam.zoom, this.scale.width, this.scale.height);
-    const arrows: HudArrow[] = goalArrows(this.state).map(a => ({ ...a, angle: a.angle + this.camRot }));
+    if (this.street) this.showStreet(dt, deltaMs / 1000);
+    // (Asked again: the street may just have been given up.)
+    const st = this.street, turn = st ? followRotation(st.heading) : this.camRot;
+    const screen = st ? st.onScreen(v.pos) : worldToScreen(v.pos, cam.midPoint, this.camRot, cam.zoom, this.scale.width, this.scale.height);
+    const arrows: HudArrow[] = goalArrows(this.state).map(a => ({ ...a, angle: a.angle + turn }));
     // A giant or boss out of sight (the Fortress is at the flag, which has its own arrow; so has the headquarters).
     const big = this.state.quest.enemies?.enemies.find(e => isBig(e) && !e.idle && e.kind !== 'fortress' && !isHq(e.kind));
-    if (big && !this.onScreen(big.pos)) arrows.push({ angle: Math.atan2(big.pos.y - v.pos.y, big.pos.x - v.pos.x) + this.camRot, distM: Math.hypot(big.pos.x - v.pos.x, big.pos.y - v.pos.y), role: 'boss', num: 0 });
-    if (this.raid) this.showTeam(this.raid, arrows);
-    this.hud.render(this.state, screen, arrows, streetNameAt(this.env.index, v.pos), this.camRot, cam.zoom);
+    if (big && !this.onScreen(big.pos)) arrows.push({ angle: Math.atan2(big.pos.y - v.pos.y, big.pos.x - v.pos.x) + turn, distM: Math.hypot(big.pos.x - v.pos.x, big.pos.y - v.pos.y), role: 'boss', num: 0 });
+    if (this.raid) this.showTeam(this.raid, arrows, turn);
+    // (In 3D the mist is in the street itself, so the HUD's is pushed out of sight.)
+    this.hud.render(this.state, screen, arrows, streetNameAt(this.env.index, v.pos), turn, st ? 1000 : cam.zoom);
 
     if (this.raid?.ended?.kind === 'hostLeft') { this.finish(); return; }
     if (isOver(this.state)) this.endOrFinish();
   }
 
   /** Teammates: their vehicles, what they've thrown up around them, arrows to those out of sight, and what we're waiting for. */
-  private showTeam(r: RaidRun, arrows: HudArrow[]) {
+  private showTeam(r: RaidRun, arrows: HudArrow[], turn: number) {
     const v = this.state.vehicle, t = this.time.now / 1000;
     this.team!.sync(r.mates, this.camRot, t);
     for (const m of r.mates) {
       if (m.outSec > 0) continue;
       drawAbilities(this.shooterG, t, m.ab, m);
-      if (m.own.stuckSec > 0) this.drawStuck(this.dyn, m.pos, m.own.stuckSec);
-      if (!this.onScreen(m.pos)) arrows.push({ angle: Math.atan2(m.pos.y - v.pos.y, m.pos.x - v.pos.x) + this.camRot, distM: Math.hypot(m.pos.x - v.pos.x, m.pos.y - v.pos.y), role: 'friend', num: 0, name: m.name });
+      if (m.own.stuckSec > 0) drawStuck(this.dyn, m.pos, m.own.stuckSec);
+      if (!this.onScreen(m.pos)) arrows.push({ angle: Math.atan2(m.pos.y - v.pos.y, m.pos.x - v.pos.x) + turn, distM: Math.hypot(m.pos.x - v.pos.x, m.pos.y - v.pos.y), role: 'friend', num: 0, name: m.name });
     }
     this.hud.mates = r.mates;
     this.hud.wait = (r.waiting ? (r.isHost ? STRINGS.mpWaitingFriends : STRINGS.mpGetReady) : r.lost ? STRINGS.mpReconnecting : r.self.outSec > 0 ? STRINGS.mpBackIn(Math.ceil(r.self.outSec)) : null);
@@ -477,6 +549,7 @@ export class RunScene extends Phaser.Scene {
     if (!f || (q.over !== 'overrun' && q.over !== 'complete')) { this.finish(); return; }
     if (q.over === 'overrun') {
       const by = [...f.monsters].sort((a, b) => Math.hypot(a.pos.x - f.castle.pos.x, a.pos.y - f.castle.pos.y) - Math.hypot(b.pos.x - f.castle.pos.x, b.pos.y - f.castle.pos.y))[0];
+      this.street?.castleFalls();
       this.monsterFx.towerFalls(f.castle, by?.pos ?? f.castle.pos);
       sfx.play('boom');
     }
@@ -487,17 +560,20 @@ export class RunScene extends Phaser.Scene {
     this.drawDynamic();
     this.updateFx(dt);
     this.moveCamera(realDt * 1000);
+    if (this.street) this.showStreet(dt, realDt);
     this.ending! -= realDt;
     if (this.ending! <= 0) this.finish();
   }
 
   /** On screen, or nearly (things far off arrive without a show). */
   private inView(p: { x: number; y: number }) {
+    if (this.street) return this.street.sees(p);
     const c = this.cameras.main;
     return Math.hypot(p.x - c.midPoint.x, p.y - c.midPoint.y) < Math.hypot(this.scale.width, this.scale.height) / 2 / c.zoom + 8;
   }
 
   private onScreen(p: { x: number; y: number }) {
+    if (this.street) return this.street.sees(p);
     const c = this.cameras.main, W = this.scale.width, H = this.scale.height, q = worldToScreen(p, c.midPoint, this.camRot, c.zoom, W, H);
     return q.x > 0 && q.x < W && q.y > 0 && q.y < H;
   }
@@ -533,12 +609,12 @@ export class RunScene extends Phaser.Scene {
     for (const e of s.arrived) if (this.inView(e.pos)) this.monsterFx.arrive(`s${e.id}`, 'shooter', e.pos);
     const total = f?.players[0].zaps ?? b?.zaps ?? q.arsenal?.kills ?? 0, kills = this.lastKills < 0 ? 0 : total - this.lastKills;
     this.lastKills = total;
-    for (const [key, list] of [['m', m.hit], ['s', s.hit]] as const) for (const x of list) this.popups.number(`${key}${x.id}`, x.pos, x.dmg);
+    for (const [key, list] of [['m', m.hit], ['s', s.hit]] as const) for (const x of list) this.number(`${key}${x.id}`, x.pos, x.dmg);
     this.streak.tick(dt);
     if (kills > 0) {
       // Only your own kills: a monster that popped against you isn't one.
-      for (const [key, list] of [['m', m.gone], ['s', s.gone]] as const) for (const x of list) if (x.dmg > 0) this.popups.number(`${key}${x.id}`, x.pos, x.dmg);
-      this.popups.streak(this.streak.add(kills));
+      for (const [key, list] of [['m', m.gone], ['s', s.gone]] as const) for (const x of list) if (x.dmg > 0) this.number(`${key}${x.id}`, x.pos, x.dmg);
+      (this.popups3d ?? this.popups).streak(this.streak.add(kills));
       if (s.gone.length || m.gone.some(x => x.kind === 'brute')) this.warp.freeze();
     }
     // Someone new: a tip, once ever.
@@ -558,6 +634,8 @@ export class RunScene extends Phaser.Scene {
     this.lastWave = f?.wave ?? 0;
   }
 
+  private number(key: string, p: Vec2, n: number) { (this.popups3d ?? this.popups).number(key, p, n); }
+
   /** Another banner took a tip's place: if you hadn't had time to read it, it comes again. */
   private tipCut() {
     if (!this.meetings.cutShort()) return;
@@ -570,12 +648,12 @@ export class RunScene extends Phaser.Scene {
     if (this.matchEnd) { this.finishMatch(m, this.matchEnd); return; }
     const dt = deltaMs / 1000, t = this.time.now / 1000;
     const attacker = m.role === 'attacker';
-    const f = m.step(dt, this.hud.controls.read(this.state.vehicle.heading, this.view, this.camRot, !attacker, dt), performance.now());
+    const f = m.step(dt, this.hud.controls.read(this.state.vehicle.heading, this.view, this.street ? followRotation(this.street.heading) : this.camRot, !attacker, dt), performance.now());
     const v = (this.state.vehicle = f.vehicle), me = f.me;
     this.hud.controls.setActionLabel(attacker ? skillButton(me, m.look) : STRINGS.fire);
     this.fogLayer.revealAt(v.pos);
     if (f.fired) {
-      this.sinceFire = 0;
+      this.sinceFire = 0; this.street?.fired(m.me);
       this.guns.muzzle({ x: v.pos.x + Math.cos(v.heading) * 6 * FIT, y: v.pos.y + Math.sin(v.heading) * 6 * FIT }, v.heading, me?.weapon ?? 1, true);
       sfx.play('plasma');
     }
@@ -586,9 +664,10 @@ export class RunScene extends Phaser.Scene {
     for (const p of f.view?.poofs ?? []) {
       if (p.ttl < 0.5 - 1e-6) continue;
       const g = distanceGain(Math.hypot(p.pos.x - v.pos.x, p.pos.y - v.pos.y));
+      this.street?.popped(p.pos, !!p.bonk);
       if (p.bonk) { this.fx.sparks(p.pos, 0xb0bec5, 6); sfx.play('ding', g); } else { this.popAt(p.pos); sfx.play('pop', g); }
     }
-    if (me && this.fightHearts >= 0 && me.hearts < this.fightHearts) { this.fx.sparks(v.pos, 0xffd180, 14); this.hud.flashHurt(); sfx.play('clank'); this.fx.shake(5, 160); }
+    if (me && this.fightHearts >= 0 && me.hearts < this.fightHearts) { this.fx.sparks(v.pos, 0xffd180, 14); this.hud.flashHurt(); sfx.play('clank'); this.fx.shake(5, 160); this.street?.happened([{ k: 'hurt', pos: { ...v.pos } }], v.pos); }
     this.fightHearts = me?.hearts ?? -1;
     const bumped = v.wobbleSec > 0;
     if (bumped && !this.cueLast?.bumped) sfx.play('bump');
@@ -608,13 +687,14 @@ export class RunScene extends Phaser.Scene {
     }
     this.dyn.clear(); this.shooterG.clear(); this.glowG.clear();
     if (f.view) {
-      this.drawPuddles(this.dyn, t, f.view.puddles);
+      drawPuddles(this.dyn, t, f.view.puddles);
       this.drawFight(this.dyn, t, f.view, me?.weapon ?? 1);
       this.drawWebs(this.shooterG, f.view.webs);
-      this.drawSkillCues(this.dyn, t, f.view.players.map(p => (p.id === m.me ? { ...p, pos: v.pos } : p)));
+      drawSkillCues(this.dyn, t, f.view.players.map(p => (p.id === m.me ? { ...p, pos: v.pos } : p)), { x: -Math.sin(this.camRot), y: -Math.cos(this.camRot) });
       this.others?.sync(f.view.players, m.me, this.camRot, t);
     }
     this.moveCamera(deltaMs);
+    if (this.street) this.showStreet(dt, dt, f.view ? this.worlds!.worldOfMatch(f.view, m.me, v) : this.beforeMatch(m));
     const hud = f.view ? matchHud(f.view, m.me) : { task: '', badge: '' };
     const waitText = m.isHost ? STRINGS.mpWaitingFriends : STRINGS.mpGetReady;
     const banner = f.waiting ? { text: waitText, alpha: 1 }
@@ -622,8 +702,11 @@ export class RunScene extends Phaser.Scene {
     this.hud.renderMatch({
       clock: matchClock(f.view), task: hud.task, badge: hud.badge, banner, attacker, view: f.view, me: m.me,
       pos: v.pos, heading: v.heading,
-    }, streetNameAt(getCtx().index, v.pos), this.camRot);
+    }, streetNameAt(getCtx().index, v.pos), this.street ? followRotation(this.street.heading) : this.camRot);
   }
+
+  /** Waiting for the others: only you, in what you'll drive (or as the monster you'll be). */
+  private beforeMatch(m: MatchRun): Worlds.World { const w = this.worlds!.worldOf(this.state, { icon: ITEM_ICON, color: ITEM_COLOR }); if (m.look && m.role === 'attacker') w.fighters[0].monster = m.look; return { ...w, castle: { ...m.site, gates: [] } }; }
 
   /** Map view: lead the camera ahead of the vehicle. Follow view: turn the map so the vehicle points up. */
   private moveCamera(deltaMs: number) {
@@ -714,6 +797,7 @@ export class RunScene extends Phaser.Scene {
         const up = a.tier > this.rideTier, at = this.state.vehicle.pos;
         sfx.play(up ? 'fanfare' : 'sad');
         this.fx.shockwave(at, 12, up ? 0xffd54f : 0xff5252, 2); this.fx.sparks(at, up ? 0xffd54f : 0xff8a80, 16);
+        this.street?.changed(up);
         if (up) this.rideFx.upgrade(at); else this.rideFx.lost(at);
       }
       this.setRide(a);
@@ -760,7 +844,7 @@ export class RunScene extends Phaser.Scene {
     if (cooldown > this.lastCooldown + 1e-6) {
       this.sinceFire = 0;   // the cooldown just restarted: a shot
       // Monster mayhem's tank (Breakthrough says so itself): muzzle flash and the plasma sound.
-      if (f) { const v = this.state.vehicle; this.guns.muzzle({ x: v.pos.x + Math.cos(v.heading) * 6 * FIT, y: v.pos.y + Math.sin(v.heading) * 6 * FIT }, v.heading, f.players[0].weapon, true); sfx.play('plasma'); }
+      if (f) { this.street?.fired(); const v = this.state.vehicle; this.guns.muzzle({ x: v.pos.x + Math.cos(v.heading) * 6 * FIT, y: v.pos.y + Math.sin(v.heading) * 6 * FIT }, v.heading, f.players[0].weapon, true); sfx.play('plasma'); }
     }
     this.lastCooldown = cooldown;
     this.sinceFire += dt;
@@ -804,7 +888,7 @@ export class RunScene extends Phaser.Scene {
       this.drawWebs(this.shooterG, f.webs);   // like every enemy shot: above the smoke and fire
       // Solo: a webbed tank is wrapped up until it wears off.
       const me = f.players[0];
-      if (me?.stuckSec > 0) this.drawStuck(g, this.state.vehicle.pos, me.stuckSec);
+      if (me?.stuckSec > 0) drawStuck(g, this.state.vehicle.pos, me.stuckSec);
     }
     if (s.quest.breakthrough) this.drawBreakthrough(g, t, s.quest.breakthrough);
     if (s.quest.arsenal?.air.up) { const p = s.vehicle.pos; disc(g.fillStyle(0x000000, 0.25), p.x - this.fx.up.x * 6, p.y - this.fx.up.y * 6, 5.5 * FIT); }
@@ -813,7 +897,7 @@ export class RunScene extends Phaser.Scene {
     if (monsters) drawMonsterTricks(this.shooterG, t, monsters, this.fx.up);
     if (street) {
       this.drawWebs(this.shooterG, street.webs);
-      if (street.stuckSec > 0) this.drawStuck(g, s.vehicle.pos, street.stuckSec);
+      if (street.stuckSec > 0) drawStuck(g, s.vehicle.pos, street.stuckSec);
     }
     if (s.quest.abilities) {
       drawAbilities(this.shooterG, t, s.quest.abilities, s.vehicle);
@@ -935,20 +1019,6 @@ export class RunScene extends Phaser.Scene {
       if (cold) this.dyn.fillStyle(0xb3e5fc, 0.35).fillCircle(m.pos.x, m.pos.y, 5 * MONSTERS[m.kind].size).lineStyle(0.6, 0x81d4fa, 0.95).strokeCircle(m.pos.x, m.pos.y, 5 * MONSTERS[m.kind].size);
     }
     for (const [id, sp] of this.monsterSprites) if (!live.has(id)) { sp.img.destroy(); this.monsterSprites.delete(id); }
-  }
-
-  /** Cartoon monsters (no gore): slimes, zombies, ghosts; goo shots; sparkly poofs. `weapon` = your blaster level. */
-  /** Slime goo: wobbly green pools that fade out in their last second. */
-  private drawPuddles(g: Phaser.GameObjects.Graphics, t: number, puddles: Puddle[]) {
-    for (const [i, pd] of puddles.entries()) {
-      const a = Math.min(1, pd.ttl), { x, y } = pd.pos;
-      g.fillStyle(0x7cb342, 0.45 * a).fillCircle(x, y, PUDDLE_R);
-      for (let k = 0; k < 5; k++) {
-        const ang = (k / 5) * Math.PI * 2 + i, r = PUDDLE_R * (0.55 + 0.08 * Math.sin(t * 2 + k + i));
-        g.fillStyle(0x9ccc65, 0.5 * a).fillCircle(x + Math.cos(ang) * r, y + Math.sin(ang) * r, PUDDLE_R * 0.35);
-      }
-      g.fillStyle(0xdcedc8, 0.5 * a).fillCircle(x - PUDDLE_R * 0.3, y - PUDDLE_R * 0.3, 1.2);
-    }
   }
 
   /**
@@ -1153,6 +1223,7 @@ export class RunScene extends Phaser.Scene {
   private playFx(dt: number) {
     const q = this.state.quest, me = this.state.vehicle.pos;
     const list = [...(q.enemies?.fx ?? []), ...(q.breakthrough?.fx ?? []), ...(q.arsenal?.fx ?? []), ...(q.abilities?.fx ?? [])];
+    this.street?.happened(list, me);
     if (q.enemies) q.enemies.fx.length = 0;
     if (q.breakthrough) q.breakthrough.fx.length = 0;
     if (q.arsenal) q.arsenal.fx.length = 0;
@@ -1267,13 +1338,14 @@ export class RunScene extends Phaser.Scene {
     // Monster mayhem: a monster reaching the tank is felt like a shot.
     const tank = q.fight?.players[0];
     if (tank) {
-      if (this.fightHearts >= 0 && tank.hearts < this.fightHearts) { this.fx.sparks(me, 0xffd180, 14); this.hud.flashHurt(); sfx.play('clank'); this.fx.shake(5, 160); }
+      if (this.fightHearts >= 0 && tank.hearts < this.fightHearts) { this.fx.sparks(me, 0xffd180, 14); this.hud.flashHurt(); sfx.play('clank'); this.fx.shake(5, 160); this.street?.happened([{ k: 'hurt', pos: { ...me } }], me); }
       this.fightHearts = tank.hearts;
     }
     // Monsters zapped (any mode): a green energy pop; too tough for your blaster: a ding.
     const poofs = q.breakthrough?.poofs ?? q.fight?.poofs ?? q.arsenal?.poofs ?? [];
     for (const p of poofs) {
       if (p.ttl < 0.5 - 1e-6 || this.pickedAt.some(a => Math.hypot(a.x - p.pos.x, a.y - p.pos.y) < 1)) continue;
+      this.street?.popped(p.pos, !!p.bonk);
       if (p.bonk) { this.fx.sparks(p.pos, 0xb0bec5, 6); sfx.play('ding', near(p.pos)); }
       else { this.popAt(p.pos); sfx.play('pop', near(p.pos)); }
     }
@@ -1334,52 +1406,6 @@ export class RunScene extends Phaser.Scene {
       for (let i = 0; i < 4; i++) {
         const a = (i / 4) * Math.PI;
         g.lineStyle(0.25, 0x9e9e9e, 1).lineBetween(x - Math.cos(a) * 1.4, y - Math.sin(a) * 1.4, x + Math.cos(a) * 1.4, y + Math.sin(a) * 1.4);
-      }
-    }
-  }
-
-  /** A web wrapped over a stuck tank: spokes and rings, fading as it wears off. */
-  private drawStuck(g: Phaser.GameObjects.Graphics, pos: { x: number; y: number }, leftSec: number) {
-    const a = Math.min(1, leftSec / 0.4) * 0.85, R = 6.5;
-    for (let i = 0; i < 8; i++) {
-      const ang = (i / 8) * Math.PI * 2;
-      g.lineStyle(0.35, 0xffffff, a).lineBetween(pos.x, pos.y, pos.x + Math.cos(ang) * R, pos.y + Math.sin(ang) * R);
-    }
-    for (const r of [2.2, 4.2, 6.2]) g.lineStyle(0.3, 0xffffff, a).strokeCircle(pos.x, pos.y, r);
-  }
-
-  /** What skills look like to everyone: a roar ring, a charging brute's dust, dizzy stars over a stunned tank. */
-  private drawSkillCues(g: Phaser.GameObjects.Graphics, t: number, players: BattlePlayer[]) {
-    for (const p of players) {
-      if (p.respawnSec > 0) continue;
-      const { x, y } = p.pos;
-      if (p.role === 'attacker' && p.look && p.skillSec > 0) {
-        const skill = SKILL_OF[p.look];
-        if (skill === 'roar') {
-          const k = 1 - p.skillSec / SKILL_CUE_SEC;
-          g.lineStyle(1.2, 0xffffff, 0.8 * (1 - k)).strokeCircle(x, y, 4 + k * (ROAR_M - 4));
-          g.lineStyle(0.6, 0xff7043, 0.7 * (1 - k)).strokeCircle(x, y, 2 + k * (ROAR_M - 6));
-        } else if (skill === 'charge') {
-          for (let i = 0; i < 6; i++) {
-            const a = t * 6 + (i / 6) * Math.PI * 2, r = 6 + Math.sin(t * 20 + i) * 0.8;
-            g.fillStyle(0xd7ccc8, 0.7).fillCircle(x + Math.cos(a) * r, y + Math.sin(a) * r, 1.3);
-          }
-          g.lineStyle(0.6, 0xff9800, 0.8).strokeCircle(x, y, 6.5);
-        }
-      }
-      if (p.role === 'defender' && p.stuckSec > 0) this.drawStuck(g, p.pos, p.stuckSec);
-      if (p.role === 'defender' && p.stunSec > 0) {
-        const up = { x: -Math.sin(this.camRot), y: -Math.cos(this.camRot) };
-        const cx = x + up.x * 7, cy = y + up.y * 7;
-        for (let i = 0; i < 3; i++) {
-          const a = t * 5 + (i / 3) * Math.PI * 2;
-          const sx = cx + Math.cos(a) * 3, sy = cy + Math.sin(a) * 1.4;
-          const star = Array.from({ length: 10 }, (_, j) => {
-            const b = -Math.PI / 2 + (j * Math.PI) / 5, r = j % 2 ? 0.45 : 1.1;
-            return { x: sx + Math.cos(b) * r, y: sy + Math.sin(b) * r };
-          });
-          g.fillStyle(0xffeb3b, 1).fillPoints(star, true);
-        }
       }
     }
   }
@@ -1570,23 +1596,11 @@ export class RunScene extends Phaser.Scene {
         title = STRINGS.btStageCleared(q.breakthrough.stage);
       }
     }
-    // Travel the world: a win unlocks the next level, or (after the last) flies you on to the next city.
-    let travel: ResultData['travel'];
-    const trip = ctx.travel ? ctx.save.travel : undefined;
-    if (trip) {
-      const r = afterLevel(trip, res.success, createRng((Date.now() ^ (Math.random() * 1e9)) >>> 0));
-      ctx.save = { ...ctx.save, travel: r.travel };
-      const city = trip.place.name.split(' · ')[0];
-      const head = r.outcome === 'city' ? [STRINGS.travelCityDone(city), STRINGS.travelNextStop(r.next!.name), STRINGS.travelCitiesDone(r.travel.cities)]
-        : r.outcome === 'next' ? [STRINGS.travelCleared(trip.level, LEVELS_PER_CITY)] : [STRINGS.travelRetry(trip.level, LEVELS_PER_CITY)];
-      lines = [...head, ...lines];
-      travel = { outcome: r.outcome, next: r.next?.name.split(' · ')[0] };
-    }
     writeSave(ctx.storage, ctx.save);
     const fact = res.factPoiId ? ctx.facts[res.factPoiId] : undefined;
     const data: ResultData = {
       delivered: res.success, title: title || (q.over === 'defeated' && q.counters.lives !== undefined ? STRINGS.btOver : q.kind === 'combo' ? STRINGS.chainOver : q.kind === 'fight' ? STRINGS.questFight : q.kind === 'taxi' ? STRINGS.taxiTitle : q.kind === 'pup' ? STRINGS.pupTitle : q.kind === 'survival' ? STRINGS.survivalTitle : q.kind === 'raid' ? (res.success ? STRINGS.raidWinTitle : STRINGS.btOver) : q.kind === 'race' ? (res.success ? STRINGS.raceTitle : STRINGS.raceDnfTitle) : res.success ? STRINGS.delivered : STRINGS.failed), lines, stars: res.stars, coins, totalCoins: ctx.save.coins,
-      explored: percentRevealed(ctx.fog), areaName: ctx.city.areaName, fact, travel, breakthrough,
+      explored: percentRevealed(ctx.fog), areaName: ctx.city.areaName, fact, breakthrough,
     };
     sfx.play(res.success ? 'fanfare' : 'sad');
     this.scene.stop('hud');

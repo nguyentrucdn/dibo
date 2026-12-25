@@ -10,8 +10,8 @@ const RED = 0xff1744;
 const ahead = (p: Vec2, a: number, m: number, side = 0): Vec2 => ({ x: p.x + Math.cos(a) * m - Math.sin(a) * side, y: p.y + Math.sin(a) * m + Math.cos(a) * side });
 const ring = (g: G, p: Vec2, r: number, n = 24) => g.strokePoints(Array.from({ length: n + 1 }, (_, i) => ahead(p, (i / n) * Math.PI * 2, r)), false);
 
-/** What giants and bosses are about to do, on the warnings layer: cones, glows, where shells and bombs land, the beam. */
-export function drawBigWarnings(g: G, glow: G, t: number, f: EnemyField, up: Vec2): void {
+/** What giants and bosses are about to do, on the warnings layer: cones, glows, where shells and bombs land, the beam. `up`: which way is up on the screen; null: painted on a 3D street, where what stands up is drawn by others. */
+export function drawBigWarnings(g: G, glow: G, t: number, f: EnemyField, up: Vec2 | null): void {
   for (const e of f.enemies) {
     if (e.wind) {
       const k = 1 - e.wind.leftSec / BIG.giant.windSec;
@@ -20,13 +20,13 @@ export function drawBigWarnings(g: G, glow: G, t: number, f: EnemyField, up: Vec
         g.fillStyle(RED, 0.14).fillPoints(cone(62), true); g.fillStyle(RED, 0.24).fillPoints(cone(62 * k), true); g.lineStyle(0.5, RED, 0.95).strokePoints(cone(62), true);
       } else { disc(g.fillStyle(0x00e5ff, 0.15 + 0.3 * k), e.pos.x, e.pos.y, 9); ring(g.lineStyle(0.8, 0x006064, 0.95), e.pos, 16 - 7 * k); }
     }
-    if ((e.giant || e.maxHp !== undefined) && !(e.tower && e.idle) && e.hp !== undefined) giantBar(g, e.pos, e.hp, e.maxHp ?? e.hp, up, e.tower ? 8.5 : e.site !== undefined ? 11 : 13.5);
+    if (up && (e.giant || e.maxHp !== undefined) && !(e.tower && e.idle) && e.hp !== undefined) giantBar(g, e.pos, e.hp, e.maxHp ?? e.hp, up, e.tower ? 8.5 : e.site !== undefined ? 11 : 13.5);
     if (e.kind === 'eggSac' && e.open) { const k = 1 - e.open / KIND.hive.swellSec; ring(g.lineStyle(0.6, 0xaeea00, 0.95), e.pos, 5 + 2.5 * k + 0.6 * Math.sin(t * 24), 20); disc(glow.fillStyle(0xaeea00, 0.25 + 0.4 * k), e.pos.x, e.pos.y, 4.5); }
-    if (e.kind === 'siloHatch' && !e.idle && e.open) drawOpenHatch(g, glow, t, e.pos, e.open);
+    if (up && e.kind === 'siloHatch' && !e.idle && e.open) drawOpenHatch(g, glow, t, e.pos, e.open);
     if (isHq(e.kind) && e.idle) { drawDome(g, glow, t, e.pos); continue; }
     const b = e.boss;
     if (!b) continue;
-    if (b.dig && e.locked && b.dig.state === 'under') drawMound(g, t, e.pos, b.heading);
+    if (up && b.dig && e.locked && b.dig.state === 'under') drawMound(g, t, e.pos, b.heading);
     if (b.spiral && b.spiral.left === KIND.mothership.spiral) { const k = 1 - b.spiral.inSec / KIND.mothership.windSec; ring(g.lineStyle(0.8, 0xaa00ff, 0.95), e.pos, 20 - 8 * k, 30); disc(glow.fillStyle(0xe040fb, 0.2 + 0.4 * k), e.pos.x, e.pos.y, 9); }
     for (const m of b.marks) {
       const k = 1 - Math.min(1, m.leftSec / m.ofSec), { x, y } = m.to;
@@ -34,13 +34,14 @@ export function drawBigWarnings(g: G, glow: G, t: number, f: EnemyField, up: Vec
       disc(g.fillStyle(RED, 0.12 + 0.2 * k), x, y, m.r);
       ring(g.lineStyle(0.5, RED, 0.95), m.to, m.r, 18); ring(g.lineStyle(0.35, 0xffffff, 0.8), m.to, Math.max(0.4, m.r * (1 - k)), 14);
       // The shell itself, coming straight down.
+      if (!up) continue;
       const h = 26 * (1 - k), s = { x: x + up.x * h, y: y + up.y * h };
       if (h < 24) { disc(g.fillStyle(0x14191c, 1), s.x, s.y, 1.3); disc(g.fillStyle(0xff9100, 1), s.x + up.x * 1.4, s.y + up.y * 1.4, 0.7); }
     }
     if (b.beam) drawBeam(g, glow, t, e.pos, b.beam);
     if (e.kind === 'fortress' || (e.kind === 'driller' && !e.locked) || e.kind === 'walker' || (isHq(e.kind) && !tookOff(e))) {
       ring(g.lineStyle(0.5, RED, 0.5 + 0.3 * Math.sin(t * 5)), e.pos, touchOf(e.kind) + 1.2, 32);   // don't touch
-      if (b.phase === 3) { const r = 4 + Math.sin(t * 12); disc(glow.fillStyle(0xff3d00, 0.55), e.pos.x, e.pos.y, r + 2.5); disc(glow.fillStyle(0xffff8d, 0.9), e.pos.x, e.pos.y, r * 0.6); }
+      if (up && b.phase === 3) { const r = 4 + Math.sin(t * 12); disc(glow.fillStyle(0xff3d00, 0.55), e.pos.x, e.pos.y, r + 2.5); disc(glow.fillStyle(0xffff8d, 0.9), e.pos.x, e.pos.y, r * 0.6); }
     }
   }
 }

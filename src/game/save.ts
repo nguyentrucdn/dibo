@@ -1,7 +1,6 @@
 import { isTipKind } from './firstMeeting';
 import type { QuestKind } from './quests/types';
 import type { Rng } from './rng';
-import { cleanTravel, type TravelSave } from './travel';
 import { isSkill, type SkillId } from './abilities';
 import { cleanBtSave, type BtSave } from './breakthroughTrip';
 export type SaveData = {
@@ -28,8 +27,6 @@ export type SaveData = {
   /** Destroy the HQ: the level you've reached (1 at first), and the fastest win per city/place, seconds. */
   raidLevel?: number;
   raidBest?: Record<string, number>;
-  /** Travel the world: the trip in progress. */
-  travel?: TravelSave;
 };
 export type RaceRecord = { timeSec: number; course: string };
 export type SavedPlace = { id: string; name: string; lat: number; lon: number };
@@ -77,10 +74,8 @@ function cleanTrip(s: SaveData): SaveData {
     else { const { breakthrough: _b, ...rest } = s; s = rest; }
   }
   if (s.breakthroughBest !== undefined && !(Number.isInteger(s.breakthroughBest?.stages) && Number.isInteger(s.breakthroughBest?.zaps))) { const { breakthroughBest: _b, ...rest } = s; s = rest; }
-  if (s.travel === undefined) return s;
-  const travel = cleanTravel(s.travel);
-  if (travel) return s;
-  const { travel: _drop, ...rest } = s;
+  // (Travel the world is gone: older saves may still hold a trip.)
+  const { travel: _trip, ...rest } = s as SaveData & { travel?: unknown };
   return rest;
 }
 

@@ -3,7 +3,7 @@ vi.mock('../../src/map/places', async (orig) => ({ ...(await orig<typeof import(
 import { loadPlace } from '../../src/scenes/loadPlace';
 
 describe('loadPlace', () => {
-  it('a failed download says so (so travel can retry instead of skipping the city)', async () => {
+  it('a failed download says so (so Breakthrough can retry instead of skipping the city)', async () => {
     const r = await loadPlace({ id: 'w-x', name: 'X', lat: 1, lon: 2 }, () => {});
     expect('fail' in r && r.reason).toBe('download');
   });

@@ -26,6 +26,12 @@ describe('parseOverpass', () => {
     expect(of({ height: '16 m' }).floors).toBe(5);
     expect(Object.keys(of({ 'building:levels': 'lots', 'roof:shape': 'odd', 'building:colour': 'red' })).sort()).toEqual(['id', 'kind', 'ring']);
   });
+  it('marks bridges, and leaves other roads as they were', () => {
+    const node = [0, 0.0005].map((lon, i) => ({ type: 'node', id: i + 1, lat: 0, lon })), of = (tags: Record<string, string>) => parseOverpass({ elements: [...node, { type: 'way', id: 9, nodes: [1, 2], tags: { highway: 'primary', ...tags } }] }, { south: -0.001, west: -0.001, north: 0.001, east: 0.001 }).roads[0];
+    expect(of({ bridge: 'yes' }).bridge).toBe(true); expect(of({ bridge: 'viaduct' }).bridge).toBe(true);
+    expect(of({ oneway: 'yes', lanes: '3' })).toMatchObject({ oneway: true, lanes: 3, widthM: 10 }); expect(of({ oneway: '-1' }).oneway).toBe(true); expect(Object.keys(of({ oneway: 'no', lanes: 'many' })).some(k => k === 'oneway' || k === 'lanes')).toBe(false);
+    expect('bridge' in of({ bridge: 'no' })).toBe(false); expect('bridge' in of({})).toBe(false);
+  });
   it('flags roundabouts', () => {
     expect(map.roads.find(r => r.id === 'w103')!.roundabout).toBe(true);
     expect(map.roads.find(r => r.id === 'w100')!.roundabout).toBe(false);

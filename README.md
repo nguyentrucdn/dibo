@@ -1,6 +1,6 @@
 # Dibo
 
-A casual browser game: deliver food, race and fight cartoon monsters on the real streets of real cities. It works on computers and phones.
+A casual browser game: deliver food, race and fight cartoon monsters on the real streets of real cities. It works on computers and phones. You see the city in 3D from behind your vehicle; on a device that is too slow for that, the game switches to a flat map by itself.
 
 **Play: https://nguyentrucdn.github.io/dibo/**
 
@@ -24,8 +24,6 @@ A casual browser game: deliver food, race and fight cartoon monsters on the real
 - **Street race**: race through the gates and beat your best time.
 - **Runaway pup**: follow the woofs and catch three pups.
 
-**Travel the world**: beat 5 levels in a city, then fly on to the next.
-
 **Play with friends**: create a game and send the invite link or code.
 - *Defend together* and *Defenders vs attackers*: 2–8 players
 - *Destroy the HQ*: 2–4 players, all on the same team
@@ -40,7 +38,7 @@ You can play in one of the built-in cities, or choose **Anywhere** to search for
 |---|---|
 | Arrows or W A S D | Drive. Map view: press the direction you want to go. Follow view: up = go, down = brake, left/right = steer. |
 | Space | Beep |
-| V | Switch between map view and follow view |
+| V | Look from closer or from higher up (on the flat map: map view or follow view) |
 | M | Sound on/off |
 | B | Music on/off |
 | Esc | Back to the menu |
@@ -93,7 +91,7 @@ Every push to `main` runs the tests, builds the game and publishes it to GitHub 
 | `tests` | Tests |
 | `docs/superpowers` | Designs and plans |
 
-Built with [Phaser](https://phaser.io), [three.js](https://threejs.org) (3D Survival), TypeScript and Vite. Friends' games connect through [PeerJS](https://peerjs.com).
+Built with [Phaser](https://phaser.io), [three.js](https://threejs.org) (everything in 3D), TypeScript and Vite. Friends' games connect through [PeerJS](https://peerjs.com).
 
 ## Credits
 

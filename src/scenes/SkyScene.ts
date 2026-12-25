@@ -17,20 +17,19 @@ import { loadedSpecial } from '../game/weaponData';
 import { ChunkLoader } from '../map/chunkLoader';
 import { SKY_PREFETCH_M } from '../map/chunks';
 import { fetchOverpass } from '../map/places';
-import { pointInRing, streetNameAt, surfaceAt } from '../map/spatial';
+import { streetNameAt } from '../map/spatial';
 import { createWorld } from '../map/world';
 import type { Vec2 } from '../map/types';
 import { worldBounds } from '../render/drawMap';
 import { FpsGuard, TimeWarp } from '../render/fight/fxRules';
-import { needsHouses, squaresOf } from '../render/sky/cityMesh';
-import { oldTown } from '../render/sky/cityStyle';
-import { lookOf } from '../render/sky/famous';
+import { squaresOf } from '../render/sky/cityMesh';
 import type { Hour } from '../render/sky/look';
 import type { SkyView } from '../render/sky/skyView';
 import { followRotation } from '../render/view';
 import { STRINGS } from '../strings';
 import type { HudArrow, HudScene } from '../ui/hud';
 import { getCtx } from './context';
+import { place3d } from './place3d';
 import { ITEM_COLOR, ITEM_ICON } from './itemLook';
 import type { ResultData } from './ResultScene';
 
@@ -80,7 +79,7 @@ export class SkyScene extends Phaser.Scene {
     this.scene.launch('hud');
     this.hud = this.scene.get('hud') as HudScene;
     this.hud.mates = []; this.hud.wait = null;
-    this.hud.setTravel(null); this.hud.setView('follow'); this.hud.setViewButton(false);
+    this.hud.setStage(null); this.hud.setView('follow'); this.hud.setViewButton(false);
     this.hud.setNotice(STRINGS.skyLoading);
 
     let gone = false;
@@ -106,8 +105,7 @@ export class SkyScene extends Phaser.Scene {
     const hours = (['day', 'sunset', 'night'] as const).filter(h => h !== this.hour), hour = this.hour = this.hour === null ? 'day' : hours[Math.floor(Math.random() * hours.length)];
     import('../render/sky/skyView').then(({ SkyView }) => {
       if (gone) return;
-      const at = this.env.index, parks = (p: Vec2) => at.cells.get(`${Math.floor(p.x / at.cellM)},${Math.floor(p.y / at.cellM)}`)?.areas.some(a => a.kind === 'park' && pointInRing(p, a.ring)), empty = (p: Vec2) => surfaceAt(at, p) === 'offroad' && !parks(p);
-      const { style, region, sights } = lookOf(ctx.map.center), view = new SkyView(this.game.canvas.parentElement!, this.state.vehicle.heading, k => ({ icon: ITEM_ICON[k], color: ITEM_COLOR[k] }), hour, style, { open: empty, sparse: needsHouses(ctx.map, style), old: oldTown(region, ctx.map.center), center: ctx.map.center, sights });
+      const { style, place } = place3d(this.env), view = new SkyView(this.game.canvas.parentElement!, this.state.vehicle.heading, k => ({ icon: ITEM_ICON[k], color: ITEM_COLOR[k] }), hour, style, place);
       view.calm = calm;
       const b = worldBounds(ctx.map);
       view.add(squaresOf(ctx.map, { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }));

@@ -64,7 +64,9 @@ export class MatchRun {
   /** A frog player's leap in progress (from → to over JUMP_SEC), and its skill timer last frame (a rise from 0 starts a leap). */
   private leap: { from: Vec2; to: Vec2; t: number } | null = null;
   private lastSkillSec = 0;
-  private castle: Vec2;
+  private castle: Vec2; private castleR = 0;
+  /** Where the castle is and how big. */
+  get site() { return { pos: this.castle, r: this.castleR }; }
   private readonly onPageHide = (e: PageTransitionEvent) => { if (!e.persisted) this.leave(); };
 
   constructor(private env: QuestEnv, private fog: Fog, ctx: MatchCtx) {
@@ -88,7 +90,7 @@ export class MatchRun {
       const mine = match.battle.players.find(p => p.id === ctx.me);
       from = mine?.pos ?? match.battle.castle.pos;
       look = mine?.look ?? null;
-      this.castle = match.battle.castle.pos;
+      this.castle = match.battle.castle.pos; this.castleR = match.battle.castle.r;
     } else {
       const session = ctx.session as GuestSession;
       const match = new MatchGuest(ctx.me, names);
@@ -98,7 +100,7 @@ export class MatchRun {
       const { battle, starts } = startBattle(env, start.seed, this.mode, players);
       from = starts[ctx.me] ?? battle.castle.pos;
       look = battle.players.find(p => p.id === ctx.me)?.look ?? null;
-      this.castle = battle.castle.pos;
+      this.castle = battle.castle.pos; this.castleR = battle.castle.r;
       session.onSnapshot(s => { if (!this.ended) { match.push(s, performance.now()); g.got = true; } });
       session.onOver(r => { if (!this.ended) { this.end({ kind: 'results', results: r }); session.leave(); } });
       session.onHostLeft(() => this.end({ kind: 'hostLeft' }));

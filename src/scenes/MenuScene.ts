@@ -2,7 +2,7 @@ import { music } from '../audio/music';
 import Phaser from 'phaser';
 import { continueCity, defaultSave, loadSave, loadSettings, writeSave, writeSettings, type SaveData } from '../game/save';
 import { sfx } from '../audio/sfx';
-import { WORLD_PLACES } from '../game/travel';
+import { WORLD_PLACES } from '../map/worldPlaces';
 import { menuTiles, type TileId } from './menuModel';
 import { CITIES } from '../map/cities';
 import { tapGuard } from './tapGuard';
@@ -14,7 +14,7 @@ const ORANGE = 0xff7a1a, DARK = 0x7a3200;
 /** Each mode's tile colours: fill and border. */
 const TILE_COLORS: Record<TileId, [number, number]> = {
   deliveries: [0xfff3e0, 0xff7a1a], battle: [0xffebee, 0xc62828], challenges: [0xfff8e1, 0xf9a825],
-  travel: [0xe3f2fd, 0x1565c0], friends: [0xe8f5e9, 0x2e7d32], records: [0xf3e5f5, 0x7b1fa2],
+  friends: [0xe8f5e9, 0x2e7d32], records: [0xf3e5f5, 0x7b1fa2],
 };
 
 /** Start screen: continue, the modes (each with what's in progress), sound toggles, or wipe progress. */
@@ -40,13 +40,10 @@ export class MenuScene extends Phaser.Scene {
       else this.scene.start('boot', { cityId });
     };
 
-    // Last played a Travel the world stop: Continue picks the trip back up.
-    // (World places have w- ids; right after a city is done, lastCity is still the city you just left.)
-    const resumeTrip = !!save.travel && !!save.lastCity?.startsWith('w-');
-    const resumeId = resumeTrip ? null : continueCity(save, CITIES.map(c => c.id));
+    const resumeId = continueCity(save, CITIES.map(c => c.id));
     const tiles = menuTiles(save, cityNameOf(save));
     const rows = Math.ceil(tiles.length / 2), tileH = H < 640 ? 76 : 92, gap = 10;
-    const contentH = 150 + (resumeId || resumeTrip ? 70 : 0) + rows * (tileH + gap) + 50;
+    const contentH = 150 + (resumeId ? 70 : 0) + rows * (tileH + gap) + 50;
     let y = Math.max(16, (H - contentH) / 2);
 
     // Sound and music toggles, top right.
@@ -73,27 +70,26 @@ export class MenuScene extends Phaser.Scene {
     y += 30; text(cx, y, STRINGS.progress(save.level, save.coins), 14, '#6d6d6d', false).setOrigin(0.5, 0);
     y += 44;
 
-    if (resumeId || resumeTrip) {
-      const name = resumeTrip ? save.travel!.place.name.split(' · ')[0] : cityNameOf(save)(resumeId!);
+    if (resumeId) {
+      const name = cityNameOf(save)(resumeId);
       const btn = this.add.rectangle(cx, y + 24, panelW, 52, ORANGE).setStrokeStyle(2, DARK).setInteractive({ useHandCursor: true });
       text(cx, y + 24, `▶  ${STRINGS.continueIn(name)}`, 20, '#fff').setOrigin(0.5);
-      tap(btn, () => (resumeTrip ? this.scene.start('travel') : play(resumeId!)));
+      tap(btn, () => play(resumeId));
       y += 70;
     }
 
-    // The modes, two to a row.
-    const colW = (panelW - gap) / 2;
+    // The modes, two to a row; an odd one out takes the whole last row.
+    const halfW = (panelW - gap) / 2;
     const go: Record<TileId, () => void> = {
       deliveries: () => this.scene.start('quest', { group: 'deliveries' }),
       battle: () => this.scene.start('quest', { group: 'battle' }),
       challenges: () => this.scene.start('quest', { group: 'challenges' }),
-      travel: () => this.scene.start('travel'),
       friends: () => this.scene.start('friends', {}),   // fresh: not last visit's code or error
       records: () => this.scene.start('records'),
     };
     tiles.forEach((t, i) => {
       const [fill, stroke] = TILE_COLORS[t.id];
-      const x = cx - panelW / 2 + (i % 2) * (colW + gap), top = y + Math.floor(i / 2) * (tileH + gap);
+      const x = cx - panelW / 2 + (i % 2) * (halfW + gap), colW = i % 2 === 0 && i === tiles.length - 1 ? panelW : halfW, top = y + Math.floor(i / 2) * (tileH + gap);
       const card = this.add.rectangle(x + colW / 2, top + tileH / 2, colW, tileH, fill, 0.96).setStrokeStyle(2, stroke).setInteractive({ useHandCursor: true });
       const wrap = { wordWrap: { width: colW - 20 } };
       // Narrow tiles (phones): the title may take two lines, the subtitle follows it.
@@ -125,7 +121,7 @@ export class MenuScene extends Phaser.Scene {
         if (dragged) cam.scrollY = clamp(startScroll - (p.y - startY));
       });
     }
-    this.input.keyboard?.once('keydown-ENTER', () => (resumeTrip ? this.scene.start('travel') : resumeId ? play(resumeId) : this.scene.start('quest', { group: 'deliveries' })));
+    this.input.keyboard?.once('keydown-ENTER', () => (resumeId ? play(resumeId) : this.scene.start('quest', { group: 'deliveries' })));
     const relayout = () => this.scene.restart();
     this.scale.once('resize', relayout);
     this.events.once('shutdown', () => this.scale.off('resize', relayout));
@@ -147,6 +143,6 @@ export class MenuScene extends Phaser.Scene {
   }
 }
 
-/** A city or place's display name: built-in cities, saved Anywhere places and Travel places. */
+/** A city or place's display name: built-in cities, saved Anywhere places and Breakthrough's world cities. */
 export const cityNameOf = (save: SaveData) => (id: string) =>
   CITIES.find(c => c.id === id)?.name ?? save.places?.find(p => p.id === id)?.name.split(' · ')[0] ?? WORLD_PLACES.find(p => p.id === id)?.name.split(' · ')[0] ?? id;

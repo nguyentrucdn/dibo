@@ -15,7 +15,7 @@ export class Popups {
   private streakText: Phaser.GameObjects.Text;
   private streakAge = STREAK_SEC;
 
-  constructor(scene: Phaser.Scene, private readonly fx: Effects) {
+  constructor(scene: Phaser.Scene, private readonly fx: Pick<Effects, 'up'>) {
     const text = (size: number) => scene.add.text(0, 0, '', { fontFamily: 'system-ui, sans-serif', fontSize: `${size}px`, color: '#fff', fontStyle: 'bold' }).setOrigin(0.5).setDepth(DEPTH).setVisible(false);
     this.pool = Array.from({ length: FX.maxNumbers }, () => text(44).setStroke('#5d1a00', 9));
     this.streakText = text(64).setStroke('#4e1500', 12);
@@ -28,6 +28,19 @@ export class Popups {
     this.streakText.setText(`×${count}!`).setColor(HEAT[Math.min(HEAT.length - 1, count - 2)]);
   }
 
+  /** On a 3D street: the same numbers, put where `place` says (`up` metres over a spot; how big a metre is there), or not at all. */
+  updateOver(dt: number, me: Vec2, place: (p: Vec2, up: number) => { x: number; y: number; px: number } | null): void {
+    for (const n of this.numbers) n.age += dt;
+    this.numbers = this.numbers.filter(n => n.age < FX.numberSec);
+    this.pool.forEach((t, i) => {
+      const n = this.numbers[i], k = n ? n.age / FX.numberSec : 0, at = n && place(n.pos, 6 + 3 * k);
+      t.setVisible(!!at); if (!n || !at) return;
+      const label = String(Math.max(1, Math.round(n.n))); if (t.text !== label) t.setText(label);
+      t.setPosition(at.x, at.y).setRotation(0).setAlpha(Math.min(1, (1 - k) * 3)).setScale(Math.max(0.4, Math.min(1.1, (at.px * (n.n >= 4 ? 3.4 : 2.4)) / 50)) * (1 + 0.5 * Math.max(0, 1 - n.age / 0.1)));
+    });
+    this.streakAge += dt; const k = this.streakAge / STREAK_SEC, at = k < 1 ? place(me, 8) : null; this.streakText.setVisible(!!at);
+    if (at) this.streakText.setPosition(at.x, at.y).setRotation(0).setAlpha(Math.min(1, (1 - k) * 3)).setScale(0.55 * (1 + 0.8 * Math.max(0, 1 - this.streakAge / 0.12)));
+  }
   /** `me`: where you are (the streak shows above you). */
   update(dt: number, camRot: number, me: Vec2): void {
     const up = this.fx.up;

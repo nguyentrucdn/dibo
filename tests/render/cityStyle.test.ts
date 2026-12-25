@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { CITIES } from '../../src/map/cities';
-import { WORLD_PLACES } from '../../src/game/travel';
+import { WORLD_PLACES } from '../../src/map/worldPlaces';
 import { STYLE, oldTown, styleAt, type CityStyle, type StyleId } from '../../src/render/sky/cityStyle';
 import { FLY_M, TALLEST_M, buildingMeshes, heightOf, houseOf } from '../../src/render/sky/houses';
 import { FAMOUS, famousAt, lookOf } from '../../src/render/sky/famous';
@@ -106,7 +106,7 @@ describe('what each place’s houses look like', () => {
     for (const [style, list] of Object.entries(want)) for (const l of list!.split('|')) { const [name, lat, lon] = l.split(' '), got = styleAt({ lat: +lat, lon: +lon }); if (got !== style) wrong.push(`${name}: ${got}, not ${style}`); }
     expect(wrong).toEqual([]);
   });
-  it('every city on Travel the world has a look of its own, and something to see on the horizon where it has a sight', () => {
+  it('every world city has a look of its own, and something to see on the horizon where it has a sight', () => {
     const got = WORLD_PLACES.map(p => famousAt(p) ?? styleAt(p));
     expect(new Set(got).size).toBe(WORLD_PLACES.length); expect(got.filter(g => !(g in FAMOUS))).toEqual(['saigon']);
     // The game's own cities keep theirs.

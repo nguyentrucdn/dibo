@@ -60,13 +60,13 @@ export class HudScene extends Phaser.Scene {
   private menuBtn!: Phaser.GameObjects.Text;
   private viewBtn!: Phaser.GameObjects.Text;
   private weatherChip!: Phaser.GameObjects.Text;
-  private travelChip!: Phaser.GameObjects.Text;
+  private stageChip!: Phaser.GameObjects.Text;
   private noticeChip!: Phaser.GameObjects.Text;
   /** Survival: the active boosts' countdowns, and the upgrade / drop-back banner. */
   private boostChip!: Phaser.GameObjects.Text;
   private arsBanner!: Phaser.GameObjects.Text;
   private pendingNotice: string | null = null;
-  private pendingTravel: string | null = null;
+  private pendingStage: string | null = null;
   private sky!: Phaser.GameObjects.Graphics;
   private mist!: Phaser.GameObjects.Image;
   private rays!: Phaser.GameObjects.Graphics;
@@ -128,7 +128,7 @@ export class HudScene extends Phaser.Scene {
     this.vignette = this.add.image(0, 0, 'fx-vignette').setOrigin(0).setAlpha(0).setDepth(-1);
     this.weatherChip = this.add.text(0, 54, '', { fontFamily: FONT, fontSize: '14px', color: '#333', fontStyle: 'bold', backgroundColor: '#ffffffd9', padding: { x: 8, y: 4 } })
       .setOrigin(1, 0).setVisible(false);
-    this.travelChip = this.add.text(0, 54, '', { fontFamily: FONT, fontSize: '14px', color: '#fff', fontStyle: 'bold', backgroundColor: '#1565c0e6', padding: { x: 8, y: 4 } })
+    this.stageChip = this.add.text(0, 54, '', { fontFamily: FONT, fontSize: '14px', color: '#fff', fontStyle: 'bold', backgroundColor: '#1565c0e6', padding: { x: 8, y: 4 } })
       .setOrigin(1, 0).setVisible(false);
     this.noticeChip = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '14px', color: '#fff', fontStyle: 'bold', backgroundColor: '#37474fe6', padding: { x: 10, y: 5 } })
       .setOrigin(0.5, 0).setVisible(false);
@@ -139,7 +139,7 @@ export class HudScene extends Phaser.Scene {
     this.setView(this.pendingView);
     this.setViewButton(this.viewOn);
     this.setNight(this.night);
-    this.setTravel(this.pendingTravel);
+    this.setStage(this.pendingStage);
     this.setNotice(this.pendingNotice);
   }
 
@@ -173,11 +173,21 @@ export class HudScene extends Phaser.Scene {
     this.tweens.add({ targets: this.vignette, alpha: 0, duration: 420, ease: 'Quad.out' });
   }
 
-  /** Travel the world: the city and level chip (null hides it). May arrive before create(). */
-  setTravel(text: string | null) {
-    this.pendingTravel = text;
-    if (!this.travelChip?.scene) return;
-    this.travelChip.setVisible(!!text).setText(text ?? '');
+  /** The mini-map's place on the screen while a run is in 3D (top left, under the package's mood), or null: the map fills the screen. */
+  miniMap(): { x: number; y: number; size: number } { return this.scale.width < 520 ? { x: 12, y: 124, size: 104 } : { x: 12, y: 54, size: 150 }; }
+  private mini = false;
+  /** Seen from behind you in 3D (`V` then switches how high up). */
+  private in3d = false;
+  setMiniMap(on: boolean, in3d = on) { this.mini = on; this.in3d = in3d; }
+  private drawMiniFrame() {
+    if (!this.mini) return;
+    const { x, y, size } = this.miniMap(), g = this.mood; g.lineStyle(4, 0xffffff, 0.95).strokeRoundedRect(x - 1, y - 1, size + 2, size + 2, 10).lineStyle(1.5, 0x37474f, 0.6).strokeRoundedRect(x - 3, y - 3, size + 6, size + 6, 12);
+  }
+  /** Breakthrough and Destroy the HQ: the stage or level chip (null hides it). May arrive before create(). */
+  setStage(text: string | null) {
+    this.pendingStage = text;
+    if (!this.stageChip?.scene) return;
+    this.stageChip.setVisible(!!text).setText(text ?? '');
   }
 
   /** Survival: one chip with each active boost's seconds left (e.g. 🛡 7s ⚡ 3s); an empty list hides it. */
@@ -227,8 +237,8 @@ export class HudScene extends Phaser.Scene {
     const dt = Math.min(0.1, Math.max(0, t - this.lastT)); this.lastT = t;
     const g = this.sky.clear();
     this.weatherChip.setVisible(kind !== 'sunny').setText(STRINGS.weatherName[kind]).setPosition(W - 12, this.chipTop);
-    this.travelChip.setPosition(W - 12, this.weatherChip.visible ? this.chipTop + this.weatherChip.height + 6 : this.chipTop);
-    const below = [this.weatherChip, this.travelChip].filter(c => c.visible).reduce((y, c) => y + c.height + 6, this.chipTop);
+    this.stageChip.setPosition(W - 12, this.weatherChip.visible ? this.chipTop + this.weatherChip.height + 6 : this.chipTop);
+    const below = [this.weatherChip, this.stageChip].filter(c => c.visible).reduce((y, c) => y + c.height + 6, this.chipTop);
     this.boostChip.setPosition(W - 12, below);
     this.noticeChip.setPosition(W / 2, this.chipTop + 44);
     const fog = WEATHER[kind].seeM;
@@ -328,9 +338,12 @@ export class HudScene extends Phaser.Scene {
     // Fights and Survival fire with Space instead of beeping.
     const hint = keyHint(s.quest.kind, this.pendingView);
     if (this.hint.text !== hint) this.hint.setText(hint);
-    if (carrying) this.mood.fillStyle(0xffffff, 0.85).fillRoundedRect(12, 14, 124, 30, 8);
+    // (On phones the sound buttons have that corner.)
+    const top = W < 520 ? 50 : 14; this.moodLabel.setY(top + 2);
+    if (carrying) this.mood.fillStyle(0xffffff, 0.85).fillRoundedRect(12, top, 124, 30, 8);
     const m = s.packageMood / 100;
-    if (carrying) this.mood.fillStyle(m > 0.7 ? 0x4caf50 : m > 0.4 ? 0xffb300 : 0xe53935, 1).fillRoundedRect(18, 30, 112 * m, 8, 4);
+    if (carrying) this.mood.fillStyle(m > 0.7 ? 0x4caf50 : m > 0.4 ? 0xffb300 : 0xe53935, 1).fillRoundedRect(18, top + 16, 112 * m, 8, 4);
+    this.drawMiniFrame();
     this.drawArrows(scooterScreen, arrows);
   }
 
@@ -370,6 +383,8 @@ export class HudScene extends Phaser.Scene {
 
   /** Destroy the HQ with friends: teammates on the radar. */
   mates: readonly { pos: Vec2; outSec: number }[] = [];
+  /** 3D battles: the ways to who can hit you from out of the picture (screen angles; `near`: 0 to 1). */
+  threats: readonly { angle: number; near: number; monster: boolean }[] = [];
   /** And a line across the middle while there is something to wait for. */
   wait: string | null = null;
   private bossG!: Phaser.GameObjects.Graphics;
@@ -395,7 +410,7 @@ export class HudScene extends Phaser.Scene {
     const narrow = W < 520;
     const menuLabel = narrow ? '☰' : `☰ ${STRINGS.menu}`;
     if (this.menuBtn.text !== menuLabel) this.menuBtn.setText(menuLabel);
-    const viewLabel = narrow ? STRINGS.viewShort(this.pendingView) : STRINGS.viewButton(this.pendingView);
+    const viewLabel = this.in3d ? STRINGS.viewSwitch : narrow ? STRINGS.viewShort(this.pendingView) : STRINGS.viewButton(this.pendingView);
     if (this.viewBtn.text !== viewLabel) this.viewBtn.setText(viewLabel);
     this.menuBtn.setPosition(W - 12, 14);
     this.viewBtn.setPosition(this.menuBtn.x - this.menuBtn.width - 8, 14);
@@ -428,6 +443,12 @@ export class HudScene extends Phaser.Scene {
     const r = ARROW_R;
     this.arrow.clear();
     this.dists.forEach(t => t.setVisible(false));
+    // Out of the picture but near enough to hurt you: red darts (monsters: orange) round the middle of the screen.
+    const W = this.scale.width, H = this.scale.height, R = Math.min(W, H) * 0.36;
+    for (const d of this.threats) {
+      const x = W / 2 + Math.cos(d.angle) * R, y = H / 2 + Math.sin(d.angle) * R, s = 9 + 9 * d.near, at = (o: number, m: number) => ({ x: x + Math.cos(d.angle + o) * m, y: y + Math.sin(d.angle + o) * m }), a = at(0, s), b = at(2.3, s), c = at(Math.PI, s * 0.25), e = at(-2.3, s);
+      this.arrow.fillStyle(d.monster ? 0xff9100 : 0xff1744, 0.45 + 0.5 * d.near).lineStyle(1.5, 0xffffff, 0.8).fillPoints([a, b, c, e], true).strokePoints([a, b, c, e], true);
+    }
     arrows.forEach((a, i) => {
       const ax = scooterScreen.x + Math.cos(a.angle) * r, ay = scooterScreen.y + Math.sin(a.angle) * r;
       const tip = (o: number, d: number) => ({ x: ax + Math.cos(a.angle + o) * d, y: ay + Math.sin(a.angle + o) * d });
@@ -456,6 +477,8 @@ export class HudScene extends Phaser.Scene {
     // Survival: shooters show as red blips so you can steer clear.
     const shooters = s.quest.kind === 'survival' || s.quest.kind === 'sky' || s.quest.kind === 'breakthrough' || s.quest.kind === 'raid' ? (s.quest.enemies?.enemies ?? []).filter(e => !e.tower || !e.idle) : [];
     const rockets = s.quest.enemies?.rockets ?? [], hunters = s.quest.arsenal?.monsters ?? [], disc = s.quest.arsenal?.items.find(it => isSkill(it.kind));
+    // (With a mini-map in that corner, the pup's woofs are on it.)
+    if (this.mini) return;
     if (!f && !pup && !shooters.length && !rockets.length && !hunters.length && !disc) return;
     this.radarBase(s.vehicle.pos, s.vehicle.heading, camRot, narrow, (at, R) => {
       for (const e of shooters) { const b = at(e.pos); g.fillStyle(e.site !== undefined ? 0xff9100 : isHq(e.kind) && e.idle ? 0x40c4ff : 0xff5252, b.rim ? 0.5 : 1).fillCircle(b.x, b.y, e.boss ? 7 : e.giant || e.site !== undefined ? 5 : 3); }

@@ -55,9 +55,11 @@ export class Puffs {
   }
 }
 
+/** How much finer small pictures are drawn (street level comes close to them). */
+export const DETAIL = { k: 1 };
 /** A picture drawn once on a canvas, as a texture. */
 export function picture(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void): THREE.CanvasTexture {
-  const el = document.createElement('canvas'); el.width = w; el.height = h; draw(el.getContext('2d')!);
+  const el = document.createElement('canvas'), k = Math.max(w, h) <= 256 && w > 8 ? DETAIL.k : 1; el.width = w * k; el.height = h * k; const c = el.getContext('2d')!; if (k > 1) c.scale(k, k); draw(c);
   const t = new THREE.CanvasTexture(el); t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }

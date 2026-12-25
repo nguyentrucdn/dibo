@@ -5,8 +5,8 @@ import type { SpatialIndex } from '../map/spatial';
 import type { MapData } from '../map/types';
 
 export type Fact = { title: string; fact: string };
-/** `travel`: playing the levels of a Travel the world stop. `breakthrough`: a stage of a Breakthrough run. */
-export type GameCtx = { city: CityDef; map: MapData; index: SpatialIndex; facts: Record<string, Fact>; save: SaveData; fog: Fog; storage: Storage; travel?: boolean; breakthrough?: boolean };
+/** `breakthrough`: a stage of a Breakthrough run. */
+export type GameCtx = { city: CityDef; map: MapData; index: SpatialIndex; facts: Record<string, Fact>; save: SaveData; fog: Fog; storage: Storage; breakthrough?: boolean };
 
 let ctx: GameCtx | null = null;
 export const setCtx = (c: GameCtx) => { ctx = c; };

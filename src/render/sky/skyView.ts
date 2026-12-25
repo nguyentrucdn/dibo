@@ -3,6 +3,7 @@ import { ABILITY, dashing, deflecting } from '../../game/abilities';
 import { rideAt, tierDef, type Arsenal, type ArsItemKind } from '../../game/arsenal';
 import { bodyR } from '../../game/bosses';
 import { UFO } from '../../game/flight';
+import type { Vec2 } from '../../map/types';
 import { outOfReach } from '../../game/monsterTricks';
 import { MELON_SEC, ZAP_HALF_W, type Enemy } from '../../game/enemies';
 import type { Fx } from '../../game/fx';
@@ -14,33 +15,22 @@ import type { StreetMonster } from '../../game/streetMonsters';
 import type { RunState } from '../../game/run';
 import { WEAPON } from '../../game/weaponData';
 import { dronesAt } from '../../game/weapons';
-import { pointInRing } from '../../map/spatial';
-import type { Vec2 } from '../../map/types';
-import { drawGround } from '../drawMap';
-import type { LatLon } from '../../map/types';
-import { MAP_COLORS } from '../mapStyle';
 import { monsterColor } from '../monsterArt';
 import { Aircraft, freeAircraft } from './aircraft';
 import { Pool, Puffs, picture } from './bits';
 import { BOLT, boltShape } from '../fight/boltArt';
-import { alongStreet, driveAlong, facing, fillLots, inTown, lanesOf, type Square } from './cityMesh';
-import { FLY_M, buildingMeshes, type Green, type Mesh } from './houses';
+import type { Place } from './city';
+import { driveAlong } from './cityMesh';
+import { FLY_M } from './houses';
 import { MONSTER_LOOKS, Monster3D, freeMonsters, partsOf } from './monsters3d';
-import { bikeShape, carShape, leafLook, propShape, treeShape, walkerShape } from './nature';
-import { sceneryOf, type Tree } from './scenery';
-import { around, type CityStyle } from './cityStyle';
-import { LIGHT, cityLook, groundLook, hills, skyBall, type CityLook, type Hour, type Light } from './look';
-import { Sights, type Landmark } from './landmarks';
+import { bikeShape, carShape, walkerShape } from './nature';
+import type { CityStyle } from './cityStyle';
+import type { Hour } from './look';
+import { Stage } from './stage';
 import { PAINT, TOWER_M, machine, muzzleY, type Model } from './models';
 
-/** Squares are drawn this near, and dropped a little farther out; the haze hides both. */
-const SEE_M = 560, DROP_M = 700;
 /** Shadows: this far round the point ahead of you. */
 const SHADE_M = 150;
-const SHIRTS = [0xf4f4f4, 0xe5483a, 0x2f7fc4, 0xf2b632, 0x3f9a5a, 0xe98ab0, 0x5b4a8a];
-/** Trees have all their leaves this near; poles, stalls and other small things are drawn out to here. */
-const FINE_M = 70, SMALL_M = 110;
-const CAR_COLORS = [0xe53935, 0xfdd835, 0xeceff1, 0x1e88e5, 0x43a047, 0xfb8c00, 0x37474f];
 /** Camera: how far behind and above you, and the point ahead it looks at. */
 const CAM = { back: 24, up: 12.5, ahead: 60, down: 4 };
 const AIM_RAD = 0.16;
@@ -48,31 +38,18 @@ const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 /** How big each monster is drawn, times its size in the rules (3 if not here): the winged ones are mostly wings. */
 const HEFT: Partial<Record<MonsterKind, number>> = { dragon: 2.3, phoenix: 2.3, gargoyle: 2.7, bat: 2.7, jelly: 2.8 };
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
-const gap = (r: Square['rect'], p: Vec2) => Math.hypot(Math.max(r.x0 - p.x, 0, p.x - r.x1), Math.max(r.y0 - p.y, 0, p.y - r.y1));
 const pointer = (v: Vec2, heading: number) => Math.abs(wrap(Math.atan2(v.y, v.x) - heading));
 
-type Car = { key: string; pts: Vec2[]; len: number; at: number; speed: number; color: number; lane: number; kind: 'car' | 'bike' | 'walk' };
 type Shown = { model: Model; last: Vec2; dir: number };
 
 /** A cone 1 m long from the origin back along -x, where it comes to a point. */
 const TAIL = new THREE.ConeGeometry(1, 1, 8, 1, true).rotateZ(Math.PI / 2).translate(-0.5, 0, 0);
 /** The 3D picture of a 3D Survival run. It only reads the run's state; what happens is decided by the game's rules. */
-export class SkyView {
-  private gl: THREE.WebGLRenderer;
-  private scene = new THREE.Scene();
-  private cam = new THREE.PerspectiveCamera(60, 1, 0.5, 1500);
+export class SkyView extends Stage {
   private craft = new Aircraft();
   private me = this.craft.root;
   private shadow: THREE.Mesh;
   private shield: THREE.Mesh;
-  private squares: Square[] = [];
-  private drawn = new Map<string, THREE.Group>();
-  private filled = new Set<string>();
-  private look: CityLook;
-  private light0: Light;
-  private sun: THREE.DirectionalLight;
-  private time = { value: 0 };
-  private cars: Car[] = [];
   private carPool = new Pool(carShape(), new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 60, specular: 0x556066 }), 90);
   private bikePool = new Pool(bikeShape(), new THREE.MeshLambertMaterial({ vertexColors: true }), 130);
   private walkPool = new Pool(walkerShape(), new THREE.MeshLambertMaterial({ vertexColors: true }), 120);
@@ -104,29 +81,13 @@ export class SkyView {
   private paths = new WeakMap<object, { y0: number; y1: number; m: number }>();
   private flown = new WeakMap<object, { last: Vec2; m: number }>();
   private camH = 0; private bank = 0; private lastH = 0; private roll = 0; private shakeM = 0; private kick = 0; private t = 0; private dead = 0;
-  private W = 1; private H = 1;
   private m4 = new THREE.Matrix4(); private q = new THREE.Quaternion(); private v = new THREE.Vector3(); private s = new THREE.Vector3(); private w = new THREE.Vector3();
-  /** Fewer sparks and no shaking (slow phones, or people who asked for less movement). */
-  light = false; calm = false;
 
-  constructor(host: HTMLElement, heading: number, private icon: (k: ArsItemKind) => { icon: string; color: number }, hour: Hour, private style: CityStyle, /** What is known of the place: which spots are bare ground, whether the map has too few houses, and where the old town is. */ private place: { open: (p: Vec2) => boolean; sparse: boolean; old?: (p: Vec2) => boolean; center: LatLon; /** What stands on its horizon, and where. */ sights: [Landmark, number, number][] }) {
-    this.gl = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    const el = this.gl.domElement;
-    el.style.cssText = 'position:absolute;inset:0;z-index:0;pointer-events:none'; el.dataset.sky = '1';
-    host.prepend(el);
+  constructor(host: HTMLElement, heading: number, private icon: (k: ArsItemKind) => { icon: string; color: number }, hour: Hour, style: CityStyle, place: Place) {
+    super(host, hour, style, place, SHADE_M);
     this.camH = this.lastH = heading;
-    const light = this.light0 = LIGHT[hour];
-    this.skyBall = skyBall(light); this.mirrorSky(light); this.scene.add(this.skyBall);
-    this.scene.fog = new THREE.Fog(light.haze, 170, light.far);
-    this.scene.add(new THREE.HemisphereLight(light.air, light.ground, light.airK));
-    this.sun = new THREE.DirectionalLight(light.sun, light.sunK); this.scene.add(this.sun, this.sun.target);
-    // Real shadows; a slow device does without (see `resize`).
-    this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = THREE.PCFShadowMap;
-    this.sun.castShadow = true; this.sun.shadow.mapSize.setScalar(matchMedia('(pointer: coarse)').matches ? 1024 : 2048);
-    Object.assign(this.sun.shadow.camera, { left: -SHADE_M, right: SHADE_M, top: SHADE_M, bottom: -SHADE_M, near: 10, far: 700 }); this.sun.shadow.bias = -0.0008; this.sun.shadow.normalBias = 0.6;
-    const land = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: style.ground ?? MAP_COLORS.ground }));
-    land.position.y = -0.4; this.scene.add(land);
-    this.look = cityLook(light, style); if (light.lit) { this.silk.emissive.set(0xffffff); this.silk.emissiveIntensity = 0.45; this.silk.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= diffuseColor.rgb * 1.6;'); }; }
+    // The jets' paint and glass mirror the sky.
+    this.craft.mirror(this.mirror!.texture); this.fake.mirror(this.mirror!.texture);
     const soft = picture(64, 64, c => { const g = c.createRadialGradient(32, 32, 4, 32, 32, 32); g.addColorStop(0, 'rgba(0,0,0,0.5)'); g.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = g; c.fillRect(0, 0, 64, 64); });
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(9, 9).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false }));
     this.shield = new THREE.Mesh(new THREE.IcosahedronGeometry(5.6, 2), new THREE.MeshBasicMaterial({ color: 0x40c4ff, transparent: true, opacity: 0.3, depthWrite: false }));
@@ -134,42 +95,9 @@ export class SkyView {
     this.reticle.renderOrder = 9;
     this.decoy.visible = false;
     this.scene.add(this.me, this.decoy, this.shadow, this.shield, this.reticle, this.balls.mesh, this.beams.mesh, this.faint.mesh, this.tails.mesh, this.trails.mesh, this.rings.mesh, this.domes.mesh, this.carPool.mesh, this.bikePool.mesh, this.walkPool.mesh, this.chunkPool.mesh, this.smoke.points, this.glow.points);
-    this.addClouds();
-    if (style.hills) this.scene.add((this.range = hills(light, ...style.hills)));
-    if (place.sights.length) { this.sights = new Sights(place.sights, place.center, light); this.scene.add(this.sights.root); }
   }
 
-  private skyBall: THREE.Group;
-  private range: THREE.Group | null = null;
-  private sights: Sights | null = null;
-  private mirror: THREE.WebGLRenderTarget | null = null;
-  /** The jets' paint and glass mirror this run's sky, and the ground's colour below. */
-  private mirrorSky(light: Light) {
-    const s = new THREE.Scene(), land = new THREE.Mesh(new THREE.CircleGeometry(1250, 24).rotateX(-Math.PI / 2).translate(0, -60, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(this.style.ground ?? MAP_COLORS.ground).multiplyScalar(light.lit ? 0.35 : 0.75) })), pm = new THREE.PMREMGenerator(this.gl);
-    s.add(this.skyBall, land); this.mirror = pm.fromScene(s, 0.02, 1, 3000);
-    this.craft.mirror(this.mirror.texture); this.fake.mirror(this.mirror.texture);
-    pm.dispose(); land.geometry.dispose(); land.material.dispose();
-  }
-  private clouds: THREE.Sprite[] = [];
-  private addClouds() {
-    const map = picture(256, 128, c => { for (const [x, y, r] of [[70, 80, 34], [110, 60, 44], [160, 66, 40], [195, 84, 28]]) { const g = c.createRadialGradient(x, y, 4, x, y, r); g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, 256, 128); } });
-    const mat = new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false, fog: false, opacity: 0.85, color: this.light0.cloud });
-    for (let i = 0; i < 14; i++) { const s = new THREE.Sprite(mat); s.scale.set(190 + (i % 4) * 50, 85 + (i % 3) * 20, 1); this.clouds.push(s); this.scene.add(s); }
-  }
-
-  resize(w: number, h: number) {
-    this.W = w; this.H = h;
-    this.gl.setPixelRatio(this.light ? 1 : Math.min(window.devicePixelRatio || 1, 1.75));
-    if (this.light) this.sun.castShadow = false;
-    this.shadow.visible = !this.sun.castShadow;
-    this.gl.setSize(w, h);
-    this.cam.aspect = w / h;
-    this.cam.updateProjectionMatrix();
-  }
-  /** Upright phones see less to the sides, so they get a taller view. */
-  private fov() { const a = this.W / this.H; return a >= 1.1 ? 60 : Math.min(86, (2 * Math.atan(Math.tan(0.52) / Math.max(0.4, a) * 0.8) * 180) / Math.PI); }
-
-  add(squares: Square[]) { this.squares.push(...squares); }
+  resize(w: number, h: number) { super.resize(w, h); this.shadow.visible = !this.sun.castShadow; }
 
   private warm: Monster3D[] = [];
   /** Makes every monster ready while the game is loading, so that none makes it stutter when it first turns up. */
@@ -178,101 +106,6 @@ export class SkyView {
     // (Kept until the view closes: throwing them away would throw their shaders away too.)
     this.warm = [new Monster3D('slime', 0), new Monster3D('dragon', 0)]; for (const m of this.warm) this.scene.add(m.root);
     this.gl.compile(this.scene, this.cam); for (const m of this.warm) this.scene.remove(m.root);
-  }
-
-  /** Draws the nearest missing square (one a frame, so flying stays smooth) and drops the far ones. `all`: everything in sight, before you start. */
-  grow(pos: Vec2, all = false) {
-    for (const s of this.squares) if (this.drawn.has(s.key) && gap(s.rect, pos) > DROP_M) this.drop(s.key);
-    const near = this.squares.filter(s => !this.drawn.has(s.key) && gap(s.rect, pos) < SEE_M).sort((a, b) => gap(a.rect, pos) - gap(b.rect, pos));
-    // (Placing made-up houses and drawing them each take a while: one a frame.)
-    if (all) for (const s of near) this.build(s); else if (near.length && !this.fill(near[0])) this.build(near[0]);
-    for (const p of this.greens.values()) { const m = gap(p.rect, pos), close = m < FINE_M && !this.light; p.fine.visible = close; p.far.visible = !close; p.small.visible = m < (this.light ? 50 : SMALL_M); }
-  }
-
-  /** Houses where the map has none, once for each square: coming back finds the same ones. Whether there was anything to do. */
-  private fill(s: Square): boolean {
-    if (!this.place.sparse || this.filled.has(s.key)) return false;
-    const { medina, packed } = this.style, q = s.rect, old = medina && around(medina, this.place.center)({ x: (q.x0 + q.x1) / 2, y: (q.y0 + q.y1) / 2 }), roads = old ? [...s.roads, ...lanesOf(q)] : s.roads;
-    this.filled.add(s.key); s.buildings = [...s.buildings, ...fillLots(roads, p => p.x > q.x0 && p.x < q.x1 && p.y > q.y0 && p.y < q.y1 && this.place.open(p), [], inTown({ rect: q, roads }) ? packed : 0)];
-    return true;
-  }
-
-  private build(s: Square) {
-    const g = new THREE.Group(), w = s.rect.x1 - s.rect.x0, h = s.rect.y1 - s.rect.y0, px = Math.min(1024, Math.round(Math.max(w, h) * (this.light ? 1.5 : 2.4)));
-    const map = picture(px, px, c => drawGround(c, s.rect, s.areas, s.roads, px, px, this.style.ground));
-    map.anisotropy = 8;
-    const lamps = s.roads.filter(r => r.cls !== 'alley').flatMap(r => alongStreet(r.pts, 26, r.widthM / 2 + 1.4)).filter(p => p.x >= s.rect.x0 && p.x < s.rect.x1 && p.y >= s.rect.y0 && p.y < s.rect.y1);
-    // Lamplight in pools along the streets.
-    const glow = this.light0.lit ? picture(256, 256, c => { c.fillStyle = '#000'; c.fillRect(0, 0, 256, 256); c.globalCompositeOperation = 'lighter'; for (const p of lamps) { const x = ((p.x - s.rect.x0) / w) * 256, y = ((p.y - s.rect.y0) / h) * 256, d = c.createRadialGradient(x, y, 0, x, y, 13); d.addColorStop(0, 'rgba(255,190,105,0.6)'); d.addColorStop(1, 'rgba(255,170,80,0)'); c.fillStyle = d; c.fillRect(x - 13, y - 13, 26, 26); } }) : undefined;
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2), groundLook(map, this.time, this.light0, glow)); floor.receiveShadow = true;
-    floor.position.set((s.rect.x0 + s.rect.x1) / 2, 0, (s.rect.y0 + s.rect.y1) / 2); floor.userData.own = true;
-    g.add(floor);
-    this.fill(s);
-    const { walls, shops, roofs, greens } = buildingMeshes(s.buildings, ring => THREE.ShapeUtils.triangulateShape(ring.map(p => new THREE.Vector2(p.x, p.y)), []), this.style, { street: facing(s.roads), old: this.place.old });
-    const mesh = (m: Mesh, mat: THREE.Material) => {
-      if (!m.index.length) return;
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(m.pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(m.normal, 3));
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(m.color.map(v => v ** 2.2), 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(m.uv, 2)); geo.setIndex(m.index);
-      const o = new THREE.Mesh(geo, mat); o.castShadow = o.receiveShadow = true; g.add(o);
-    };
-    walls.forEach((m, i) => mesh(m, this.look.walls[i])); shops.forEach((m, i) => mesh(m, this.look.shops[i])); roofs.forEach((m, i) => mesh(m, this.look.roofs[i]));
-    this.plant(s, g, greens);
-    const mine = (p: Vec2) => p.x >= s.rect.x0 && p.x < s.rect.x1 && p.y >= s.rect.y0 && p.y < s.rect.y1;
-    for (const r of s.roads) {
-      const len = r.pts.slice(1).reduce((m, p, i) => m + Math.hypot(p.x - r.pts[i].x, p.y - r.pts[i].y), 0);
-      if (r.cls === 'alley' || len < 60 || !mine(r.pts[0])) continue;
-      // Streets full of motorbikes hold more of them than of cars.
-      for (let i = 0; i < Math.min(8, (len / 70) * (1 + this.style.bikes * 1.5)); i++) { const bike = Math.random() < this.style.bikes; this.cars.push({ key: s.key, pts: r.pts, len, at: Math.random() * len * 2, speed: 7 + Math.random() * 6, color: CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)], lane: Math.max(1.2, r.widthM / 4) + (bike ? Math.random() * 1.6 - 0.4 : 0), kind: bike ? 'bike' : 'car' }); }
-      for (let i = 0; i < Math.min(6, len / 45); i++) this.cars.push({ key: s.key, pts: r.pts, len, at: Math.random() * len * 2, speed: 1 + Math.random() * 0.7, color: SHIRTS[Math.floor(Math.random() * SHIRTS.length)], lane: r.widthM / 2 + 0.6 + Math.random(), kind: 'walk' });
-    }
-    this.scene.add(g); this.drawn.set(s.key, g);
-  }
-
-  private shapes = new Map<string, THREE.BufferGeometry>();
-  private shape(key: string, make: () => THREE.BufferGeometry) { let g = this.shapes.get(key); if (!g) this.shapes.set(key, (g = make())); return g; }
-  /** Trees and everything else standing about: each kind in one draw. Trees are finer close by, and small things are only drawn there. */
-  private plant(s: Square, g: THREE.Group, greens: Green[]) {
-    const near = new Map<string, Vec2[][]>(), cell = (p: Vec2) => `${Math.floor(p.x / 20)},${Math.floor(p.y / 20)}`;
-    for (const b of s.buildings) { const xs = b.ring.map(p => p.x), ys = b.ring.map(p => p.y); for (let x = Math.floor(Math.min(...xs) / 20); x <= Math.floor(Math.max(...xs) / 20); x++) for (let y = Math.floor(Math.min(...ys) / 20); y <= Math.floor(Math.max(...ys) / 20); y++) { const k = `${x},${y}`, l = near.get(k); if (l) l.push(b.ring); else near.set(k, [b.ring]); } }
-    const { trees, stands, wires } = sceneryOf(s, this.style, { clear: p => !near.get(cell(p))?.some(r => pointInRing(p, r)), open: this.place.open, light: this.light });
-    const fine = new THREE.Group(), far = new THREE.Group(), small = new THREE.Group(), c = new THREE.Color();
-    const many = <T extends Vec2>(list: T[], geo: THREE.BufferGeometry, mat: THREE.Material, into: THREE.Group, at: (t: T, i: number) => { y?: number; dir: number; size: number; color?: number }, shade = true) => {
-      const im = new THREE.InstancedMesh(geo, mat, list.length);
-      list.forEach((t, i) => { const a = at(t, i); im.setMatrixAt(i, this.m4.compose(this.v.set(t.x, a.y ?? 0, t.y), this.q.setFromAxisAngle(UP, -a.dir), this.s.setScalar(a.size))); if (a.color !== undefined) im.setColorAt(i, c.set(a.color)); });
-      im.castShadow = shade; into.add(im);
-    };
-    for (const o of greens) stands.push({ kind: o.kind, x: o.x, y: o.z, up: o.y, dir: o.x * 7, size: o.size });
-    for (const kind of new Set(trees.map(t => t.kind))) {
-      const list = trees.filter(t => t.kind === kind), at = (t: Tree, i: number) => ({ dir: i * 1.7, size: t.size, color: [0xffffff, 0xe6ecd8, 0xfff6e0, 0xdfe8dc][i % 4] });
-      if (!this.light) many(list, this.shape(`${kind}+`, () => treeShape(kind, true)), this.leafMat, fine, at);
-      many(list, this.shape(kind, () => treeShape(kind, false)), this.leafMat, far, at);
-    }
-    for (const kind of new Set(stands.map(t => t.kind))) many(stands.filter(t => t.kind === kind), this.shape(`p${kind}`, () => propShape(kind)), kind === 'lantern' ? this.silk : this.propMat, small, t => ({ y: t.up ?? (kind === 'sampan' || kind === 'swan' || kind === 'rowboat' ? 0.05 : 0), dir: t.dir, size: t.size, color: t.color ?? 0xffffff }), ['lamp', 'pole', 'stall', 'parked', 'sampan', 'swan'].includes(kind));
-    if (wires.length) {
-      const p: number[] = [], N = 6, at = (w: (typeof wires)[number], k: number) => { const t = k / N; return [w.a[0] + (w.b[0] - w.a[0]) * t, w.a[1] + (w.b[1] - w.a[1]) * t - w.sag * 4 * t * (1 - t), w.a[2] + (w.b[2] - w.a[2]) * t]; };
-      for (const w of wires) for (let k = 0; k < N; k++) p.push(...at(w, k), ...at(w, k + 1));
-      small.add(new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(p, 3)), this.wireMat));
-    }
-    g.add(fine, far, small); this.greens.set(s.key, { rect: s.rect, fine, far, small });
-  }
-  private greens = new Map<string, { rect: Square['rect']; fine: THREE.Group; far: THREE.Group; small: THREE.Group }>();
-  private leafMat = leafLook(this.time);
-  private propMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  private silk = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x3a1a08 });
-  private wireMat = new THREE.LineBasicMaterial({ color: 0x1f2326, transparent: true, opacity: 0.75 });
-
-  private drop(key: string) {
-    const g = this.drawn.get(key);
-    if (!g) return;
-    g.traverse(o => {
-      if (o instanceof THREE.InstancedMesh) { o.dispose(); return; }
-      if (o instanceof THREE.LineSegments) { o.geometry.dispose(); return; }
-      if (!(o instanceof THREE.Mesh)) return;
-      o.geometry.dispose();
-      if (o.userData.own) { const m = o.material as THREE.MeshLambertMaterial; m.map?.dispose(); m.emissiveMap?.dispose(); m.dispose(); }
-    });
-    this.scene.remove(g); this.drawn.delete(key); this.greens.delete(key); this.cars = this.cars.filter(c => c.key !== key);
   }
 
   // ── Each frame ────────────────────────────────────────────────────────────────────────────────────────────────
@@ -331,9 +164,9 @@ export class SkyView {
 
   /** Cars about their business below. */
   private traffic(me: Vec2, dt: number) {
-    for (const c of this.cars) {
+    for (const c of this.city.cars) {
       c.at += c.speed * dt;
-      const p = driveAlong(c.pts, c.len, c.at, c.lane), m = Math.hypot(p.x - me.x, p.y - me.y);
+      const p = driveAlong(c.pts, c.len, c.one ? c.at % c.len : c.at, c.lane), m = Math.hypot(p.x - me.x, p.y - me.y);
       if (m > { walk: 120, bike: 230, car: 330 }[c.kind]) continue;
       ({ walk: this.walkPool, bike: this.bikePool, car: this.carPool })[c.kind].add(this.m4.compose(this.v.set(p.x, 0.05, p.y), this.q.setFromAxisAngle(UP, -p.dir), this.s.setScalar(1.15)), c.color);
       if (this.light0.lit && c.kind !== 'walk' && m < 170 && !this.light) { const x = Math.cos(p.dir), z = Math.sin(p.dir); this.glow.flash(p.x + x * 3.2, 1, p.y + z * 3.2, 3.4, 0xfff0c0, 0.7); this.glow.flash(p.x - x * 2.9, 1.1, p.y - z * 2.9, 1.7, 0xff1744, 0.8); }
@@ -386,10 +219,8 @@ export class SkyView {
     const fov = this.fov() + (this.calm ? 0 : this.kick);
     if (Math.abs(fov - this.cam.fov) > 0.05) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
     this.cam.updateMatrixWorld();
-    const px = this.H * this.gl.getPixelRatio() / (2 * Math.tan((this.cam.fov * Math.PI) / 360));
-    this.glow.scale.value = this.smoke.scale.value = px;
-    this.skyBall.position.copy(this.cam.position); this.range?.position.set(v.pos.x, 0, v.pos.y); this.sights?.follow(v.pos);
-    this.clouds.forEach((s, i) => { const at = i * 0.4488 + 0.2, far = 760 + (i % 3) * 90; s.position.set(v.pos.x + Math.cos(at) * far, 135 + (i % 5) * 38, v.pos.y + Math.sin(at) * far); });
+    this.glow.scale.value = this.smoke.scale.value = this.dotPx();
+    this.faraway(v.pos);
   }
 
   /** What your gun is pointing at: the nearest one almost straight ahead, in range. */
@@ -639,13 +470,11 @@ export class SkyView {
   get stats() { return this.gl.info.render; }
 
   dispose() {
-    for (const k of [...this.drawn.keys()]) this.drop(k);
     this.scene.traverse(o => { if (o instanceof THREE.Mesh && !(o.material === PAINT)) o.geometry.dispose(); });
     for (const id of [...this.offers.keys()]) this.dropOffer(id);
     for (const t of [...this.itemTex.values(), ...this.names.values()]) t.dispose();
     for (const s of this.monsters.values()) s.body.dispose();
     for (const m of this.warm) m.dispose();
-    this.sights?.dispose(); freeAircraft(); freeMonsters(); for (const g of this.shapes.values()) g.dispose(); for (const m of [this.leafMat, this.propMat, this.silk, this.wireMat]) m.dispose();
-    this.look.dispose(); this.mirror?.dispose(); this.craft.dispose(); this.fake.dispose(); this.gl.dispose(); this.gl.forceContextLoss(); this.gl.domElement.remove();
+    freeAircraft(); freeMonsters(); this.craft.dispose(); this.fake.dispose(); this.disposeStage();
   }
 }

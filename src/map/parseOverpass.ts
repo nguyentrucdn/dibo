@@ -189,6 +189,9 @@ export function parseOverpass(json: unknown, bbox: BBox, opts: ParseOpts = {}): 
       if (pts && pts.length >= 2) {
         const road: Road = { id: `w${w.id}`, cls, pts, widthM: ROAD_WIDTH[cls], roundabout: t.junction === 'roundabout' };
         if (t.name) road.name = t.name;
+        if (t.bridge && t.bridge !== 'no') road.bridge = true;
+        if (['yes', '1', 'true', '-1'].includes(t.oneway)) road.oneway = true;
+        const lanes = Number.parseInt(t.lanes ?? '', 10); if (lanes > 0) road.lanes = Math.min(10, lanes);
         out.roads.push(road);
       }
       continue;

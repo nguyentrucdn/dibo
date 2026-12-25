@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { startBtTrip, pickNextStop, afterStage, recordBreakthrough, cleanBtSave, nextName, cityInstead, MAX_STAGE, type BtSave } from '../../src/game/breakthroughTrip';
 import { newCarry, ITEM_CAPS } from '../../src/game/breakthrough';
-import { WORLD_PLACES } from '../../src/game/travel';
+import { WORLD_PLACES } from '../../src/map/worldPlaces';
 import { createRng } from '../../src/game/rng';
 import { defaultSave } from '../../src/game/save';
 

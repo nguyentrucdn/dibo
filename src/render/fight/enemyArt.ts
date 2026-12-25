@@ -17,8 +17,8 @@ function arc(g: G, p: Vec2, r: number, from: number, to: number, n: number) {
 }
 const ring = (g: G, p: Vec2, r: number) => arc(g, p, r, 0, Math.PI * 2, r > 12 ? 36 : 20);
 
-/** A Rammer's path (while it revs, and what's left of it while it charges), rockets, and what a Shield tower protects. */
-export function drawNewEnemies(g: G, t: number, f: EnemyField, up: Vec2, aloft = false): void {
+/** A Rammer's path (while it revs, and what's left of it while it charges), rockets, and what a Shield tower protects. `up`: null on a 3D street, where only what lies on the ground is wanted. */
+export function drawNewEnemies(g: G, t: number, f: EnemyField, up: Vec2 | null, aloft = false): void {
   for (const e of f.enemies) {
     if (e.kind === 'rammer' && e.ram) drawRam(g, t, e.pos, e.ram, up);
     if (e.heli && (e.heli.state === 'mark' || e.heli.state === 'run')) drawStrip(g, t, e.heli);
@@ -43,6 +43,7 @@ export function drawNewEnemies(g: G, t: number, f: EnemyField, up: Vec2, aloft =
       ring(g.lineStyle(0.5, 0xb3e5fc, 0.95), e.pos, 5.6);
     }
   }
+  if (!up) { for (const m of f.mines) if (m.armSec <= 0) disc(g.fillStyle(RED, (Math.sin(t * 5 + m.id) > -0.3 ? 0.3 : 0.14) * Math.min(1, m.leftSec / 2)), m.pos.x, m.pos.y, NEW.minelayer.touchM + 1.4); return; }
   for (const m of f.mines) {
     // Amber and blinking until it's live, then red with its reach round it; it fades in its last two seconds.
     // While you fly they hang in the air, over their shadows.
@@ -79,7 +80,7 @@ function drawStrip(g: G, t: number, h: Heli) {
   for (let m = from + ((t * 20) % 6); m < stripM - 1.5; m += 6) g.strokePoints([at(m, halfW * 0.55), at(m + 1.3, 0), at(m, -halfW * 0.55)], false);
 }
 
-function drawRam(g: G, t: number, p: Vec2, ram: NonNullable<EnemyField['enemies'][number]['ram']>, up: Vec2) {
+function drawRam(g: G, t: number, p: Vec2, ram: NonNullable<EnemyField['enemies'][number]['ram']>, up: Vec2 | null) {
   const N = NEW.rammer, half = N.touchM + 0.6;
   if (ram.state === 'rev' || ram.state === 'charge') {
     const rev = ram.state === 'rev', L = rev ? N.chargeM : ram.leftM, k = rev ? 1 - ram.leftSec / N.revSec : 1, at = (m: number, s: number) => ahead(p, ram.dir, m, s);
@@ -91,7 +92,7 @@ function drawRam(g: G, t: number, p: Vec2, ram: NonNullable<EnemyField['enemies'
     g.lineStyle(0.9, 0xffffff, 0.85);
     for (let m = (t * 24) % 7; m < L - 2; m += 7) g.strokePoints([at(m, half * 0.6), at(m + 1.8, 0), at(m, -half * 0.6)], false);
   }
-  if (ram.state === 'stall') {
+  if (up && ram.state === 'stall') {
     // Stars going round over it: it can't do anything for a moment.
     const c = { x: p.x + up.x * 5, y: p.y + up.y * 5 };
     for (let i = 0; i < 3; i++) { const a = t * 5 + (i / 3) * Math.PI * 2; disc(g.fillStyle(0xffeb3b, 1), c.x + Math.cos(a) * 3, c.y + Math.sin(a) * 1.4, 0.7); }
@@ -99,9 +100,10 @@ function drawRam(g: G, t: number, p: Vec2, ram: NonNullable<EnemyField['enemies'
 }
 
 /** A Mole: a moving mound of earth, then the shaking ring it will burst out of, then stars over its dizzy head. */
-function drawMole(g: G, t: number, m: Monster, up: Vec2) {
+function drawMole(g: G, t: number, m: Monster, up: Vec2 | null) {
   const { x, y } = m.pos, state = m.dig?.state ?? 'under', N = NEW.mole;
   if (state === 'up') {
+    if (!up) return;
     const c = { x: x + up.x * 6.5, y: y + up.y * 6.5 };
     for (let i = 0; i < 3; i++) { const a = t * 5 + (i / 3) * Math.PI * 2; disc(g.fillStyle(0xffeb3b, 1), c.x + Math.cos(a) * 3, c.y + Math.sin(a) * 1.2, 0.6); }
     return;
@@ -112,13 +114,14 @@ function drawMole(g: G, t: number, m: Monster, up: Vec2) {
     disc(g.fillStyle(RED, 0.2), x, y, N.burstM * k);
     ring(g.lineStyle(0.5, RED, 0.95), m.pos, N.burstM);
   }
+  if (!up) return;
   disc(g.fillStyle(0x3e2723, 0.9), sx, sy, 2.3 + k);
   disc(g.fillStyle(0x795548, 1), sx + up.x * 0.4, sy + up.y * 0.4, 1.8 + k);
   for (let i = 0; i < 5; i++) { const p = ahead({ x: sx, y: sy }, i * 1.26 + Math.floor(t * 6) * 0.7, 2.1 + k); disc(g.fillStyle(i % 2 ? 0x8d6e63 : 0x5d4037, 1), p.x, p.y, 0.55); }
 }
 
 /** A Boom bug's burning fuse and how far its blast will reach, a Beetle's armour, and where a frog comes down. */
-export function drawMonsterTricks(g: G, t: number, monsters: readonly Monster[], up: Vec2): void {
+export function drawMonsterTricks(g: G, t: number, monsters: readonly Monster[], up: Vec2 | null): void {
   for (const m of monsters) {
     if (m.fuse !== undefined) {
       const k = 1 - m.fuse / NEW.boomBug.fuseSec, r = NEW.boomBug.blastM;
@@ -127,6 +130,7 @@ export function drawMonsterTricks(g: G, t: number, monsters: readonly Monster[],
       disc(g.fillStyle(RED, on ? 0.3 : 0.12), m.pos.x, m.pos.y, r);
       ring(g.lineStyle(0.5, RED, 0.95), m.pos, r);
       ring(g.lineStyle(0.4, 0xffffff, 0.8), m.pos, Math.max(0.5, r * (1 - k)));
+      if (!up) continue;
       const s = { x: m.pos.x + up.x * 6.4, y: m.pos.y + up.y * 6.4 };
       disc(disc(g.fillStyle(0xff6d00, 0.9), s.x, s.y, 1 + 0.4 * Math.sin(t * 40)).fillStyle(0xfff59d, 1), s.x, s.y, 0.6);
     }
@@ -135,7 +139,7 @@ export function drawMonsterTricks(g: G, t: number, monsters: readonly Monster[],
       arc(g.lineStyle(1.5, 0x0d1538, 0.9), m.pos, r, m.face - half, m.face + half, 10);
       arc(g.lineStyle(0.8, 0x82b1ff, 1), m.pos, r, m.face - half, m.face + half, 10);
     }
-    if (m.wings) {
+    if (up && m.wings) {
       // Little white wings, flapping.
       const side = { x: -up.y, y: up.x }, flap = 1.6 + 1.6 * Math.sin(t * 16 + m.id), size = MONSTERS[m.kind].size, at = (s: number, u: number) => ({ x: m.pos.x + side.x * s * size + up.x * (u + 4), y: m.pos.y + side.y * s * size + up.y * (u + 4) });
       g.fillStyle(0xffffff, 0.95).lineStyle(0.4, 0x5d6d7e, 1);
@@ -144,12 +148,12 @@ export function drawMonsterTricks(g: G, t: number, monsters: readonly Monster[],
     if (m.kind === 'mole') drawMole(g, t, m, up);
     if (m.brew) {
       // A green line to where the monster will stand again, and a ring filling up there.
-      const { pos: p, leftSec } = m.brew, k = 1 - leftSec / NEW.witch.brewSec, pot = { x: m.pos.x + up.x * 1.5, y: m.pos.y + up.y * 1.5 };
+      const { pos: p, leftSec } = m.brew, k = 1 - leftSec / NEW.witch.brewSec, pot = { x: m.pos.x + (up?.x ?? 0) * 1.5, y: m.pos.y + (up?.y ?? 0) * 1.5 };
       g.lineStyle(1.5, 0x33691e, 0.55).lineBetween(pot.x, pot.y, p.x, p.y);
       g.lineStyle(0.6, 0xc6ff00, 0.7 + 0.3 * Math.sin(t * 14)).lineBetween(pot.x, pot.y, p.x, p.y);
       disc(g.fillStyle(0x76ff03, 0.12 + 0.3 * k), p.x, p.y, 4.5 * k + 0.5);
       ring(g.lineStyle(0.6, 0x64dd17, 0.95), p, 4.5);
-      for (let i = 0; i < 4; i++) { const u = (t * 0.9 + i / 4) % 1, q = ahead(p, i * 2.4, 2.6); disc(g.fillStyle(0xc6ff00, 0.9 * (1 - u)), q.x + up.x * u * 5, q.y + up.y * u * 5, 0.7); }
+      if (up) for (let i = 0; i < 4; i++) { const u = (t * 0.9 + i / 4) % 1, q = ahead(p, i * 2.4, 2.6); disc(g.fillStyle(0xc6ff00, 0.9 * (1 - u)), q.x + up.x * u * 5, q.y + up.y * u * 5, 0.7); }
     }
     if (m.hop) {
       const k = 1 - m.hop.leftSec / JUMP_SEC, { x, y } = m.hop.to;

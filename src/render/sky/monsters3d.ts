@@ -202,6 +202,12 @@ export class Monster3D {
     const c = p.frozen ? ICE : p.shut && this.stone ? STONE : PLAIN, flash = Math.max(0, 1 - p.hurt / 0.16);
     for (const m of [this.skinMat, this.jellyMat]) { m.color.copy(c); m.emissive.setScalar(flash * 0.75); }
   }
+  private faded = 1;
+  /** Seen through (1: not at all): it stands in front of you, or it's a ghost that has vanished. */
+  fade(k: number): void {
+    if (k === this.faded) return; this.faded = k;
+    for (const [m, own] of [[this.skinMat, 1], [this.jellyMat, 0.8], [this.glowMat, 1]] as const) { m.opacity = own * k; const see = own * k < 1; if (m.transparent !== see) { m.transparent = see; m.needsUpdate = true; } }
+  }
   /** A Serpent's links, each along the line to the one before. `y(i)`: how high link i is. */
   follow(head: Vec2, trail: Vec2[], y: (i: number) => number, size: number): void {
     this.tail.children.forEach((o, i) => { const q = trail[i], b = i ? trail[i - 1] : head; o.visible = !!q; if (!q) return; const dy = y(i - 1) - y(i), len = Math.hypot(b.x - q.x, b.y - q.y) || 1; o.position.set(q.x, y(i), q.y); o.rotation.order = 'YZX'; o.rotation.set(0, -Math.atan2(b.y - q.y, b.x - q.x), Math.atan2(dy, len)); o.scale.set(size * 0.62, size, size); });

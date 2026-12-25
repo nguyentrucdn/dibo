@@ -46,6 +46,7 @@ export function houseOf(a: Area, st: CityStyle, old = true): House {
 }
 /** As many floors as houses there have, more on a big footprint. */
 export function heightOf(a: Area, st: CityStyle, old = true): number {
+  if (a.low) return 1.1;
   const m2 = Math.abs(area2(a.ring)) / 2, [lo, hi] = houseOf(a, st, old).floors;
   if (m2 < 14) return 3.2;
   if (a.floors) return Math.min(TALLEST_M - hash(`${a.id}h`) * 2.5, SHOP_M + (a.floors - 1) * FLOOR_M + hash(`${a.id}h`) * 0.6);
@@ -156,7 +157,7 @@ export function buildingMeshes(list: Area[], triangulate: (ring: Vec2[]) => numb
       if (t.vines && r('y') < t.vines) for (let k = 0; k < 4; k++) { const s = e.len * (0.08 + r('z') * 0.6) + k * 0.55, y = SHOP_M + 0.1 + r(`u${k}`) * 0.8; if (s + 0.5 < e.len) greens.push({ x: e.p.x + e.u.x * s + e.n.x * 0.6, y, z: e.p.y + e.u.y * s + e.n.y * 0.6, size: 1 + r(`o${k}`) * 0.6, kind: 'vine' }); }
     }
     const convex = edges.every((e, i) => { const o = edges[(i + 1) % edges.length]; return e.u.x * o.u.y - e.u.y * o.u.x > -0.04; });
-    const kind: RoofKind = convex && ring.length <= 9 && m2 >= 14 && m2 < PEAK_MAX_M2 ? (a.roof && !(a.roof === 'gable' && t.kinds.some(([k]) => k === 'stepped' || k === 'rows')) ? a.roof : weighted(t.kinds, k => k[1], r('r'))[0]) : 'flat';
+    const kind: RoofKind = !a.low && convex && ring.length <= 9 && m2 >= 14 && m2 < PEAK_MAX_M2 ? (a.roof && !(a.roof === 'gable' && t.kinds.some(([k]) => k === 'stepped' || k === 'rows')) ? a.roof : weighted(t.kinds, k => k[1], r('r'))[0]) : 'flat';
 
     if (kind === 'gable' || kind === 'stepped' || kind === 'rows') {
       // Ridges along the longest side; or (`rows`) along the street, one roof behind the other all the way back.
