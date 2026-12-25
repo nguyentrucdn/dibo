@@ -177,35 +177,39 @@ describe('new quest kinds', () => {
 
 import { recordRace, bestRaceFor } from '../../src/game/save';
 describe('race records', () => {
-  const path = [1, 2, 3, 4];
   it('the first finish is a new best; slower does not replace it; faster does', () => {
-    let r = recordRace(defaultSave(), 'hanoi', 'c1', 90, path);
+    let r = recordRace(defaultSave(), 'hanoi', 'c1', 90);
     expect(r).toMatchObject({ best: 90, isNewBest: true });
-    r = recordRace(r.save, 'hanoi', 'c1', 95, [9, 9]);
+    r = recordRace(r.save, 'hanoi', 'c1', 95);
     expect(r).toMatchObject({ best: 90, isNewBest: false });
-    expect(bestRaceFor(r.save, 'hanoi', 'c1')).toEqual({ timeSec: 90, path });
-    r = recordRace(r.save, 'hanoi', 'c1', 80, [7, 7]);
+    expect(bestRaceFor(r.save, 'hanoi', 'c1')).toEqual({ timeSec: 90 });
+    r = recordRace(r.save, 'hanoi', 'c1', 80);
     expect(r).toMatchObject({ best: 80, isNewBest: true });
-    expect(bestRaceFor(r.save, 'hanoi', 'c1')).toEqual({ timeSec: 80, path: [7, 7] });
+    expect(bestRaceFor(r.save, 'hanoi', 'c1')).toEqual({ timeSec: 80 });
     expect(bestRaceFor(r.save, 'lisbon', 'c1')).toBeNull();
   });
   it('a record for a different course is ignored, and the next finish replaces it', () => {
-    const s = recordRace(defaultSave(), 'place-1', 'old-course', 60, path).save;
+    const s = recordRace(defaultSave(), 'place-1', 'old-course', 60).save;
     expect(bestRaceFor(s, 'place-1', 'new-course')).toBeNull();
-    const r = recordRace(s, 'place-1', 'new-course', 200, path);
+    const r = recordRace(s, 'place-1', 'new-course', 200);
     expect(r).toMatchObject({ best: 200, isNewBest: true });
-    expect(bestRaceFor(r.save, 'place-1', 'new-course')).toEqual({ timeSec: 200, path });
+    expect(bestRaceFor(r.save, 'place-1', 'new-course')).toEqual({ timeSec: 200 });
   });
   it('corrupt race records are dropped without losing the rest of the save', () => {
     const st = new MemStorage();
-    const good = { timeSec: 70, path: [1, 2], course: 'c' };
+    const good = { timeSec: 70, course: 'c' };
     st.setItem(SAVE_KEY, JSON.stringify({
       ...defaultSave(), coins: 42,
-      raceBest: { ok: good, noCourse: { timeSec: 70, path: [1, 2] }, badPath: { timeSec: 70, path: ['x'], course: 'c' }, nan: { timeSec: null, path: [], course: 'c' }, junk: 5 },
+      raceBest: { ok: good, noCourse: { timeSec: 70 }, nan: { timeSec: null, course: 'c' }, junk: 5 },
     }));
     const s = loadSave(st);
     expect(s.coins).toBe(42);
     expect(s.raceBest).toEqual({ ok: good });
+  });
+  it('a best time saved when races still kept your path is kept, without the path', () => {
+    const st = new MemStorage();
+    st.setItem(SAVE_KEY, JSON.stringify({ ...defaultSave(), raceBest: { hanoi: { timeSec: 63.2, path: [1, 2, 3, 4], course: 'c' } } }));
+    expect(loadSave(st).raceBest).toEqual({ hanoi: { timeSec: 63.2, course: 'c' } });
   });
   it('a raceBest that is not even an object is dropped, the save still loads', () => {
     const st = new MemStorage();

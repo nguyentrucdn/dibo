@@ -24,7 +24,7 @@ import { cueSnap, cues, type CueSnap } from '../audio/cues';
 import { svgDataUri as svgUri } from '../render/tankArt';
 import { SURVIVAL_BEST_COINS, survivalScore } from '../game/quests/survival';
 import { applyRun, bestRaceFor, recordRaid, recordSurvival, loadSettings, recordChain, recordRace, resolveQuest, writeSave, writeSettings } from '../game/save';
-import { NEW_BEST_COINS, SAMPLE_SEC, fmtTime } from '../game/quests/race';
+import { NEW_BEST_COINS, fmtTime } from '../game/quests/race';
 import { createRng } from '../game/rng';
 import { STRINGS } from '../strings';
 import { buildMapTiles, mapPxPerM, worldBounds } from '../render/drawMap';
@@ -81,7 +81,6 @@ type FightView = Pick<DrawnBattle, 'castle' | 'monsters' | 'items' | 'shots' | '
 
 /** Pixels per metre on screen: bigger screens see the same ~250 m, phones stay readable. */
 const zoomFor = (w: number, h: number) => Phaser.Math.Clamp(Math.min(w, h) / 150, 3.5, 5.5);
-/** The delivery scooter (also the race ghost), in vehicle units facing +x. */
 /** The delivery scooter: cartoon art, top-down, at the taxi's size (in container units). */
 function scooterImage(scene: Phaser.Scene): Phaser.GameObjects.Image {
   return scene.add.image(0, 0, 'scooter').setDisplaySize(128 / PX_PER_UNIT, 128 / PX_PER_UNIT);
@@ -155,8 +154,6 @@ export class RunScene extends Phaser.Scene {
   /** One sprite per live monster, with what it needs for facing and the hit flash. */
   private barrels: Phaser.GameObjects.Image[] = [];
   private riderFace!: Phaser.GameObjects.Image;
-  private ghost!: Phaser.GameObjects.Container;
-  private ghostPath: number[] | null = null;
   private pupImg!: Phaser.GameObjects.Image;
   private woofText!: Phaser.GameObjects.Text;
   private pupLastX = 0;
@@ -257,7 +254,7 @@ export class RunScene extends Phaser.Scene {
       // Surprise me is resolved per run, so Next run can bring a different quest.
       const kind = bt ? 'breakthrough' : trip ? travelQuest(trip) : resolveQuest(loadSettings(ctx.storage).quest, createRng(seed ^ 0x9e3779b9), this.lastKind);
       this.lastKind = kind;
-      // Weather gets wilder as you level up (or travel on); races stay sunny so ghost times are fair.
+      // Weather gets wilder as you level up (or travel on); races stay sunny so times are fair.
       const weather = kind === 'race' || kind === 'breakthrough' ? 'sunny' : pickWeather(createRng(seed ^ 0x5bd1e995), trip ? travelSeverity(trip) : ctx.save.level - 1);
       if (kind === 'survival') this.startEndless(ctx.map);
       this.state = startRun(this.env, ctx.fog, seed, kind, weather);
@@ -270,12 +267,10 @@ export class RunScene extends Phaser.Scene {
       .setStroke('#000', 6).setOrigin(0.5).setScale(0.12).setDepth(4.5).setVisible(false));
 
     const body = scooterImage(this);
-    // Street race: your best run on this course replays as a see-through ghost scooter.
+    // Street race: the time to beat on this course.
     const race = this.state.quest.race;
     const best = race ? bestRaceFor(ctx.save, ctx.city.id, race.course) : null;
     if (race && best) race.bestSec = best.timeSec;
-    this.ghostPath = best?.path ?? null;
-    this.ghost = this.add.container(0, 0, [scooterImage(this)]).setDepth(5.9).setScale(SCOOTER_SCALE).setAlpha(0.45).setVisible(false);
     // Monster mayhem drives a cartoon tank instead: hull, then barrels (they recoil and multiply with the
     // blaster level), then the turret on top. Art is PX_PER_UNIT px per vehicle unit.
     const u = (px: number) => px / PX_PER_UNIT;
@@ -649,18 +644,6 @@ export class RunScene extends Phaser.Scene {
     this.keepLabelsUpright(this.camRot);
   }
 
-  /** Replay the saved best run in step with this race's clock (samples every SAMPLE_SEC, from just after Go!). */
-  private drawGhost() {
-    const r = this.state.quest.race, p = this.ghostPath;
-    const k = r && p ? r.raceSec / SAMPLE_SEC - 1 : -1, i = Math.floor(k);
-    const show = !!r && !!p && r.countdown === 0 && i >= 0 && 2 * (i + 1) + 1 < p.length;
-    this.ghost.setVisible(show);
-    if (!show || !p) return;
-    const f = k - i, ax = p[2 * i], ay = p[2 * i + 1], bx = p[2 * i + 2], by = p[2 * i + 3];
-    this.ghost.setPosition(ax + (bx - ax) * f, ay + (by - ay) * f);
-    if (Math.hypot(bx - ax, by - ay) > 0.05) this.ghost.setRotation(Math.atan2(by - ay, bx - ax));
-  }
-
   /** The pup, drawn only within SEE_M (otherwise you hunt by woofs), facing its way, hopping by mood. */
   private drawPup(t: number) {
     const p = this.state.quest.pup, v = this.state.vehicle.pos;
@@ -835,7 +818,6 @@ export class RunScene extends Phaser.Scene {
     }
     this.drawTaxi(t);
     this.drawPup(t);
-    this.drawGhost();
     for (const ev of s.chaos) {
       if (!ev.active) continue;
       for (const o of ev.obstacles) {
@@ -1540,7 +1522,7 @@ export class RunScene extends Phaser.Scene {
       lines = [...res.lines, STRINGS.raidBest(fmtTime(rec.best)), ...(rec.isNewBest ? [STRINGS.newBest] : []), STRINGS.raidUnlocked(rec.level)];
     }
     if (q.kind === 'race' && q.race && res.success) {
-      const rec = recordRace(ctx.save, ctx.city.id, q.race.course, q.race.raceSec, q.race.path);
+      const rec = recordRace(ctx.save, ctx.city.id, q.race.course, q.race.raceSec);
       ctx.save = rec.save;
       lines = [...res.lines, STRINGS.raceBest(fmtTime(rec.best)), ...(rec.isNewBest ? [STRINGS.newBest] : [])];
       if (rec.isNewBest) coins += NEW_BEST_COINS;

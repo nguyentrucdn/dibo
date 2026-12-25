@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { QUESTS } from '../../../src/game/quests';
-import { raceCourse, courseKey, targetFor, fmtTime, RACE_CAP_SEC, GATE_M, SAMPLE_SEC, MAX_SAMPLES, COUNTDOWN_SEC } from '../../../src/game/quests/race';
+import { raceCourse, courseKey, targetFor, fmtTime, RACE_CAP_SEC, GATE_M, COUNTDOWN_SEC } from '../../../src/game/quests/race';
 import { roadGraph, nearestNode, flowFieldTo } from '../../../src/game/quests/roadGraph';
 import { createSpatialIndex, surfaceAt } from '../../../src/map/spatial';
 import type { MapData, Vec2 } from '../../../src/map/types';
@@ -26,7 +26,7 @@ const go = (q: QuestState) => tick(q, COUNTDOWN_SEC + 1 / 60);
 
 describe('Street race quest', () => {
   it('constants', () => {
-    expect([RACE_CAP_SEC, GATE_M, SAMPLE_SEC, MAX_SAMPLES, COUNTDOWN_SEC]).toEqual([300, 12, 0.1, 3000, 3]);
+    expect([RACE_CAP_SEC, GATE_M, COUNTDOWN_SEC]).toEqual([300, 12, 3]);
     expect(targetFor(1234)).toBe(140);              // 1234 / 9 = 137.1 → up to the next 5 s
     expect(fmtTime(75.4)).toBe('1:15'); expect(fmtTime(9)).toBe('0:09');
   });
@@ -83,14 +83,6 @@ describe('Street race quest', () => {
     }
     expect(q.over).toBe('complete');
     expect(q.race!.next).toBe(n);
-  });
-  it('the path samples your position every 0.1 s (rounded to 0.1 m), at most 3000 samples', () => {
-    const q = R.start(henv, 1).quest; go(q);
-    tick(q, 1, { x: 1.234, y: -5.678 });
-    expect(q.race!.path.length / 2).toBeGreaterThanOrEqual(9); expect(q.race!.path.length / 2).toBeLessThanOrEqual(11);
-    expect(q.race!.path.slice(0, 2)).toEqual([1.2, -5.7]);
-    tick(q, 330);
-    expect(q.race!.path.length / 2).toBeLessThanOrEqual(MAX_SAMPLES);
   });
   it('5 minutes without finishing ends the race: no stars, no coins', () => {
     const q = R.start(henv, 1).quest; go(q);

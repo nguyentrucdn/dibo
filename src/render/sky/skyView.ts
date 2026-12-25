@@ -22,6 +22,7 @@ import { MAP_COLORS } from '../mapStyle';
 import { monsterColor } from '../monsterArt';
 import { Aircraft, freeAircraft } from './aircraft';
 import { Pool, Puffs, picture } from './bits';
+import { BOLT, boltShape } from '../fight/boltArt';
 import { alongStreet, driveAlong, facing, fillLots, inTown, lanesOf, type Square } from './cityMesh';
 import { FLY_M, buildingMeshes, type Green, type Mesh } from './houses';
 import { MONSTER_LOOKS, Monster3D, freeMonsters, partsOf } from './monsters3d';
@@ -53,6 +54,8 @@ const pointer = (v: Vec2, heading: number) => Math.abs(wrap(Math.atan2(v.y, v.x)
 type Car = { key: string; pts: Vec2[]; len: number; at: number; speed: number; color: number; lane: number; kind: 'car' | 'bike' | 'walk' };
 type Shown = { model: Model; last: Vec2; dir: number };
 
+/** A cone 1 m long from the origin back along -x, where it comes to a point. */
+const TAIL = new THREE.ConeGeometry(1, 1, 8, 1, true).rotateZ(Math.PI / 2).translate(-0.5, 0, 0);
 /** The 3D picture of a 3D Survival run. It only reads the run's state; what happens is decided by the game's rules. */
 export class SkyView {
   private gl: THREE.WebGLRenderer;
@@ -88,6 +91,9 @@ export class SkyView {
   private balls = new Pool(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshBasicMaterial(), 400);
   private beams = new Pool(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.82, depthWrite: false }), 200);
   private faint = new Pool(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.28, depthWrite: false }), 80);
+  /** Your bolts' tails: long cones, their point at the back; one solid, one of light inside it. */
+  private tails = new Pool(TAIL, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.32, depthWrite: false }), 200);
+  private trails = new Pool(TAIL, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }), 200);
   private rings = new Pool(new THREE.RingGeometry(0.86, 1, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false }), 80);
   private domes = new Pool(new THREE.IcosahedronGeometry(1, 3), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.16, depthWrite: false }), 20);
   private glow = new Puffs(700, true);
@@ -127,7 +133,7 @@ export class SkyView {
     this.reticle = new THREE.Sprite(new THREE.SpriteMaterial({ depthTest: false, transparent: true, map: picture(128, 128, c => { c.lineWidth = 9; c.strokeStyle = '#ffffff'; for (let i = 0; i < 4; i++) { c.beginPath(); c.arc(64, 64, 50, i * Math.PI / 2 + 0.35, (i + 1) * Math.PI / 2 - 0.35); c.stroke(); } c.fillStyle = '#ffffff'; c.beginPath(); c.arc(64, 64, 6, 0, 7); c.fill(); }) }));
     this.reticle.renderOrder = 9;
     this.decoy.visible = false;
-    this.scene.add(this.me, this.decoy, this.shadow, this.shield, this.reticle, this.balls.mesh, this.beams.mesh, this.faint.mesh, this.rings.mesh, this.domes.mesh, this.carPool.mesh, this.bikePool.mesh, this.walkPool.mesh, this.chunkPool.mesh, this.smoke.points, this.glow.points);
+    this.scene.add(this.me, this.decoy, this.shadow, this.shield, this.reticle, this.balls.mesh, this.beams.mesh, this.faint.mesh, this.tails.mesh, this.trails.mesh, this.rings.mesh, this.domes.mesh, this.carPool.mesh, this.bikePool.mesh, this.walkPool.mesh, this.chunkPool.mesh, this.smoke.points, this.glow.points);
     this.addClouds();
     if (style.hills) this.scene.add((this.range = hills(light, ...style.hills)));
     if (place.sights.length) { this.sights = new Sights(place.sights, place.center, light); this.scene.add(this.sights.root); }
@@ -274,7 +280,7 @@ export class SkyView {
   frame(run: RunState, dt: number, realDt: number) {
     this.t += dt; this.time.value = this.t;
     const q = run.quest, v = run.vehicle, f = q.enemies!, a = q.arsenal!, ab = q.abilities;
-    for (const p of [this.balls, this.beams, this.faint, this.rings, this.domes, this.carPool, this.bikePool, this.walkPool, this.chunkPool]) p.clear();
+    for (const p of [this.balls, this.beams, this.faint, this.tails, this.trails, this.rings, this.domes, this.carPool, this.bikePool, this.walkPool, this.chunkPool]) p.clear();
     this.fly(run, dt, realDt);
     const target = this.target(run);
     this.showMachines(f.enemies, v.pos, dt, a);
@@ -291,7 +297,7 @@ export class SkyView {
     }
     for (const s of a.shots) {
       const p = this.path(s, () => ({ y0: FLY_M - 0.6, y1: target ? target.y : TOWER_M * 0.6, m: target ? Math.max(8, target.m) : AIM_M }));
-      this.dart(s.pos, this.yAt(p, s.flownM ?? 0), Math.atan2(s.dir.y, s.dir.x), s.big ? 4 : 3, s.big ? 0.65 : 0.45, 0x64dd17);
+      this.comet(s.pos, this.yAt(p, s.flownM ?? 0), Math.atan2(s.dir.y, s.dir.x), s.big ? 4 : Math.min(3, a.gun));
     }
     for (const m of a.missileList) { const y = this.follow(m, m.pos, target ? target.y : TOWER_M, 60); this.dart(m.pos, y, Math.atan2(m.dir.y, m.dir.x), 3.4, 0.7, 0xff6d00); this.puffTrail(m.pos, y); }
     for (const r of f.rockets) { const y = this.follow(r, r.pos, FLY_M, 45, TOWER_M + 2); this.dart(r.pos, y, r.dir, 3.6, 0.8, 0xd50000); this.puffTrail(r.pos, y); }
@@ -318,7 +324,7 @@ export class SkyView {
     for (const w of this.waves) { const k = w.age / w.sec; this.ring(w.x, w.y, w.z, w.r * (1 - (1 - k) ** 2), w.color); }
     this.arcs = this.arcs.filter(x => (x.age += dt) < 0.18);
     for (const x of this.arcs) for (let i = 0; i + 1 < x.pts.length; i++) this.bolt(x.pts[i], i ? TOWER_M + 3 : FLY_M, x.pts[i + 1], this.aimY(run, x.pts[i + 1]));
-    for (const p of [this.balls, this.beams, this.faint, this.rings, this.domes, this.carPool, this.bikePool, this.walkPool, this.chunkPool]) p.done();
+    for (const p of [this.balls, this.beams, this.faint, this.tails, this.trails, this.rings, this.domes, this.carPool, this.bikePool, this.walkPool, this.chunkPool]) p.done();
     this.glow.step(dt); this.smoke.step(dt);
     this.gl.render(this.scene, this.cam);
   }
@@ -538,6 +544,18 @@ export class SkyView {
     this.balls.add(this.m4.compose(this.v.set(p.x, y, p.y), this.q, this.s.set(len / 2, r, r)), c);
     this.balls.add(this.m4.compose(this.v, this.q, this.s.set(len / 2.1, r * 0.5, r * 1.25)), 0xffffff);
     this.glow.flash(p.x, y, p.y, r * 7, c, 0.75);
+  }
+  /** One of your bolts: a ruby gem with a white heart, a tail that thins out behind it, and a glint. */
+  private comet(p: Vec2, y: number, dir: number, level: number) {
+    const { r, tail } = boltShape(level), k = 0.42, w = r * k, len = tail[tail.length - 1].to * 0.62, x = Math.cos(dir), z = Math.sin(dir);
+    this.q.setFromAxisAngle(UP, -dir);
+    this.balls.add(this.m4.compose(this.v.set(p.x, y, p.y), this.q, this.s.set(w * 2.6, w, w)), BOLT.body);
+    // (You mostly see them from behind, so the light reaches back out of the gem.)
+    this.balls.add(this.m4.compose(this.v.set(p.x - x * w * 1.2, y, p.y - z * w * 1.2), this.q, this.s.set(w * 2, w * 0.74, w * 0.74)), BOLT.light);
+    this.balls.add(this.m4.compose(this.v.set(p.x - x * w * 2.2, y, p.y - z * w * 2.2), this.q, this.s.set(w * 1.5, w * 0.48, w * 0.48)), BOLT.core);
+    this.v.set(p.x, y, p.y); this.tails.add(this.m4.compose(this.v, this.q, this.s.set(len, w * 0.9, w * 0.9)), BOLT.tail); this.trails.add(this.m4.compose(this.v, this.q, this.s.set(len * 0.8, w * 0.5, w * 0.5)), BOLT.light);
+    this.glow.flash(p.x, y, p.y, w * 6.5, BOLT.tail, 0.5);
+    if (!this.light) this.glow.flash(p.x - x * w * 2.4, y, p.y - z * w * 2.4, w * (2.6 + 0.9 * Math.sin(this.t * 24 + p.x)), BOLT.core, 0.75);
   }
   private ring(x: number, y: number, z: number, r: number, c: number, tilt = 0) { this.rings.add(this.m4.compose(this.v.set(x, y, z), this.q.setFromAxisAngle(X, tilt), this.s.setScalar(Math.max(0.01, r))), c); }
   private dome(p: Vec2, y: number, r: number, c: number) { this.domes.add(this.m4.compose(this.v.set(p.x, y, p.y), this.q.identity(), this.s.setScalar(r)), c); }

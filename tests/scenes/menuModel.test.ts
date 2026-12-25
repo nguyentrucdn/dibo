@@ -46,7 +46,7 @@ describe('records', () => {
       explored: { 'hanoi-old-quarter': 15.4 },
       survivalBest: { 'hanoi-old-quarter': 125 }, survivalHigh: { 'hanoi-old-quarter': 4560 },
       bestChain: { 'da-lat': 7 },
-      raceBest: { 'hanoi-old-quarter': { timeSec: 63.2, path: [], course: 'c' } },
+      raceBest: { 'hanoi-old-quarter': { timeSec: 63.2, course: 'c' } },
     };
     const rows = recordRows(s, name);
     const text = rows.map(r => `${r.label}|${r.value}`).join('\n');

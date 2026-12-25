@@ -21,7 +21,7 @@ A casual browser game: deliver food, race and fight cartoon monsters on the real
 - **Destroy the HQ**: take out the outposts, then blow up the headquarters.
 
 **Challenges**
-- **Street race**: race through the gates and beat your own ghost.
+- **Street race**: race through the gates and beat your best time.
 - **Runaway pup**: follow the woofs and catch three pups.
 
 **Travel the world**: beat 5 levels in a city, then fly on to the next.

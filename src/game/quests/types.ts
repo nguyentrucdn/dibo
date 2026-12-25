@@ -63,9 +63,9 @@ export type PupState = {
   hint: 'warmer' | 'colder' | 'same'; hintClock: number; lastDist: number;
 };
 
-/** Street race: gates in order, a 3 s countdown, real race time, and your path for the ghost. */
+/** Street race: gates in order, a 3 s countdown, and real race time. */
 export type RaceState = {
-  gates: Vec2[]; next: number; countdown: number; raceSec: number; path: number[]; sampleClock: number;
+  gates: Vec2[]; next: number; countdown: number; raceSec: number;
   course: string; targetSec: number; bestSec?: number;
 };
 

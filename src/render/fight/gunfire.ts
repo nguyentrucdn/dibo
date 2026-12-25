@@ -1,6 +1,7 @@
 import type Phaser from 'phaser';
 import type { Vec2 } from '../../map/types';
 import type { Effects } from '../effects';
+import { BOLT, drawBolt } from './boltArt';
 import { disc } from './disc';
 import { FX, pushCapped } from './fxRules';
 
@@ -26,7 +27,7 @@ export class Gunfire {
   /** You fired: `p` is the barrel's tip. `cases`: this vehicle throws out brass. */
   muzzle(p: Vec2, dir: number, level: number, cases: boolean): void {
     pushCapped(this.flashes, { p: { ...p }, dir, level, age: 0 }, 6);
-    this.fx.muzzle(p, dir, 0x76ff03);
+    this.fx.muzzle(p, dir, BOLT.tail);
     if (!cases || this.fx.light) return;
     // Out to the right of the breech, a little back.
     const side = dir + Math.PI / 2 + (Math.random() - 0.5) * 0.5, sp = 9 + Math.random() * 5;
@@ -36,38 +37,16 @@ export class Gunfire {
     }, FX.maxCases);
   }
 
-  /** Goo meeting a wall: drops thrown back the way it came, and a mark that fades. */
+  /** A bolt meeting a wall: sparks thrown back the way it came, and a mark that fades. */
   splash(p: Vec2, dir: number): void {
-    this.fx.spray(p, dir + Math.PI, 0x9ccc65, 7);
-    this.fx.shockwave(p, 3.5, 0x9cff57, 0.8);
+    this.fx.spray(p, dir + Math.PI, BOLT.body, 7);
+    this.fx.shockwave(p, 3.5, BOLT.light, 0.8);
     pushCapped(this.dots, { p: { ...p }, r: 0.9 + Math.random() * 0.6, age: 0 }, FX.maxMarks);
   }
 
-  /** Bolts in flight: a solid body on `g` (glow alone washes out on the pale map), and light on `glow`. A shot's own `power` sets its look unless `level` is given. */
+  /** Bolts in flight (see `drawBolt`): bodies on `g`, light on `glow`. A shot's own `power` sets its look unless `level` is given. */
   drawShots(g: Phaser.GameObjects.Graphics, glow: Phaser.GameObjects.Graphics, t: number, shots: readonly { pos: Vec2; dir?: Vec2; power?: number }[], level?: number): void {
-    shots.forEach((s, i) => {
-      const lv = Math.max(1, Math.min(4, level ?? s.power ?? 1)), { x, y } = s.pos, d = s.dir ?? { x: 0, y: 0 }, n = { x: -d.y, y: d.x };
-      const r = lv === 4 ? 2.1 : 1.45, len = lv === 1 ? 4 : lv === 2 ? 6 : 7;
-      const tail = [{ x: x + n.x * r * 0.8, y: y + n.y * r * 0.8 }, { x: x - d.x * len, y: y - d.y * len }, { x: x - n.x * r * 0.8, y: y - n.y * r * 0.8 }];
-      disc(g.fillStyle(0x1b5e20, 0.9).fillPoints(tail, true), x, y, r + 0.35);
-      disc(disc(g.fillStyle(0x64dd17, 1), x, y, r).fillStyle(0xf4ffd6, 1), x + d.x * 0.3, y + d.y * 0.3, r * 0.5);
-      disc(glow.fillStyle(0x76ff03, 0.3), x, y, r * (lv >= 2 ? 1.9 : 1.5));
-      glow.lineStyle(r * 0.9, 0x64dd17, lv === 1 ? 0.7 : 0.9).lineBetween(x, y, x - d.x * len, y - d.y * len);
-      if (lv >= 2) glow.lineStyle(r * 0.35, 0xe6ffcc, 0.9).lineBetween(x, y, x - d.x * len * 0.7, y - d.y * len * 0.7);
-      if (lv >= 3 && !this.fx.light) {
-        // Sparks shaken off along the trail.
-        for (let k = 0; k < 3; k++) {
-          const back = (0.3 + 0.25 * k) * len, off = Math.sin(t * 50 + i * 2 + k * 2.1) * 1.4;
-          disc(glow.fillStyle(0xccff90, 0.9), x - d.x * back + n.x * off, y - d.y * back + n.y * off, 0.32);
-        }
-      }
-      if (lv === 4) {
-        // A crackling edge.
-        const pts = Array.from({ length: 7 }, (_, k) => { const back = (k / 6) * len, off = (k % 2 ? 1 : -1) * (0.7 + 0.5 * Math.sin(t * 60 + k + i)); return { x: x - d.x * back + n.x * off, y: y - d.y * back + n.y * off }; });
-        glow.lineStyle(0.35, 0xffffff, 0.9).strokePoints(pts, false);
-      }
-      disc(glow.fillStyle(0xf1ffe0, 1), x, y, r * 0.5);
-    });
+    shots.forEach((s, i) => drawBolt(g, glow, t, s.pos, s.dir ?? { x: 1, y: 0 }, level ?? s.power ?? 1, i, this.fx.light));
   }
 
   update(dt: number): void {

@@ -104,7 +104,7 @@ export const STRINGS = {
   woof: 'Woof!',
   pupTitle: 'Pup patrol',
   questRace: 'Street race',
-  questRaceBlurb: 'Race through the gates and beat your own ghost.',
+  questRaceBlurb: 'Race through the gates and beat your best time.',
   raceTask: (n: number, of: number) => `Gate ${n}/${of}`,
   raceGo: 'Go!',
   raceBadge: (target: string, best?: string) => (best ? `🏁 Best ${best}` : `🎯 Target ${target}`),

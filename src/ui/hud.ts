@@ -1,3 +1,4 @@
+import { ARROW_R, ARROW_TIP, labelAt } from './arrowLabel';
 import Phaser from 'phaser';
 import type { RunState } from '../game/run';
 import { QUESTS } from '../game/quests';
@@ -423,20 +424,20 @@ export class HudScene extends Phaser.Scene {
 
   /** Goal arrows orbiting the scooter: one per active stop (batch shows its drop numbers). */
   private drawArrows(scooterScreen: { x: number; y: number }, arrows: HudArrow[]) {
-    const r = 66;
+    const r = ARROW_R;
     this.arrow.clear();
     this.dists.forEach(t => t.setVisible(false));
     arrows.forEach((a, i) => {
       const ax = scooterScreen.x + Math.cos(a.angle) * r, ay = scooterScreen.y + Math.sin(a.angle) * r;
       const tip = (o: number, d: number) => ({ x: ax + Math.cos(a.angle + o) * d, y: ay + Math.sin(a.angle + o) * d });
-      const p1 = tip(0, 14), p2 = tip(2.5, 11), p3 = tip(-2.5, 11);
+      const p1 = tip(0, ARROW_TIP), p2 = tip(2.5, 11), p3 = tip(-2.5, 11);
       const color = a.role === 'pickup' ? 0x2e7d32 : a.role === 'woof' || a.role === 'pup' ? 0xf57f17 : a.role === 'upgrade' ? 0x1565c0 : a.role === 'boss' || a.role === 'hq' ? 0xb71c1c : a.role === 'outpost' ? 0xe65100 : a.role === 'friend' ? 0x1565c0 : 0xd81b60;
       this.arrow.fillStyle(color, 0.95).lineStyle(2, 0xffffff, 1).fillTriangle(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y).strokeTriangle(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
       const label = this.dists[i].setVisible(true).setText(a.role === 'friend' ? `${a.name} ${Math.round(a.distM)} m` : a.role === 'outpost' ? `📡 ${Math.round(a.distM)} m` : a.role === 'hq' ? `🎯 ${Math.round(a.distM)} m` : a.role === 'boss' ? `💀 ${Math.round(a.distM)} m` : a.role === 'upgrade' ? `🔧 ${Math.round(a.distM)} m` : a.role === 'woof' ? `🐶 ~${Math.round(a.distM)} m` : a.role === 'pup' ? `🐶 ${Math.round(a.distM)} m` : a.num ? `${a.num} · ${Math.round(a.distM)} m` : `${Math.round(a.distM)} m`);
       // Push the label outward until it no longer overlaps an earlier one (arrows can point the same way).
       for (let push = 0; push < 6; push++) {
-        const lr = r + 24 + push * 18;
-        label.setPosition(scooterScreen.x + Math.cos(a.angle) * lr, scooterScreen.y + Math.sin(a.angle) * lr);
+        const at = labelAt(scooterScreen, a.angle, label.width, label.height, this.scale.width, push * 18);
+        label.setPosition(at.x, at.y);
         const b = label.getBounds();
         if (!this.dists.slice(0, i).some(o => Phaser.Geom.Intersects.RectangleToRectangle(b, o.getBounds()))) break;
       }

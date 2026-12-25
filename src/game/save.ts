@@ -13,7 +13,7 @@ export type SaveData = {
   places?: SavedPlace[];
   /** Longest combo chain per city/place. */
   bestChain?: Record<string, number>;
-  /** Best street-race run per city/place: time, the path for the ghost, and which course it was on. */
+  /** Best street-race run per city/place: time, and which course it was on. */
   raceBest?: Record<string, RaceRecord>;
   /** Longest Survival run per city/place, seconds. */
   survivalBest?: Record<string, number>;
@@ -31,7 +31,7 @@ export type SaveData = {
   /** Travel the world: the trip in progress. */
   travel?: TravelSave;
 };
-export type RaceRecord = { timeSec: number; path: number[]; course: string };
+export type RaceRecord = { timeSec: number; course: string };
 export type SavedPlace = { id: string; name: string; lat: number; lon: number };
 
 export const SAVE_KEY = 'dibo.save';
@@ -66,8 +66,7 @@ export function loadSave(storage: Storage): SaveData {
 const isRaceRecord = (r: unknown): r is RaceRecord => {
   if (typeof r !== 'object' || r === null) return false;
   const x = r as Record<string, unknown>;
-  return typeof x.timeSec === 'number' && Number.isFinite(x.timeSec) && typeof x.course === 'string' &&
-    Array.isArray(x.path) && x.path.every(n => typeof n === 'number' && Number.isFinite(n));
+  return typeof x.timeSec === 'number' && Number.isFinite(x.timeSec) && typeof x.course === 'string';
 };
 
 /** A broken trip is dropped on its own, like a bad race record. */
@@ -91,7 +90,8 @@ function cleanRaceBest(s: SaveData): SaveData {
   if (rb === undefined) return s;
   const { raceBest: _drop, ...rest } = s;
   if (typeof rb !== 'object' || rb === null || Array.isArray(rb)) return rest;
-  const kept = Object.fromEntries(Object.entries(rb).filter(([, r]) => isRaceRecord(r)));
+  // (Older records also hold the path driven, which nothing uses any more.)
+  const kept = Object.fromEntries(Object.entries(rb).filter(([, r]) => isRaceRecord(r)).map(([id, r]) => [id, { timeSec: r.timeSec, course: r.course }]));
   return { ...rest, raceBest: kept };
 }
 
@@ -109,16 +109,16 @@ export function recordRaid(s: SaveData, cityId: string, sec: number): { save: Sa
 }
 
 /** Your best run on this exact course, or null (none yet, or it was on an older version of the course). */
-export function bestRaceFor(s: SaveData, cityId: string, course: string): { timeSec: number; path: number[] } | null {
+export function bestRaceFor(s: SaveData, cityId: string, course: string): { timeSec: number } | null {
   const r = s.raceBest?.[cityId];
-  return r && r.course === course ? { timeSec: r.timeSec, path: r.path } : null;
+  return r && r.course === course ? { timeSec: r.timeSec } : null;
 }
 
 /** Keep a finished race if it's the first, faster, or the old record was on a different course. */
-export function recordRace(s: SaveData, cityId: string, course: string, timeSec: number, path: number[]): { save: SaveData; best: number; isNewBest: boolean } {
+export function recordRace(s: SaveData, cityId: string, course: string, timeSec: number): { save: SaveData; best: number; isNewBest: boolean } {
   const prev = bestRaceFor(s, cityId, course);
   if (prev && timeSec >= prev.timeSec) return { save: s, best: prev.timeSec, isNewBest: false };
-  return { save: { ...s, raceBest: { ...s.raceBest, [cityId]: { timeSec, path, course } } }, best: timeSec, isNewBest: true };
+  return { save: { ...s, raceBest: { ...s.raceBest, [cityId]: { timeSec, course } } }, best: timeSec, isNewBest: true };
 }
 
 export function writeSave(storage: Storage, s: SaveData): void {

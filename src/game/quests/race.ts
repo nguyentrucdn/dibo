@@ -7,8 +7,8 @@ import { dist } from './common';
 import { flowFieldTo, roadGraph } from './roadGraph';
 import type { QuestDef, QuestState, Stop } from './types';
 
-/** Street race: a fixed course of gates per map; race the clock (and your ghost). */
-export const RACE_CAP_SEC = 300, GATE_M = 12, SAMPLE_SEC = 0.1, MAX_SAMPLES = 3000, COUNTDOWN_SEC = 3;
+/** Street race: a fixed course of gates per map; race the clock. */
+export const RACE_CAP_SEC = 300, GATE_M = 12, COUNTDOWN_SEC = 3;
 const GATE_MIN_M = 150, GATE_MAX_M = 300, MAX_GATES = 8, MIN_GATES = 3, COURSE_M = 2000, SPREAD_M = 40;
 const PAR_SPEED = 9, GO_SEC = 1, BASE_COINS = 20, STAR_COINS = 10;
 /** Added by the scene when a finish beats the saved best (the first finish counts). */
@@ -73,7 +73,7 @@ export const race: QuestDef = {
       kind: 'race', stops, timeLeftSec: RACE_CAP_SEC, totalTimeSec: RACE_CAP_SEC, over: false,
       seed: Math.floor(createRng(seed)() * 2 ** 32) >>> 0, counters: {},
       race: {
-        gates: course.gates.map(p => ({ ...p })), next: 0, countdown: COUNTDOWN_SEC, raceSec: 0, path: [], sampleClock: 0,
+        gates: course.gates.map(p => ({ ...p })), next: 0, countdown: COUNTDOWN_SEC, raceSec: 0,
         course: courseKey([course.start, ...course.gates]), targetSec: targetFor(course.lengthM),
       },
     };
@@ -89,15 +89,10 @@ export const race: QuestDef = {
     else q.over = 'complete';
     return {};
   },
-  tick(q, dt, _env, { pos }) {
+  tick(q, dt) {
     const r = q.race!;
     if (r.countdown > 0) { r.countdown = Math.max(0, r.countdown - dt); return; }
     r.raceSec += dt;
-    r.sampleClock += dt;
-    if (r.sampleClock >= SAMPLE_SEC - EPS) {
-      r.sampleClock -= SAMPLE_SEC;
-      if (r.path.length / 2 < MAX_SAMPLES) r.path.push(Math.round(pos.x * 10) / 10, Math.round(pos.y * 10) / 10);
-    }
     if (r.raceSec >= RACE_CAP_SEC) q.over = 'timeout';
   },
   result(q) {
