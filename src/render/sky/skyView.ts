@@ -43,7 +43,7 @@ const FINE_M = 70, SMALL_M = 110;
 const CAR_COLORS = [0xe53935, 0xfdd835, 0xeceff1, 0x1e88e5, 0x43a047, 0xfb8c00, 0x37474f];
 /** Camera: how far behind and above you, and the point ahead it looks at. */
 const CAM = { back: 24, up: 12.5, ahead: 60, down: 4 };
-const AIM_M = 60, AIM_RAD = 0.16;
+const AIM_RAD = 0.16;
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 /** How big each monster is drawn, times its size in the rules (3 if not here): the winged ones are mostly wings. */
 const HEFT: Partial<Record<MonsterKind, number>> = { dragon: 2.3, phoenix: 2.3, gargoyle: 2.7, bat: 2.7, jelly: 2.8 };
@@ -296,7 +296,7 @@ export class SkyView {
       this.dart(b.pos, y, Math.atan2(b.vel.y, b.vel.x), len, b.kind === 'pellet' ? 0.8 : 0.6, c);
     }
     for (const s of a.shots) {
-      const p = this.path(s, () => ({ y0: FLY_M - 0.6, y1: target ? target.y : TOWER_M * 0.6, m: target ? Math.max(8, target.m) : AIM_M }));
+      const p = this.path(s, () => ({ y0: FLY_M - 0.6, y1: target ? target.y : TOWER_M * 0.6, m: target ? Math.max(8, target.m) : tierDef(a).rangeM }));
       this.comet(s.pos, this.yAt(p, s.flownM ?? 0), Math.atan2(s.dir.y, s.dir.x), s.big ? 4 : Math.min(3, a.gun));
     }
     for (const m of a.missileList) { const y = this.follow(m, m.pos, target ? target.y : TOWER_M, 60); this.dart(m.pos, y, Math.atan2(m.dir.y, m.dir.x), 3.4, 0.7, 0xff6d00); this.puffTrail(m.pos, y); }
@@ -395,9 +395,10 @@ export class SkyView {
   /** What your gun is pointing at: the nearest one almost straight ahead, in range. */
   private target(run: RunState): { pos: Vec2; y: number; m: number } | null {
     const v = run.vehicle, a = run.quest.arsenal!; let best: { pos: Vec2; y: number; m: number } | null = null;
+    const reach = tierDef(a).rangeM + 3;
     const see = (pos: Vec2, y: number, r: number) => {
       const d = { x: pos.x - v.pos.x, y: pos.y - v.pos.y }, m = Math.hypot(d.x, d.y);
-      if (m > AIM_M + 3 || m < 1 || pointer(d, v.heading) > Math.max(AIM_RAD, Math.atan(r / m)) || (best && best.m < m)) return;
+      if (m > reach || m < 1 || pointer(d, v.heading) > Math.max(AIM_RAD, Math.atan(r / m)) || (best && best.m < m)) return;
       best = { pos, y, m };
     };
     for (const e of run.quest.enemies!.enemies) see(e.pos, muzzleY(e.kind, FLY_M), isBig(e) ? 6 : 3);

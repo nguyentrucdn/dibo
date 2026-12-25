@@ -92,13 +92,15 @@ function nearest(a: Arsenal, f: EnemyField, p: Vec2, maxM: number, solid: (p: Ve
   return all.find(t => aloft(a) || (t.e && highUp(t.e)) || open(p, t.pos, solid)) ?? null;
 }
 
+/** How far the Tesla reaches (m) on the ride you have. */
+export const teslaRange = (a: Parameters<typeof tierDef>[0]): number => (WEAPON.tesla.rangeM * tierDef(a).rangeM) / 60;
 /** Lightning to the nearest in front, then from one to the next. */
 function tesla(a: Arsenal, f: EnemyField, ctx: ArsCtx, solid: (p: Vec2) => boolean) {
   if (a.fireCd > 0) return;
   const T = WEAPON.tesla, tip = { x: ctx.pos.x + Math.cos(ctx.heading) * MUZZLE_M, y: ctx.pos.y + Math.sin(ctx.heading) * MUZZLE_M }, chain: Target[] = [];
   a.fireCd = T.everySec;
   const ahead = (t: Target) => { const d = Math.atan2(t.pos.y - ctx.pos.y, t.pos.x - ctx.pos.x) - ctx.heading; return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))) <= T.coneRad; };
-  let t = nearest(a, f, ctx.pos, T.rangeM, solid, ahead);
+  let t = nearest(a, f, ctx.pos, teslaRange(a), solid, ahead);
   while (t) {
     chain.push(t);
     if (chain.length > T.jumps) break;

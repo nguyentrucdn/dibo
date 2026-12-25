@@ -13,11 +13,11 @@ describe('arsenal: ladder, items and boosts', () => {
     expect(a.missiles).toBe(0); expect(a.bombs).toBe(0); expect(a.special).toBe('missiles'); expect(a.streetIn).toBe(20);
   });
   it('tiers match the table', () => {
-    expect(SURVIVAL_TIERS.ifv).toEqual({ name: 'IFV', article: 'an', hearts: 6, speed: 0.9, power: 2, fireMul: 0.7, crushTier: 0 });
+    expect(SURVIVAL_TIERS.ifv).toEqual({ name: 'IFV', article: 'an', hearts: 6, speed: 0.9, power: 2, fireMul: 0.7, rangeM: 65, crushTier: 0 });
     expect(SURVIVAL_TIERS.mbt.hearts).toBe(9); expect(SURVIVAL_TIERS.mbt.crushTier).toBe(1);
-    expect(SURVIVAL_TIERS.scooter).toEqual({ name: 'Scooter', article: 'a', hearts: 3, speed: 1.25, power: 1, fireMul: 0.8, crushTier: 0 });
-    expect(SURVIVAL_TIERS.car).toEqual({ name: 'Car', article: 'a', hearts: 4, speed: 1.15, power: 1, fireMul: 1, crushTier: 0 });
-    expect(SURVIVAL_TIERS.mbt).toEqual({ name: 'MBT', article: 'an', hearts: 9, speed: 0.7, power: 3, fireMul: 1.4, crushTier: 1 });
+    expect(SURVIVAL_TIERS.scooter).toEqual({ name: 'Scooter', article: 'a', hearts: 3, speed: 1.25, power: 1, fireMul: 0.8, rangeM: 55, crushTier: 0 });
+    expect(SURVIVAL_TIERS.car).toEqual({ name: 'Car', article: 'a', hearts: 4, speed: 1.15, power: 1, fireMul: 1, rangeM: 60, crushTier: 0 });
+    expect(SURVIVAL_TIERS.mbt).toEqual({ name: 'MBT', article: 'an', hearts: 9, speed: 0.7, power: 3, fireMul: 1.4, rangeM: 75, crushTier: 1 });
   });
   it('upgrade item moves up a tier with full hearts', () => {
     const a = newArsenal(1); a.hearts = 1;

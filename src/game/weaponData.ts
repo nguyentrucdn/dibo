@@ -12,7 +12,8 @@ export const WEAPON_KINDS: WeaponKind[] = ['laser', 'tesla', 'drones', 'holes'];
 export const WEAPON = {
   firstSec: 25, againSec: 40, minM: 40, maxM: 110,
   laser: { sec: 12, rangeM: 45, halfW: 0.8, tickSec: 0.12, mul: 1.3 },
-  tesla: { sec: 12, rangeM: 25, coneRad: 1, jumpM: 15, jumps: 3, fade: 0.7, everySec: 0.35, mul: 0.9 },
+  /** `rangeM`: on a ride whose gun shoots 60 m; more or less with others, in proportion. */
+  tesla: { sec: 12, rangeM: 32, coneRad: 1, jumpM: 15, jumps: 3, fade: 0.7, everySec: 0.35, mul: 0.9 },
   drones: { sec: 15, rangeM: 35, orbitM: 9, turn: 2.4, everySec: 0.45, power: 0.5 },
   holes: { most: 3, throwM: 25, flySec: 0.35, r: 18, pullSec: 1.5, pull: 14, eatM: 3, blastR: 12, dmg: 10 },
 };

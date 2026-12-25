@@ -23,35 +23,35 @@ import { clonks, hurtStreetMonster, monsterAt, type StreetCtx, type StreetMonste
  */
 export type TierId = 'scooter' | 'car' | 'ifv' | 'mbt' | 'gunship';
 export const TIERS: TierId[] = ['scooter', 'car', 'ifv', 'mbt', 'gunship'];
-export type TierDef = { name: string; /** 'a' or 'an', for the drop-back banner (an IFV, an MBT). */ article: string; hearts: number; speed: number; power: number; fireMul: number; crushTier: number;
+export type TierDef = { name: string; /** 'a' or 'an', for the drop-back banner (an IFV, an MBT). */ article: string; hearts: number; speed: number; power: number; fireMul: number; /** How far its gun shoots (m); the Tesla goes by it too. */ rangeM: number; crushTier: number;
   /** Glides over water; and over mines and webs too; its dash is a jump that slams down; it shoots plasma balls. */ hovers?: true; skims?: true; stomps?: true; balls?: true;
   /** 3D Survival's aircraft: how it flies, what it can do besides shoot, and where its guns are (m to each side). */ fly?: { speed: number; cruise?: number; turn?: number; accel?: number }; craft?: Craft; guns?: number[]; look?: SkyLook };
 export type SkyLook = 'heli' | 'jet' | 'racer' | 'star' | 'stealth' | 'nova' | 'saucer';
 export const SURVIVAL_TIERS: Record<TierId, TierDef> = {
-  scooter: { name: 'Scooter', article: 'a', hearts: 3, speed: 1.25, power: 1, fireMul: 0.8, crushTier: 0 },
-  car: { name: 'Car', article: 'a', hearts: 4, speed: 1.15, power: 1, fireMul: 1, crushTier: 0 },
-  ifv: { name: 'IFV', article: 'an', hearts: 6, speed: 0.9, power: 2, fireMul: 0.7, crushTier: 0 },
-  mbt: { name: 'MBT', article: 'an', hearts: 9, speed: 0.7, power: 3, fireMul: 1.4, crushTier: 1 },
-  gunship: { name: 'Gunship', article: 'a', hearts: 6, speed: FLIGHT.speed, power: 2, fireMul: 0.6, crushTier: 0 },
+  scooter: { name: 'Scooter', article: 'a', hearts: 3, speed: 1.25, power: 1, fireMul: 0.8, rangeM: 55, crushTier: 0 },
+  car: { name: 'Car', article: 'a', hearts: 4, speed: 1.15, power: 1, fireMul: 1, rangeM: 60, crushTier: 0 },
+  ifv: { name: 'IFV', article: 'an', hearts: 6, speed: 0.9, power: 2, fireMul: 0.7, rangeM: 65, crushTier: 0 },
+  mbt: { name: 'MBT', article: 'an', hearts: 9, speed: 0.7, power: 3, fireMul: 1.4, rangeM: 75, crushTier: 1 },
+  gunship: { name: 'Gunship', article: 'a', hearts: 6, speed: FLIGHT.speed, power: 2, fireMul: 0.6, rangeM: 80, crushTier: 0 },
 };
 
 /** The sci-fi ride you can have instead, on the same step of the ladder. */
 export const SCIFI_TIERS: Partial<Record<TierId, TierDef>> = {
-  car: { name: 'Hoverbike', article: 'a', hearts: 3, speed: 1.4, power: 1, fireMul: 1, crushTier: 0, hovers: true, skims: true },
-  ifv: { name: 'Mech', article: 'a', hearts: 6, speed: 0.75, power: 2, fireMul: 0.7, crushTier: 0, stomps: true },
-  mbt: { name: 'Hover tank', article: 'a', hearts: 9, speed: 0.75, power: 3, fireMul: 1.4, crushTier: 0, hovers: true, balls: true },
-  gunship: { name: 'Starfighter', article: 'a', hearts: 5, speed: CRAFT.star.speed, power: 2, fireMul: 0.9, crushTier: 0 },
+  car: { name: 'Hoverbike', article: 'a', hearts: 3, speed: 1.4, power: 1, fireMul: 1, rangeM: 60, crushTier: 0, hovers: true, skims: true },
+  ifv: { name: 'Mech', article: 'a', hearts: 6, speed: 0.75, power: 2, fireMul: 0.7, rangeM: 65, crushTier: 0, stomps: true },
+  mbt: { name: 'Hover tank', article: 'a', hearts: 9, speed: 0.75, power: 3, fireMul: 1.4, rangeM: 75, crushTier: 0, hovers: true, balls: true },
+  gunship: { name: 'Starfighter', article: 'a', hearts: 5, speed: CRAFT.star.speed, power: 2, fireMul: 0.9, rangeM: 80, crushTier: 0 },
 };
-const air = (look: SkyLook, name: string, hearts: number, power: number, fireMul: number, craft: Craft, guns: number[], fly: NonNullable<TierDef['fly']>): TierDef => ({ look, name, article: 'a', hearts, power, fireMul, craft, guns, fly, speed: fly.speed, crushTier: 0 });
+const air = (look: SkyLook, name: string, hearts: number, power: number, fireMul: number, rangeM: number, craft: Craft, guns: number[], fly: NonNullable<TierDef['fly']>): TierDef => ({ look, name, article: 'a', hearts, power, fireMul, rangeM, craft, guns, fly, speed: fly.speed, crushTier: 0 });
 /**
  * 3D Survival's ladder: a helicopter, then at each step one of two aircraft (the second is the 🌟 disc). The Jet drops
  * bombs through a dash, the Racer turns on the spot, and the Saucer grabs small enemies and throws them.
  */
 export const SKY_RIDES: [TierDef, TierDef?][] = [
-  [air('heli', 'Helicopter', 4, 1, 0.8, 'heli', [0], { speed: 1.2, turn: 0.9, accel: 1.8 })],
-  [air('jet', 'Jet', 4, 1, 0.7, 'jet', [0], { speed: 1.55, cruise: 0.6, turn: 0.7, accel: 2.2 }), air('racer', 'Racer', 4, 1, 0.55, 'star', [0], { speed: 1.35, cruise: 0.45, turn: 1.15, accel: 2.2 })],
-  [air('star', 'Starfighter', 5, 1, 0.8, 'star', [-1.6, 1.6], { speed: 1.5, cruise: 0.6, turn: 0.8, accel: 2 }), air('stealth', 'Stealth wing', 5, 2, 0.75, 'star', [0], { speed: 1.75, cruise: 0.6, turn: 0.8, accel: 2.4 })],
-  [air('nova', 'Nova', 7, 2, 0.75, 'star', [-2, 2], { speed: 1.65, cruise: 0.5, turn: 0.95, accel: 3 }), air('saucer', 'Saucer', 7, 3, 0.7, 'ufo', [0], { speed: 1.4, turn: 2.2, accel: 4 })],
+  [air('heli', 'Helicopter', 4, 1, 0.8, 60, 'heli', [0], { speed: 1.2, turn: 0.9, accel: 1.8 })],
+  [air('jet', 'Jet', 4, 1, 0.7, 65, 'jet', [0], { speed: 1.55, cruise: 0.6, turn: 0.7, accel: 2.2 }), air('racer', 'Racer', 4, 1, 0.55, 65, 'star', [0], { speed: 1.35, cruise: 0.45, turn: 1.15, accel: 2.2 })],
+  [air('star', 'Starfighter', 5, 1, 0.8, 70, 'star', [-1.6, 1.6], { speed: 1.5, cruise: 0.6, turn: 0.8, accel: 2 }), air('stealth', 'Stealth wing', 5, 2, 0.75, 70, 'star', [0], { speed: 1.75, cruise: 0.6, turn: 0.8, accel: 2.4 })],
+  [air('nova', 'Nova', 7, 2, 0.75, 80, 'star', [-2, 2], { speed: 1.65, cruise: 0.5, turn: 0.95, accel: 3 }), air('saucer', 'Saucer', 7, 3, 0.7, 80, 'ufo', [0], { speed: 1.4, turn: 2.2, accel: 4 })],
 ];
 /** Its upgrades come sooner: the first after this long, then the next ones. */
 export const SKY_FIRST_UPGRADE_SEC = 25, SKY_UPGRADE_SEC = 60;
@@ -211,7 +211,7 @@ export const MISSILE_DMG = 6, MISSILE_R = 6, MISSILE_SEEK_M = 80, BOMB_DMG = 8, 
 export const DROP_CHANCE = 0.4;
 /** The Hover tank's plasma balls, next to ordinary goo: how often, how strong, and how far they burst. */
 export const BALL = { speed: 26, every: 2, power: 1.8, r: 5 };
-const SHOT_SPEED = 40, SHOT_RANGE_M = 60, MUZZLE_M = 3, SPREAD = 0.14, HIT_R = 3, CLEAR_M = 3, POOF_SEC = 0.5;
+const SHOT_SPEED = 40, MUZZLE_M = 3, SPREAD = 0.14, HIT_R = 3, CLEAR_M = 3, POOF_SEC = 0.5;
 const MISSILE_SPEED = 50, MISSILE_TURN = 4, MISSILE_RANGE_M = 80;
 
 /** `special`: SPECIAL tapped this frame. `swap`: SPECIAL held long enough to switch the loaded special. */
@@ -315,7 +315,7 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
       const ang = ctx.heading + (i - (n - 1) / 2) * SPREAD, dir = { x: Math.cos(ang), y: Math.sin(ang) };
       // The Starfighter has a gun under each wing.
       for (const o of t.guns ?? (craftOf(a) === 'star' ? [-2.5, 2.5] : [0]))
-        a.shots.push({ pos: { x: ctx.pos.x + dir.x * MUZZLE_M - dir.y * o, y: ctx.pos.y + dir.y * MUZZLE_M + dir.x * o }, dir, leftM: SHOT_RANGE_M, power: t.power * (balls ? BALL.power : 1), big: a.gun >= 4, flownM: 0, ...(balls ? { ball: true as const } : {}) });
+        a.shots.push({ pos: { x: ctx.pos.x + dir.x * MUZZLE_M - dir.y * o, y: ctx.pos.y + dir.y * MUZZLE_M + dir.x * o }, dir, leftM: t.rangeM, power: t.power * (balls ? BALL.power : 1), big: a.gun >= 4, flownM: 0, ...(balls ? { ball: true as const } : {}) });
     }
     a.fireCd = cooldownFor(a.gun) * t.fireMul * (balls ? BALL.every : 1) * (a.boosts.rapid > 0 ? 0.5 : 1);
     pushFx(a.fx, { k: 'shoot', pos: { x: ctx.pos.x + Math.cos(ctx.heading) * MUZZLE_M, y: ctx.pos.y + Math.sin(ctx.heading) * MUZZLE_M }, dir: ctx.heading });
