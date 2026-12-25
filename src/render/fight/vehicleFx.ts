@@ -1,9 +1,9 @@
 import type Phaser from 'phaser';
 import type { Vec2 } from '../../map/types';
-import { hullAt } from '../../game/hull';
 import type { Vehicle } from '../../game/vehicle';
 import type { Effects } from '../effects';
 import type { Blasts } from './blasts';
+import { FIT } from '../tankArt';
 import { disc } from './disc';
 import { FX, pushCapped } from './fxRules';
 
@@ -41,7 +41,7 @@ export class VehicleFx {
     const g = this.shadow.clear();
     if (o.visible) {
       // The body's outline, pushed a little down and to the side on screen.
-      const { a, b } = hullAt(pos, heading), dx = -up.x * 1.3 - up.y * 1.1, dy = -up.y * 1.3 + up.x * 1.1, R = 2.7;
+      const half = 3 * FIT, a = { x: pos.x - c * half, y: pos.y - s * half }, b = { x: pos.x + c * half, y: pos.y + s * half }, dx = -up.x * 1.3 - up.y * 1.1, dy = -up.y * 1.3 + up.x * 1.1, R = 2.7 * FIT;
       const arc = (q: Vec2, from: number) => Array.from({ length: 9 }, (_, i) => { const t = from + (i / 8) * Math.PI; return { x: q.x + dx + Math.cos(t) * R, y: q.y + dy + Math.sin(t) * R }; });
       g.fillStyle(0x2b1d0e, 0.3).fillPoints([...arc(b, heading - Math.PI / 2), ...arc(a, heading + Math.PI / 2)], true);
     }
@@ -53,29 +53,29 @@ export class VehicleFx {
       from = { ...pos };
     }
     // A wall throws you back: sparks off the nose.
-    if (o.visible && was && was.speed > 4 && speed < 0) { const nose = { x: pos.x + c * 5, y: pos.y + s * 5 }; this.fx.sparks(nose, 0xffcc80, 16); this.fx.spray(nose, heading + Math.PI, 0xffa726, 8); }
+    if (o.visible && was && was.speed > 4 && speed < 0) { const nose = { x: pos.x + c * 5 * FIT, y: pos.y + s * 5 * FIT }; this.fx.sparks(nose, 0xffcc80, 16); this.fx.spray(nose, heading + Math.PI, 0xffa726, 8); }
     this.last = { pos: { ...pos }, heading, speed, from };
     this.dustIn -= dt;
     if (o.visible && this.dustIn <= 0) {
-      const tail = { x: pos.x - c * 5, y: pos.y - s * 5 };
+      const tail = { x: pos.x - c * 5 * FIT, y: pos.y - s * 5 * FIT };
       this.dustIn = this.fx.light ? 0.12 : 0.05;
       if (o.offroad && Math.abs(speed) > 4) this.fx.spray(tail, heading + Math.PI, 0xc9b18a, 2);
     }
     this.puffIn -= dt;
-    if (o.visible && o.lastHeart && this.puffIn <= 0) { this.puffIn = this.fx.light ? 0.2 : 0.1; pushCapped(this.puffs, { p: { x: pos.x - c * 6, y: pos.y - s * 6 }, side: (Math.random() - 0.5) * 2, age: 0 }, MAX_PUFFS); }
+    if (o.visible && o.lastHeart && this.puffIn <= 0) { this.puffIn = this.fx.light ? 0.2 : 0.1; pushCapped(this.puffs, { p: { x: pos.x - c * 6 * FIT, y: pos.y - s * 6 * FIT }, side: (Math.random() - 0.5) * 2, age: 0 }, MAX_PUFFS); }
     const w = this.smokeG.clear();
     this.puffs = this.puffs.filter(q => (q.age += dt) < PUFF_SEC);
     for (const q of this.puffs) {
       const k = q.age / PUFF_SEC, rise = 11 * k, drift = q.side * 2.5 * k;
       disc(w.fillStyle(k < 0.35 ? 0x37474f : 0x607d8b, 0.85 * (1 - k)), q.p.x + up.x * rise - up.y * drift, q.p.y + up.y * rise + up.x * drift, 1.6 + 2.4 * k);
     }
-    if (o.visible && o.lastHeart) this.blasts.flicker({ x: pos.x - c * 6.5, y: pos.y - s * 6.5 }, dt, 0.8);
+    if (o.visible && o.lastHeart) this.blasts.flicker({ x: pos.x - c * 6.5 * FIT, y: pos.y - s * 6.5 * FIT }, dt, 0.8);
 
     const m = this.ground.clear();
     this.marks = this.marks.filter(k => (k.age += dt) < FX.markSec);
     for (const k of this.marks) {
       const L = Math.hypot(k.b.x - k.a.x, k.b.y - k.a.y) || 1, nx = -(k.b.y - k.a.y) / L, ny = (k.b.x - k.a.x) / L, a = 0.42 * Math.min(1, (FX.markSec - k.age) / 1.5);
-      for (const side of [-1.7, 1.7]) {
+      for (const side of [-1.7 * FIT, 1.7 * FIT]) {
         const p = { x: k.a.x + nx * side, y: k.a.y + ny * side }, q = { x: k.b.x + nx * side, y: k.b.y + ny * side };
         m.lineStyle(k.tracks ? 1.3 : 0.75, 0x2f2a26, a).lineBetween(p.x, p.y, q.x, q.y);
         if (k.tracks) m.lineStyle(0.5, 0x2f2a26, a).lineBetween(p.x - nx * 1.1, p.y - ny * 1.1, p.x + nx * 1.1, p.y + ny * 1.1);

@@ -4,10 +4,8 @@ import type { BattlePlayer } from '../game/battle/types';
 import type { MonsterKind } from '../game/quests/types';
 import type { Vec2 } from '../map/types';
 import { monsterPose, monsterTexture } from './monsterArt';
-import { PX_PER_UNIT, TURRET_X, barrelOffsets } from './tankArt';
+import { PX_PER_UNIT, TURRET_X, VEHICLE_SCALE, barrelOffsets } from './tankArt';
 
-/** Same size as the player's own vehicle. */
-export const VEHICLE_SCALE = 2.2;
 /** Attacker players are tinted so they stand out from the AI monsters. */
 export const ATTACKER_TINT = 0xff8a80;
 const MONSTER_M = 11;          // drawn size of a size-1 monster, metres

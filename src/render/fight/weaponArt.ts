@@ -5,6 +5,7 @@ import { dronesAt } from '../../game/weapons';
 import { UFO, type Craft } from '../../game/flight';
 import { BALL, SCIFI_TIERS, TIERS, type Arsenal, type Grab } from '../../game/arsenal';
 import type { BShot } from '../../game/breakthrough';
+import { FIT } from '../tankArt';
 import { disc } from './disc';
 
 type G = Phaser.GameObjects.Graphics;
@@ -15,14 +16,14 @@ export const ARC_SEC = 0.16;
 /** The sci-fi weapon someone at `pos` has out: the laser's beam, or their drones. A solid core on `g` (glow alone washes out on the pale map), light on `glow`. */
 export function drawPower(g: G, glow: G, t: number, pos: Vec2, heading: number, power: Power | null, beam: number): void {
   if (beam > 0) {
-    const dir = { x: Math.cos(heading), y: Math.sin(heading) }, a = { x: pos.x + dir.x * 6, y: pos.y + dir.y * 6 }, m = Math.max(beam, 6.5), b = { x: pos.x + dir.x * m, y: pos.y + dir.y * m }, w = 1 + 0.18 * Math.sin(t * 60);
+    const dir = { x: Math.cos(heading), y: Math.sin(heading) }, a = { x: pos.x + dir.x * 6 * FIT, y: pos.y + dir.y * 6 * FIT }, m = Math.max(beam, 6.5), b = { x: pos.x + dir.x * m, y: pos.y + dir.y * m }, w = 1 + 0.18 * Math.sin(t * 60);
     g.lineStyle(2 * w, 0xd5006d, 0.95).lineBetween(a.x, a.y, b.x, b.y); g.lineStyle(1.1 * w, 0xff80ab, 1).lineBetween(a.x, a.y, b.x, b.y); g.lineStyle(0.5, 0xffffff, 1).lineBetween(a.x, a.y, b.x, b.y);
     glow.lineStyle(5 * w, 0xff1744, 0.3).lineBetween(a.x, a.y, b.x, b.y);
     disc(disc(g.fillStyle(0xff4081, 1), b.x, b.y, 1.7 * w).fillStyle(0xffffff, 1), b.x, b.y, 0.9); disc(glow.fillStyle(0xff80ab, 0.5), b.x, b.y, 4 * w); disc(glow.fillStyle(0xff80ab, 0.5), a.x, a.y, 2.4 * w);
   }
   if (power?.kind === 'tesla') {
     // A crackling ring while you have it.
-    const pts = Array.from({ length: 13 }, (_, i) => { const an = (i / 12) * Math.PI * 2, r = 7 + 0.7 * Math.sin(i * 5 + t * 40) * (i % 12 ? 1 : 0); return { x: pos.x + Math.cos(an) * r, y: pos.y + Math.sin(an) * r }; });
+    const pts = Array.from({ length: 13 }, (_, i) => { const an = (i / 12) * Math.PI * 2, r = 7 * FIT + 0.7 * Math.sin(i * 5 + t * 40) * (i % 12 ? 1 : 0); return { x: pos.x + Math.cos(an) * r, y: pos.y + Math.sin(an) * r }; });
     glow.lineStyle(0.4, 0x82b1ff, 0.7).strokePoints(pts, false);
   }
   if (power?.kind !== 'drones' || (power.sec < 2 && Math.floor(t * 8) % 2)) return;
@@ -66,7 +67,7 @@ export function drawHoles(g: G, glow: G, t: number, holes: readonly Hole[]): voi
 /** What goes with a craft in the air: a jet's and a Starfighter's flames, or the UFO's beam and what it holds. */
 export function drawCraft(g: G, glow: G, t: number, pos: Vec2, heading: number, craft: Craft | null, speed: number, grab: Grab | null): void {
   if (craft === 'jet' || craft === 'star') {
-    const d = { x: Math.cos(heading), y: Math.sin(heading) }, n = { x: -d.y, y: d.x }, len = 3 + speed * 0.13 + 1.2 * Math.sin(t * 50), at = (back: number, side: number) => ({ x: pos.x - d.x * back + n.x * side, y: pos.y - d.y * back + n.y * side });
+    const d = { x: Math.cos(heading), y: Math.sin(heading) }, n = { x: -d.y, y: d.x }, len = 3 + speed * 0.13 + 1.2 * Math.sin(t * 50), at = (back: number, side: number) => ({ x: pos.x + (n.x * side - d.x * back) * FIT, y: pos.y + (n.y * side - d.y * back) * FIT });
     for (const o of craft === 'jet' ? [0] : [-2.4, 0, 2.4])
       for (const [k, w, color] of craft === 'jet' ? [[1, 1.3, 0xff6d00], [0.6, 0.8, 0xffeb3b]] as const : [[1, 1, 0x00b0ff], [0.6, 0.6, 0xe0f7fa]] as const) {
         const tail = [at(6, o + w), at(6, o - w), at(6 + len * k, o)];
@@ -89,16 +90,16 @@ export function drawCraft(g: G, glow: G, t: number, pos: Vec2, heading: number, 
 export function drawRide(g: G, glow: G, t: number, pos: Vec2, heading: number, a: Pick<Arsenal, 'tier' | 'scifi'>, air: boolean): void {
   const ride = a.scifi[a.tier] && !air ? SCIFI_TIERS[TIERS[a.tier]] : undefined;
   if (!ride) return;
-  const d = { x: Math.cos(heading), y: Math.sin(heading) }, n = { x: -d.y, y: d.x }, at = (along: number, side: number) => ({ x: pos.x + d.x * along + n.x * side, y: pos.y + d.y * along + n.y * side });
+  const d = { x: Math.cos(heading), y: Math.sin(heading) }, n = { x: -d.y, y: d.x }, at = (along: number, side: number) => ({ x: pos.x + (d.x * along + n.x * side) * FIT, y: pos.y + (d.y * along + n.y * side) * FIT });
   if (ride.hovers) {
-    disc(g.fillStyle(0x000000, 0.2), pos.x, pos.y, ride.balls ? 6.5 : 4.5);
-    for (const [al, side] of ride.balls ? [[-3, -4], [3, -4], [-3, 4], [3, 4]] : [[-3.5, 0], [3.5, 0]]) { const p = at(al, side), r = 2.6 + 0.4 * Math.sin(t * 14 + al); disc(g.fillStyle(0x18ffff, 0.4), p.x, p.y, r); disc(glow.fillStyle(0x18ffff, 0.25), p.x, p.y, r * 1.3); }
+    disc(g.fillStyle(0x000000, 0.2), pos.x, pos.y, (ride.balls ? 6.5 : 4.5) * FIT);
+    for (const [al, side] of ride.balls ? [[-3, -4], [3, -4], [-3, 4], [3, 4]] : [[-3.5, 0], [3.5, 0]]) { const p = at(al, side), r = (2.6 + 0.4 * Math.sin(t * 14 + al)) * FIT; disc(g.fillStyle(0x18ffff, 0.4), p.x, p.y, r); disc(glow.fillStyle(0x18ffff, 0.25), p.x, p.y, r * 1.3); }
   }
   if (ride.stomps) {
     // Its feet stay in step with the way it has come, whatever its speed.
     const step = Math.sin((pos.x * d.x + pos.y * d.y) * 0.55) * 3;
-    disc(g.fillStyle(0x000000, 0.22), pos.x, pos.y, 6);
-    for (const side of [-1, 1]) { const heel = at(side * step - 2, side * 3.2), toe = at(side * step + 3, side * 3.2); g.lineStyle(3.4, 0x14191c, 1).lineBetween(heel.x, heel.y, toe.x, toe.y); g.lineStyle(2.4, 0x607d8b, 1).lineBetween(heel.x, heel.y, toe.x, toe.y); }
+    disc(g.fillStyle(0x000000, 0.22), pos.x, pos.y, 6 * FIT);
+    for (const side of [-1, 1]) { const heel = at(side * step - 2, side * 3.2), toe = at(side * step + 3, side * 3.2); g.lineStyle(3.4 * FIT, 0x14191c, 1).lineBetween(heel.x, heel.y, toe.x, toe.y); g.lineStyle(2.4 * FIT, 0x607d8b, 1).lineBetween(heel.x, heel.y, toe.x, toe.y); }
   }
 }
 /** How big a jumping Mech looks: `left` of `of` seconds of its dash to go. */

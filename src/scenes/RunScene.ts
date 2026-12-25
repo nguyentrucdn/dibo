@@ -13,7 +13,7 @@ import { LEVELS_PER_CITY, afterLevel, travelEnvLevel, travelQuest, travelSeverit
 import { PUP_SVG, pupPose, pupScale } from '../render/pupArt';
 import { SEE_M } from '../game/quests/pup';
 import type { RiderKind } from '../game/quests/types';
-import { BARREL_SVG, HULL_SVG, PX_PER_UNIT, TURRET_SVG, recoilAt, svgDataUri } from '../render/tankArt';
+import { BARREL_SVG, HULL_SVG, FIT, PX_PER_UNIT, TURRET_SVG, VEHICLE_SCALE, recoilAt, svgDataUri } from '../render/tankArt';
 import { MONSTERS, WALL_M } from '../game/quests/fight';
 import { AIM_LOCK_SEC, ENEMY, MELON_R, MELON_SEC, ZAP_HALF_W, type EnemyField, type EnemyKind } from '../game/enemies';
 import { SHOOTER_ART, shooterTexture } from '../render/shooterArt';
@@ -82,14 +82,13 @@ type FightView = Pick<DrawnBattle, 'castle' | 'monsters' | 'items' | 'shots' | '
 /** Pixels per metre on screen: bigger screens see the same ~250 m, phones stay readable. */
 const zoomFor = (w: number, h: number) => Phaser.Math.Clamp(Math.min(w, h) / 150, 3.5, 5.5);
 /** The delivery scooter: cartoon art, top-down, at the taxi's size (in container units). */
-function scooterImage(scene: Phaser.Scene): Phaser.GameObjects.Image {
-  return scene.add.image(0, 0, 'scooter').setDisplaySize(128 / PX_PER_UNIT, 128 / PX_PER_UNIT);
+function scooterImage(scene: Phaser.Scene, armed: boolean): Phaser.GameObjects.Image {
+  return scene.add.image(0, 0, armed ? VEHICLE_TEXTURE.scooter : 'scooter').setDisplaySize(128 / PX_PER_UNIT, 128 / PX_PER_UNIT);
 }
-const SCOOTER_SCALE = 2.2;          // drawn ~12 m long: chunky and easy to see (hits use a body about this size, game/hull)
 /** Shooter machines are drawn this wide (metres): big enough to tell apart at a glance; hits don't change. */
 const SHOOTER_SIZE_M = 13;
 /** Breakthrough's and Survival's shots start inside the drawn vehicle: the flash goes this much farther out, at its nose. */
-const MUZZLE_AHEAD_M = 3.5;
+const MUZZLE_AHEAD_M = 2;
 const BLUE_FLASH = 0x2979ff;
 const SOLO_FIGHTS: readonly string[] = ['fight', 'breakthrough', 'survival', 'raid'];
 const SKINS: Skin[] = [0, 1, 2, 'gold'];
@@ -266,7 +265,7 @@ export class RunScene extends Phaser.Scene {
     this.markerNums = Array.from({ length: 4 }, () => this.add.text(0, 0, '', { fontFamily: 'system-ui, sans-serif', fontSize: '40px', color: '#fff', fontStyle: 'bold' })
       .setStroke('#000', 6).setOrigin(0.5).setScale(0.12).setDepth(4.5).setVisible(false));
 
-    const body = scooterImage(this);
+    const body = scooterImage(this, !!this.state.quest.arsenal || !!this.state.quest.breakthrough);
     // Street race: the time to beat on this course.
     const race = this.state.quest.race;
     const best = race ? bestRaceFor(ctx.save, ctx.city.id, race.course) : null;
@@ -285,7 +284,7 @@ export class RunScene extends Phaser.Scene {
     const ride = this.state.quest.breakthrough?.vehicle;
     const isTank = (this.state.quest.kind === 'fight' && !look) || ride === 'tank';
     // Taxi! drives a yellow cab, drawn at the same scale as the tank.
-    const cab = this.add.image(0, 0, 'taxi').setDisplaySize(u(128), u(128));
+    const cab = this.add.image(0, 0, ride === 'taxi' ? VEHICLE_TEXTURE.taxi : 'taxi').setDisplaySize(u(128), u(128));
     const isTaxi = this.state.quest.kind === 'taxi' || ride === 'taxi';
     // Breakthrough's other vehicles (sports car, ambulance, ice-cream van, monster truck) have their own art.
     const other = this.add.image(0, 0, ride ? VEHICLE_TEXTURE[ride] : 'scooter').setDisplaySize(u(128), u(128));
@@ -307,7 +306,7 @@ export class RunScene extends Phaser.Scene {
     this.woofText = this.add.text(0, 0, STRINGS.woof, { fontFamily: 'system-ui, sans-serif', fontSize: '40px', color: '#5d3412', fontStyle: 'bold', backgroundColor: '#fff8e1', padding: { x: 14, y: 8 } })
       .setOrigin(0.5).setScale(0.14).setDepth(5.6).setVisible(false);
     this.pupLastX = 0; this.pupFlip = false;
-    this.scooter = this.add.container(this.state.vehicle.pos.x, this.state.vehicle.pos.y, [body, tank, cab, other, this.copter.box]).setDepth(6).setScale(SCOOTER_SCALE);
+    this.scooter = this.add.container(this.state.vehicle.pos.x, this.state.vehicle.pos.y, [body, tank, cab, other, this.copter.box]).setDepth(6).setScale(VEHICLE_SCALE);
 
     const cam = this.cameras.main;
     this.look = { x: 0, y: 0 };
@@ -573,7 +572,7 @@ export class RunScene extends Phaser.Scene {
     this.fogLayer.revealAt(v.pos);
     if (f.fired) {
       this.sinceFire = 0;
-      this.guns.muzzle({ x: v.pos.x + Math.cos(v.heading) * 6, y: v.pos.y + Math.sin(v.heading) * 6 }, v.heading, me?.weapon ?? 1, true);
+      this.guns.muzzle({ x: v.pos.x + Math.cos(v.heading) * 6 * FIT, y: v.pos.y + Math.sin(v.heading) * 6 * FIT }, v.heading, me?.weapon ?? 1, true);
       sfx.play('plasma');
     }
     if (this.guard.step(dt)) this.fx.light = true;
@@ -695,7 +694,7 @@ export class RunScene extends Phaser.Scene {
     const up = craftOf(a) !== null, ab = this.state.quest.abilities, ride = rideTexture(a);
     if (up !== this.aloft || ride !== this.rideShown) { this.aloft = up; this.setRide(a); }
     // The Mech's dash is a jump.
-    this.scooter.setScale(SCOOTER_SCALE * (!up && dashing(ab) && tierDef(a).stomps ? jumpScale(ab!.dashSec, ABILITY.dash.sec) : 1));
+    this.scooter.setScale(VEHICLE_SCALE * (!up && dashing(ab) && tierDef(a).stomps ? jumpScale(ab!.dashSec, ABILITY.dash.sec) : 1));
     if (up) {
       // About to come down: it blinks.
       const last = a.air.sec > 0 && a.air.sec < FLIGHT.blinkSec && TIERS[a.tier] !== 'gunship';
@@ -729,9 +728,9 @@ export class RunScene extends Phaser.Scene {
     if (!d) return;
     if (!this.decoyImg) {
       const q = this.state.quest, ride = q.breakthrough?.vehicle, size = 128 / PX_PER_UNIT;
-      const texture = q.arsenal && craftOf(q.arsenal) ? CRAFT_TEXTURE[craftOf(q.arsenal)!] : q.arsenal ? rideTexture(q.arsenal) ?? 'scooter' : ride ? VEHICLE_TEXTURE[ride] : 'scooter';
+      const texture = q.arsenal && craftOf(q.arsenal) ? CRAFT_TEXTURE[craftOf(q.arsenal)!] : q.arsenal ? rideTexture(q.arsenal) ?? VEHICLE_TEXTURE.scooter : ride ? VEHICLE_TEXTURE[ride] : 'scooter';
       const parts = q.fight || ride === 'tank' || (!!q.arsenal && !rideTexture(q.arsenal) && !craftOf(q.arsenal)) ? tankParts(this).parts : [this.add.image(0, 0, texture).setDisplaySize(size, size)];
-      this.decoyImg = { of: d, img: this.add.container(d.pos.x, d.pos.y, parts).setScale(SCOOTER_SCALE).setRotation(d.heading).setDepth(5.2) };
+      this.decoyImg = { of: d, img: this.add.container(d.pos.x, d.pos.y, parts).setScale(VEHICLE_SCALE).setRotation(d.heading).setDepth(5.2) };
     }
     this.decoyImg.img.setAlpha(d.leftSec < 1 && Math.floor(t * 10) % 2 ? 0.2 : 0.65);
   }
@@ -757,7 +756,7 @@ export class RunScene extends Phaser.Scene {
     if (cooldown > this.lastCooldown + 1e-6) {
       this.sinceFire = 0;   // the cooldown just restarted: a shot
       // Monster mayhem's tank (Breakthrough says so itself): muzzle flash and the plasma sound.
-      if (f) { const v = this.state.vehicle; this.guns.muzzle({ x: v.pos.x + Math.cos(v.heading) * 6, y: v.pos.y + Math.sin(v.heading) * 6 }, v.heading, f.players[0].weapon, true); sfx.play('plasma'); }
+      if (f) { const v = this.state.vehicle; this.guns.muzzle({ x: v.pos.x + Math.cos(v.heading) * 6 * FIT, y: v.pos.y + Math.sin(v.heading) * 6 * FIT }, v.heading, f.players[0].weapon, true); sfx.play('plasma'); }
     }
     this.lastCooldown = cooldown;
     this.sinceFire += dt;
@@ -804,7 +803,7 @@ export class RunScene extends Phaser.Scene {
       if (me?.stuckSec > 0) this.drawStuck(g, this.state.vehicle.pos, me.stuckSec);
     }
     if (s.quest.breakthrough) this.drawBreakthrough(g, t, s.quest.breakthrough);
-    if (s.quest.arsenal?.air.up) { const p = s.vehicle.pos; disc(g.fillStyle(0x000000, 0.25), p.x - this.fx.up.x * 6, p.y - this.fx.up.y * 6, 5.5); }
+    if (s.quest.arsenal?.air.up) { const p = s.vehicle.pos; disc(g.fillStyle(0x000000, 0.25), p.x - this.fx.up.x * 6, p.y - this.fx.up.y * 6, 5.5 * FIT); }
     if (s.quest.arsenal) { this.syncMonsterSprites(s.quest.arsenal.monsters, t); this.drawArsenal(g, t, s.quest.arsenal); }
     const street = s.quest.breakthrough ?? s.quest.arsenal, monsters = f?.monsters ?? street?.monsters;
     if (monsters) drawMonsterTricks(this.shooterG, t, monsters, this.fx.up);
@@ -1446,7 +1445,7 @@ export class RunScene extends Phaser.Scene {
     }
     if (a.boosts.armour > 0) {
       const v = this.state.vehicle.pos, fade = a.boosts.armour < 2 && Math.floor(t * 8) % 2 === 0 ? 0.3 : 1;
-      this.glowG.lineStyle(1.2, 0x40c4ff, 0.8 * fade).strokeCircle(v.x, v.y, 6.5 + 0.4 * Math.sin(t * 6));
+      this.glowG.lineStyle(1.2, 0x40c4ff, 0.8 * fade).strokeCircle(v.x, v.y, 6.5 * FIT + 0.4 * Math.sin(t * 6));
       this.glowG.fillStyle(0x40c4ff, 0.12 * fade).fillCircle(v.x, v.y, 6.5);
     }
     drawHoles(this.shooterG, this.glowG, t, a.holeList);

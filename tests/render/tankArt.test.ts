@@ -1,12 +1,14 @@
 import { describe, it, expect } from 'vitest';
-import { BARREL_SVG, HULL_SVG, TURRET_SVG, TANK_MUZZLE_UNITS, barrelOffsets, recoilAt, RECOIL_SEC, RECOIL_UNITS, svgDataUri } from '../../src/render/tankArt';
+import { BARREL_SVG, HULL_SVG, TURRET_SVG, TANK_MUZZLE_UNITS, barrelOffsets, recoilAt, RECOIL_SEC, RECOIL_UNITS, VEHICLE_SCALE, PX_PER_UNIT, svgDataUri } from '../../src/render/tankArt';
+import { HULL } from '../../src/game/hull';
 import { MAX_WEAPON, MUZZLE_M, SHOTS_AT } from '../../src/game/quests/fight';
 
-const VEHICLE_SCALE = 2.2;   // RunScene's SCOOTER_SCALE: vehicle units → metres
-
 describe('tank art', () => {
-  it('the drawn barrel tip sits where goo leaves the tank (MUZZLE_M)', () => {
-    expect(Math.abs(TANK_MUZZLE_UNITS * VEHICLE_SCALE - MUZZLE_M)).toBeLessThan(0.2);
+  it('shots leave just past the drawn barrel, never from inside it', () => {
+    const ahead = MUZZLE_M - TANK_MUZZLE_UNITS * VEHICLE_SCALE; expect(ahead).toBeGreaterThanOrEqual(0); expect(ahead).toBeLessThan(1.6);
+  });
+  it('vehicles are drawn smaller than they were, but what can be hit still lies inside the drawing', () => {
+    const long = (120 / PX_PER_UNIT) * VEHICLE_SCALE; expect(long).toBeLessThan(10.5); expect(long).toBeGreaterThan(2 * (HULL.halfLen + HULL.r) + 1);
   });
   it('one barrel per goo blob at every blaster level, evenly spread', () => {
     for (let lv = 1; lv <= MAX_WEAPON; lv++) {

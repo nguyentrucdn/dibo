@@ -4,6 +4,10 @@
  * container then scales units to metres).
  */
 export const PX_PER_UNIT = 20;
+/** How many metres a vehicle unit is drawn as: every vehicle is about 10 m long on the map, easy to see (what can be hit is a little smaller, game/hull). */
+export const VEHICLE_SCALE = 1.7;
+/** Flames, dust, shields and such were placed on vehicles drawn at 2.2: their distances from the middle shrink with them. */
+export const FIT = VEHICLE_SCALE / 2.2;
 /** Turret centre, in vehicle units ahead of the tank's centre. */
 export const TURRET_X = -0.2;
 /** Barrel art: the pivot is its left edge (under the turret), the muzzle tip BARREL_TIP_PX to the right. */

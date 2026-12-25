@@ -94,7 +94,7 @@ export const JET_SVG = open + grad('body', '#ffcc80', '#ff7a1a', '#b84a00') + gl
 /** The Starfighter: a dark blue wedge with two long guns and three glowing engines. */
 export const STAR_SVG = open + grad('body', '#b3c7ff', '#3d5afe', '#1a237e') + glass + '</defs>' +
   '<rect x="52" y="13" width="62" height="7" rx="3" fill="#90a4ae" stroke="#14191c" stroke-width="2.5"/><rect x="52" y="108" width="62" height="7" rx="3" fill="#90a4ae" stroke="#14191c" stroke-width="2.5"/>' +
-  '<path d="M112 13 h8 v7 h-8 Z M112 108 h8 v7 h-8 Z" fill="#76ff03"/>' +
+  '<path d="M112 13 h8 v7 h-8 Z M112 108 h8 v7 h-8 Z" fill="#ff1744"/>' +
   '<path d="M92 56 L64 8 L30 8 L16 34 L22 58 Z M92 72 L64 120 L30 120 L16 94 L22 70 Z" fill="url(#body)" stroke="#0d1445" stroke-width="4" stroke-linejoin="round"/>' +
   '<path d="M60 16 L36 16 L28 30 L66 30 Z M60 112 L36 112 L28 98 L66 98 Z" fill="#ff7a1a"/>' +
   '<path d="M122 64 L92 50 L20 48 L12 64 L20 80 L92 78 Z" fill="url(#body)" stroke="#0d1445" stroke-width="4" stroke-linejoin="round"/>' +
@@ -118,7 +118,7 @@ export const HOVERBIKE_SVG = open + grad('body', '#b2ebf2', '#00acc1', '#006064'
 
 /** The Mech, from above: broad shoulders, two gun arms and a glass cockpit (its feet are drawn as it walks). */
 export const MECH_SVG = open + grad('body', '#ffe082', '#f9a825', '#a05a00') + glass + '</defs>' +
-  '<rect x="52" y="8" width="66" height="13" rx="4" fill="#455a64" stroke="#14191c" stroke-width="3"/><rect x="52" y="107" width="66" height="13" rx="4" fill="#455a64" stroke="#14191c" stroke-width="3"/><path d="M108 10 v9 M108 109 v9" stroke="#76ff03" stroke-width="5"/>' +
+  '<rect x="52" y="8" width="66" height="13" rx="4" fill="#455a64" stroke="#14191c" stroke-width="3"/><rect x="52" y="107" width="66" height="13" rx="4" fill="#455a64" stroke="#14191c" stroke-width="3"/><path d="M108 10 v9 M108 109 v9" stroke="#ff1744" stroke-width="5"/>' +
   '<rect x="26" y="2" width="44" height="30" rx="9" fill="url(#body)" stroke="#4e2c00" stroke-width="4"/><rect x="26" y="96" width="44" height="30" rx="9" fill="url(#body)" stroke="#4e2c00" stroke-width="4"/>' +
   '<path d="M34 28 L82 32 L96 48 L96 80 L82 96 L34 100 L18 84 L18 44 Z" fill="url(#body)" stroke="#4e2c00" stroke-width="4.5" stroke-linejoin="round"/>' +
   '<path d="M66 44 L84 44 L92 54 L92 74 L84 84 L66 84 Q58 64 66 44 Z" fill="url(#glass)" stroke="#263238" stroke-width="3.5"/>' +

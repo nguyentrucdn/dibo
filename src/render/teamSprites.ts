@@ -4,9 +4,9 @@ import { ABILITY, dashing } from '../game/abilities';
 import type { Vec2 } from '../map/types';
 import type { ViewPlayer } from '../net/raidSnap';
 import { COPTER_TEXTURE, CRAFT_TEXTURE, ROTOR_TEXTURE, VEHICLE_TEXTURE, rideTexture } from '../scenes/vehicleTextures';
-import { VEHICLE_SCALE, poseBarrels, tankParts } from './playerSprites';
+import { poseBarrels, tankParts } from './playerSprites';
 import { jumpScale } from './fight/weaponArt';
-import { PX_PER_UNIT } from './tankArt';
+import { PX_PER_UNIT, VEHICLE_SCALE } from './tankArt';
 
 type Sprite = { box: Phaser.GameObjects.Container; car: Phaser.GameObjects.Image; tank: Phaser.GameObjects.Container; barrels: Phaser.GameObjects.Image[]; copter: Phaser.GameObjects.Container; craft: Phaser.GameObjects.Image; rotor: Phaser.GameObjects.Image; decoy: Phaser.GameObjects.Image; tag: Phaser.GameObjects.Text };
 const TAG_LIFT_M = 10;
