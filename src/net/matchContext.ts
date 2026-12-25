@@ -16,6 +16,8 @@ export type MatchCtx = {
   rehost?: () => Promise<Hub | null>;
   /** The Anywhere place being played (none for the bundled cities). */
   place?: SavedPlace;
+  /** Draw it in 2D (or not), whatever my own battles are played in. */
+  flat?: boolean;
 };
 
 let match: MatchCtx | null = null;

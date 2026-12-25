@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { loadSettings, writeSettings } from '../../src/game/save';
-import { battlesIn3d, gaveUp3d, in3d, setBattles3d, useList } from '../../src/scenes/look3d';
+import { battlesIn3d, gaveUp3d, in3d, matchLook, setBattles3d, useList } from '../../src/scenes/look3d';
 
 const store = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); } } as unknown as Storage; };
 describe('battles in 2D or 3D', () => {
@@ -20,6 +20,11 @@ describe('battles in 2D or 3D', () => {
     useList(s, 'battle', 'raid'); expect(battlesIn3d(s)).toBe(true);
     gaveUp3d(); useList(s, 'battle', 'raid'); expect(battlesIn3d(s)).toBe(false);   // too slow: not tried again on every pick
     useList(s, 'battle2d', 'raid'); useList(s, 'battle', 'raid'); expect(battlesIn3d(s)).toBe(true);
+  });
+  it('with friends: as the game was made, unless you choose for yourself; your own battles are left alone', () => {
+    const solo2d = { flatBattles: true } as const;
+    expect(in3d('fight', matchLook(false, solo2d))).toBe(true); expect(in3d('fight', matchLook(true, {}))).toBe(false);
+    expect(in3d('raid', matchLook(undefined, solo2d))).toBe(false); expect(in3d('raid', matchLook(undefined, {}))).toBe(true);   // (no match: your own setting)
   });
   it('a device that was too slow stays in 2D, until you ask for 3D again', () => { const s = store(); gaveUp3d(); expect(battlesIn3d(s)).toBe(false); expect(in3d('taxi', {})).toBe(false); setBattles3d(s, true); expect(battlesIn3d(s)).toBe(true); expect(in3d('taxi', {})).toBe(true); });
 });

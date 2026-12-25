@@ -13,7 +13,7 @@ A casual browser game: deliver food, race and fight cartoon monsters on the real
 - **Taxi!**: drive passengers the way they like for big tips.
 - **Surprise me**: a different quest each run.
 
-**Battle** (in 3D; **Battle 2D** in the menu has the same games on the flat map, all but Flight Survival; with friends, each player chooses in the lobby)
+**Battle** (in 3D; **Battle 2D** in the menu has the same games on the flat map, all but Flight Survival)
 - **Defend the castle**: keep 4 waves of monsters off the walls.
 - **Survival**: start on a scooter, collect weapons (even lasers and black holes), skills and better rides (from a car to a hover tank or a Starfighter), and last as long as you can. Time and everything you destroy count towards your high score in each city.
 - **Flight Survival**: fly over the city in 3D, by day, at sunset or at night. You start in a helicopter, and each upgrade lets you choose one of two aircraft: a Jet or a Racer, then a Starfighter or a Stealth wing, then a Nova or a Saucer. Houses look the way they do in each country. Survival's enemies and weapons, plus monsters of the sky: wasps, jellyfish, a flying eye, gargoyles, a phoenix, a dragon and a serpent. It has its own high scores.
@@ -24,7 +24,7 @@ A casual browser game: deliver food, race and fight cartoon monsters on the real
 - **Street race**: race through the gates and beat your best time.
 - **Runaway pup**: follow the woofs and catch three pups.
 
-**Play with friends**: create a game and send the invite link or code.
+**Play with friends**: create a game (in 3D or 2D) and send the invite link or code. In the lobby each player can still switch their own view.
 - *Defend together* and *Defenders vs attackers*: 2–8 players
 - *Destroy the HQ*: 2–4 players, all on the same team
 

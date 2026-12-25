@@ -38,6 +38,14 @@ describe('sessions over the in-memory network', () => {
     expect(lanLobby()).toEqual(hostLobby());
   });
 
+  it('a 2D game: everyone who joins knows, and still does after changes in the lobby', () => {
+    const net = memoryNetwork(), host = new HostSession(net.host(CODE)!, { ...lobby('coop'), flat: true });
+    const minh = new GuestSession(net.join(CODE), 'Minh', 'm'), now = last<LobbyState>(cb => minh.onLobby(cb));
+    expect(now()!.flat).toBe(true);
+    minh.rename('Mai'); expect(now()!.flat).toBe(true);
+    expect(host.state.flat).toBe(true);
+  });
+
   it('host start reaches guests with seed, mode and roles', () => {
     const { host, guest } = setup();
     const minh = guest('m', 'Minh');

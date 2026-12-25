@@ -10,6 +10,7 @@ import { GuestSession, HostSession, tabId } from '../net/session';
 import { STRINGS } from '../strings';
 import { safeStorage } from './context';
 import { css, domBar, el } from './dom';
+import { battlesIn3d } from './look3d';
 import { loadPlace, type LoadedPlace } from './loadPlace';
 
 type Pick = { kind: 'city'; id: string; name: string } | { kind: 'place'; place: SavedPlace; name: string };
@@ -35,7 +36,7 @@ const selected = (b: HTMLElement, on: boolean) => {
 };
 
 /**
- * Play with friends: your name (remembered), then Create a game (place + mode) or Join a game (code).
+ * Play with friends: your name (remembered), then Create a game (place, mode, 3D or 2D) or Join a game (code).
  * Opened with `{ join: code }` from an invite link, it goes straight to Join with the code filled in.
  */
 export class FriendsScene extends Phaser.Scene {
@@ -108,14 +109,23 @@ export class FriendsScene extends Phaser.Scene {
         return b;
       });
       modeBtns.forEach((b, i) => selected(b, i === 0));
+      // Everyone who joins starts with this one.
+      let flat = !battlesIn3d(storage);
+      const looks: [boolean, string][] = [[false, `⚔️ ${STRINGS.mp3d}`], [true, `🗺️ ${STRINGS.mp2d}`]];
+      const lookBtns = looks.map(([f, label]) => {
+        const b = el('button', css.item, label);
+        b.onclick = () => { flat = f; lookBtns.forEach((x, i) => selected(x, looks[i][0] === f)); };
+        return b;
+      });
+      lookBtns.forEach((b, i) => selected(b, looks[i][0] === flat));
       const go = el('button', css.btn, STRINGS.mpCreateGo);
       go.style.width = '100%';
       go.style.marginTop = '14px';
       go.onclick = () => {
         const n = name();
-        if (n && !this.busy) void this.host(n, pick, mode, status);
+        if (n && !this.busy) void this.host(n, pick, mode, flat, status);
       };
-      body.replaceChildren(el('div', css.h2, STRINGS.mpPickPlace), ...placeBtns, el('div', css.h2, STRINGS.mpPickMode), ...modeBtns, go);
+      body.replaceChildren(el('div', css.h2, STRINGS.mpPickPlace), ...placeBtns, el('div', css.h2, STRINGS.mpPickMode), ...modeBtns, el('div', css.h2, STRINGS.mpPickLook), ...lookBtns, go);
     };
 
     const showJoin = (code: string) => {
@@ -151,7 +161,7 @@ export class FriendsScene extends Phaser.Scene {
   }
 
   /** Download the place if it's an Anywhere one, register a code (drawing another if taken) and open the lobby. */
-  private async host(name: string, pick: Pick, mode: Mode, status: HTMLElement) {
+  private async host(name: string, pick: Pick, mode: Mode, flat: boolean, status: HTMLElement) {
     this.busy = true;
     const fail = (msg: string) => {
       if (!this.root) return;
@@ -181,7 +191,7 @@ export class FriendsScene extends Phaser.Scene {
           place: pick.kind === 'city' ? { kind: 'city', id: pick.id } : { kind: 'place', place: pick.place },
           mode,
           players: [{ id: tabId(), name, role: 'defender', host: true }],
-          started: false,
+          started: false, ...(flat ? { flat: true as const } : {}),
         };
         this.scene.start('lobby', { role: 'host', session: new HostSession(hub, lobby), loaded });
         return;

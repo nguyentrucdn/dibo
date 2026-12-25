@@ -76,7 +76,7 @@ import type { StreetView } from '../render/sky/street/streetView';
 import type * as Worlds from '../render/sky/street/battleWorld';
 import { place3d } from './place3d';
 import { isBattle } from './menuModel';
-import { gaveUp3d, in3d } from './look3d';
+import { gaveUp3d, in3d, matchLook } from './look3d';
 import { threatsTo } from './threats';
 
 import { MatchRun, type MatchEnd } from './runMatch';
@@ -341,7 +341,7 @@ export class RunScene extends Phaser.Scene {
     this.hud.setStage(raidLevel > 1 ? `💥 ${STRINGS.raidLevel(raidLevel)} · ${STRINGS.hqName[hqAt(raidLevel)]}` : bt ? `🚩 ${STRINGS.btStage(bt.stage)} · ${ctx.city.name.split(' · ')[0]}` : null);
     this.applyView(loadSettings(ctx.storage).view);
     this.street = null; this.making = false; this.popups3d = null; this.hud.threats = [];
-    if (in3d(this.state.quest.kind, loadSettings(ctx.storage)) && has3d()) this.startStreet();
+    if (in3d(this.state.quest.kind, matchLook(mctx?.flat, loadSettings(ctx.storage))) && has3d()) this.startStreet();
     this.others = this.match ? new PlayerSprites(this) : null;
     // The round can end from the network at any moment: note it, and finish on the next frame.
     this.match?.whenOver(e => { this.matchEnd = e; });

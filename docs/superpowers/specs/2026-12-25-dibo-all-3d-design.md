@@ -60,4 +60,4 @@ District 1, Hội An and Lisbon; a real phone before step 1 goes live (needs the
 - In battles, houses behind you are cut away when they would hide you; houses make way for the castle, outposts and headquarters (cut to low walls at the edge).
 - A vehicle whose nose is in a wall is drawn up to 2.4 m off, because the rules only keep its middle out.
 - Not tested on a real phone.
-- Later the same day, at the user's request: battles can be played in 2D or 3D (two entries in the menu, Battle and Battle 2D, and a choice per player in the friends' lobby; kept in the settings, 3D unless chosen). This replaces "no menu choice between them" for battles only.
+- Later the same day, at the user's request: battles can be played in 2D or 3D (two entries in the menu, Battle and Battle 2D, and for friends' games a choice when the game is created, which each player can still change for themselves in the lobby; kept in the settings, 3D unless chosen). This replaces "no menu choice between them" for battles only.

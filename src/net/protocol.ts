@@ -26,6 +26,8 @@ export type LobbyState = {
   mode: PlayMode;
   players: { id: string; name: string; role: Role; host: boolean }[];
   started: boolean;
+  /** A 2D game (else 3D). Only how it is drawn, so each player can still choose the other for themselves. */
+  flat?: true;
 };
 
 /** The host starts the match: everyone builds the same battle from this. `roles` maps player id to side. */

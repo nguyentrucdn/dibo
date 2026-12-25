@@ -156,6 +156,9 @@ export const STRINGS = {
   look3d: '3D',
   /** In the lobby of a game with friends: each player's own choice. */
   mpLook: 'Your view',
+  mpPickLook: '3D or 2D',
+  mp3d: 'Battle: in 3D, at street level',
+  mp2d: 'Battle 2D: the flat map, seen from above',
   viewButton: (view: 'map' | 'follow') => (view === 'map' ? 'View: Map' : 'View: Follow'),
   viewShort: (view: 'map' | 'follow') => (view === 'map' ? 'Map' : 'Follow'),
   followHint: '↑ go · ↓ brake · ← → steer · Space = beep · V = switch view · M = sound · B = music',

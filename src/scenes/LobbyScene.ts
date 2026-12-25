@@ -12,7 +12,7 @@ import type { GuestSession, HostSession } from '../net/session';
 import { STRINGS } from '../strings';
 import { beginCity } from './beginCity';
 import { safeStorage } from './context';
-import { battlesIn3d, canChoose3d, setBattles3d } from './look3d';
+import { canChoose3d, retry3d, was3dTooSlow } from './look3d';
 import { css, el } from './dom';
 import { joinText } from './FriendsScene';
 import { placeCity, type LoadedPlace } from './loadPlace';
@@ -77,16 +77,18 @@ export class LobbyScene extends Phaser.Scene {
     const renameSave = el('button', css.btn, STRINGS.mpSave);
     renameSave.type = 'submit';
     renameForm.append(renameInput, renameSave);
-    // Everybody sees the game the way they like: on the flat map or in 3D.
+    // You see the game the way it was made, unless you choose the other for yourself (on this device, this game only).
+    let mine: boolean | null = null;
+    const flat = () => mine ?? (lobby.flat === true || was3dTooSlow());
     const lookRow = el('div', `${css.row};align-items:center;margin-top:10px`);
     const showLook = () => {
-      const now = battlesIn3d(safeStorage());
-      lookRow.replaceChildren(el('span', 'flex:1;color:#5d4037;font-size:14px', STRINGS.mpLook), ...[false, true].map(on => {
+      const now = !flat();
+      lookRow.replaceChildren(el('span', 'flex:1;color:#5d4037;font-size:14px', STRINGS.mpLook), ...[true, false].map(on => {
         const b = el('button', now === on ? css.btn : `${css.ghost};width:auto`, on ? STRINGS.look3d : STRINGS.look2d);
-        b.setAttribute('aria-pressed', String(now === on)); b.onclick = () => { setBattles3d(safeStorage(), on); showLook(); }; return b;
+        b.setAttribute('aria-pressed', String(now === on)); b.onclick = () => { mine = !on; if (on) retry3d(); showLook(); }; return b;
       }));
     };
-    if (canChoose3d()) showLook(); else lookRow.style.display = 'none';
+    if (!canChoose3d()) lookRow.style.display = 'none';
     panel.append(title, copy, copyNote, what, keepOpen, lists, renameBtn, renameForm, lookRow, switchBtn, startBtn, status, leave);
     const editName = () => {
       if (started) return;
@@ -113,7 +115,8 @@ export class LobbyScene extends Phaser.Scene {
       lobby = s;
       if (!alive() || started) return;
       title.textContent = STRINGS.mpGame(s.code);
-      what.textContent = `${placeName(s.place)} · ${s.mode === 'coop' ? STRINGS.mpCoop : s.mode === 'raid' ? STRINGS.mpRaid : STRINGS.mpVersus}`;
+      what.textContent = `${placeName(s.place)} · ${s.mode === 'coop' ? STRINGS.mpCoop : s.mode === 'raid' ? STRINGS.mpRaid : STRINGS.mpVersus} · ${s.flat ? STRINGS.look2d : STRINGS.look3d}`;
+      showLook();
       const line = (p: LobbyState['players'][number]) => {
         const tags = [p.host ? STRINGS.mpHostTag : '', p.id === session.id ? STRINGS.mpYouTag : ''].filter(Boolean).join(' ');
         const row = el('div', css.item, p.name);
@@ -195,7 +198,7 @@ export class LobbyScene extends Phaser.Scene {
       const names = Object.fromEntries(lobby.players.map(p => [p.id, p.name]));
       const place = start.place.kind === 'place' ? start.place.place : undefined;
       const code = lobby.code;
-      setMatch({ role: data.role, me: session.id, session, start, names, place, rejoin: () => peerJoin(code), rehost: () => peerHub(code) });
+      setMatch({ flat: flat(), role: data.role, me: session.id, session, start, names, place, rejoin: () => peerJoin(code), rehost: () => peerHub(code) });
       if (start.place.kind === 'city') this.scene.start('boot', { cityId: start.place.id });
       else if (loaded) beginCity(this, loaded.city, loaded.map, {}, loaded.index);
       else if (place && map) beginCity(this, placeCity(place), map, {});
