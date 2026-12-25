@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { ABILITY, dashing, deflecting } from '../../../game/abilities';
 import { MONSTERS } from '../../../game/battle/battle';
-import { BIG, tookOff } from '../../../game/bosses';
+import { BIG, isBuilding, tookOff } from '../../../game/bosses';
 import { KIND, isHq } from '../../../game/bossKinds';
 import { ENEMY, type Enemy, type EnemyKind } from '../../../game/enemies';
 import { UFO } from '../../../game/flight';
@@ -47,10 +47,17 @@ export function footOf(kind: MonsterKind): number {
   if (y === undefined) { y = 0; for (const p of partsOf(kind)) { p.g.computeBoundingBox(); const m = new THREE.Matrix4().compose(new THREE.Vector3(...(p.at ?? [0, 0, 0])), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(p.turn ?? [0, 0, 0]))), new THREE.Vector3(1, 1, 1)); y = Math.min(y, p.g.boundingBox!.clone().applyMatrix4(m).min.y); } feet.set(kind, y); }
   return y;
 }
-type Shown = { kind: EnemyKind; shape: MachineShape; root: THREE.Group; body: THREE.Mesh; top: THREE.Mesh | null; extra: THREE.Mesh[]; yard: THREE.Mesh | null; dir: number; last: Vec2; foot: number; hp: number; hurt: number; age: number; kick: number; spin: number; k: number };
-type Walker = { body: Monster3D; kind: MonsterKind; dir: number; last: Vec2; hp: number; hurt: number; age: number; lift: number; color: number; step: number };
+type Shown = { kind: EnemyKind; shape: MachineShape; root: THREE.Group; body: THREE.Mesh; top: THREE.Mesh | null; extra: THREE.Mesh[]; yard: THREE.Mesh | null; /** Seen through houses. */ through: THREE.Mesh[]; dir: number; last: Vec2; foot: number; hp: number; hurt: number; age: number; kick: number; spin: number; k: number };
+type Walker = { body: Monster3D; through: THREE.Mesh[]; kind: MonsterKind; dir: number; last: Vec2; hp: number; hurt: number; age: number; lift: number; color: number; step: number };
 type Driver = { ride: Ride3D; craft: Aircraft | null; name: THREE.Sprite | null; lift: number; rolled: number; last: Vec2; lastH: number; bank: number; kick: number; decoy: Ride3D | null; monster: Walker | null; y: number; off: Vec2 };
 type Host = { folk: Folk; smoke: Puffs; sparks: Puffs; dark: (x: number, y: number, dir: number, l: number, w: number) => void; sky: THREE.Texture | null; /** How high the house at a spot is (0: none). */ roof: (p: Vec2) => number; solid: (p: Vec2) => boolean };
+
+/**
+ * Enemies behind a house (their shots come through it): their shape in one bright colour, drawn where something stands
+ * before them. After the city (0), before themselves (2), so that nobody shines through their own front.
+ */
+const THROUGH_M = 100, through = (color: number) => new THREE.MeshBasicMaterial({ color, depthFunc: THREE.GreaterDepth, depthWrite: false, toneMapped: false, fog: false }), SHOOTER = through(0xff1744), MONSTER = through(0xff9100);
+const shine = (o: THREE.Mesh, mat: THREE.Material): THREE.Mesh => { const g = new THREE.Mesh(o.geometry, mat); g.renderOrder = 1; o.renderOrder = 2; o.add(g); return g; };
 
 /** Everything a battle adds to the street: machines, monsters, vehicles, shots, warnings, blasts, the castle. It only draws; the rules decide. */
 export class Battle {
@@ -83,6 +90,8 @@ export class Battle {
   get lift() { return this.meY; }
   /** Where a shooter's shots leave it. */
   tip(e: Enemy): { at: Vec2; up: number } { const s = this.machines.get(e.id), dir = e.aim?.dir ?? s?.dir ?? 0; if (!s) return { at: e.pos, up: 4 }; const [x, y] = s.shape.muzzle, k = s.k; return { at: { x: e.pos.x + Math.cos(dir) * x * k, y: e.pos.y + Math.sin(dir) * x * k }, up: s.root.position.y + y * k }; }
+  /** How high a mark over an enemy or a monster goes. */
+  topOf(id: number, monster: boolean): number { if (monster) { const m = this.monsters.get(id); return m ? m.body.root.position.y + m.body.root.scale.y * 1.6 + 2 : 6; } const s = this.machines.get(id); return s ? s.root.position.y + s.shape.tall * s.k + 3 : 8; }
   /** At what height things near `p` reach you: the street's, or yours when you fly. */
   reach(p: Vec2, low = 1.1): number { return this.meY < 1 ? low : lerp(this.meY, low, (far(p, this.mePos) - 6) / 45); }
 
@@ -146,14 +155,14 @@ export class Battle {
   }
   private monsterPlayer(f: Fighter, d: Driver, dt: number, blink: boolean) {
     const m = (d.monster ??= this.walker(f.monster!, 0, f.pos, 1)); m.body.root.visible = !blink; const moving = far(f.pos, m.last) > 0.01; m.dir = f.heading; m.lift = lerp(m.lift, f.leaps ? 5 : HOVERS[f.monster!] ?? 0, dt * 8); m.last = { ...f.pos };
-    this.place(m, f.monster!, f.pos, MONSTERS[f.monster!].size, moving, false, dt); m.body.fade(f.ghost ? 0.35 : 1);
+    this.place(m, f.monster!, f.pos, MONSTERS[f.monster!].size, moving, false, dt); m.body.fade(f.ghost ? 0.35 : 1); for (const o of m.through) o.visible = !f.ghost && !f.me;
     // Players stand out from the rest: a red ring under them.
     this.ink.lineStyle(0.6, f.me ? 0xffffff : 0xff1744, 0.95).strokeCircle(f.pos.x, f.pos.y, 4.6 * MONSTERS[f.monster!].size);
   }
 
   // ── Monsters ──────────────────────────────────────────────────────────────────────────────────────────────────
 
-  private walker(kind: MonsterKind, skin: ReturnType<typeof skinOf>, pos: Vec2, hp: number): Walker { const body = new Monster3D(kind, skin); body.root.rotation.order = 'YZX'; this.root.add(body.root, body.tail); return { body, kind, dir: Math.atan2(this.mePos.y - pos.y, this.mePos.x - pos.x), last: { ...pos }, hp, hurt: 9, age: 0, lift: HOVERS[kind] ?? 0, color: monsterColor(kind, skin), step: 0 }; }
+  private walker(kind: MonsterKind, skin: ReturnType<typeof skinOf>, pos: Vec2, hp: number): Walker { const body = new Monster3D(kind, skin); body.root.rotation.order = 'YZX'; this.root.add(body.root, body.tail); return { body, through: body.root.children.filter((o): o is THREE.Mesh => o instanceof THREE.Mesh).map(o => shine(o, MONSTER)), kind, dir: Math.atan2(this.mePos.y - pos.y, this.mePos.x - pos.x), last: { ...pos }, hp, hurt: 9, age: 0, lift: HOVERS[kind] ?? 0, color: monsterColor(kind, skin), step: 0 }; }
   private place(m: Walker, kind: MonsterKind, pos: Vec2, big: number, moving: boolean, frozen: boolean, dt: number, busy = false, held = -1) {
     const born = Math.min(1, m.age / 0.4), k = MONSTER_M * big * (0.2 + 0.8 * born * (2 - born)) * (held >= 0 ? 0.6 : 1), t = this.t + m.color * 0.7; if (moving && !frozen) m.step += dt; m.age += dt; m.hurt += dt;
     // They walk with a bounce and a sway.
@@ -170,7 +179,7 @@ export class Battle {
       const size = MONSTERS[x.kind].size, big = size * (x.kind === 'king' ? 1 : lookOf(x.id).scale), moved = far(x.pos, m.last), frozen = (x.stunSec ?? 0) > 0 || ((x as { frozenSec?: number }).frozenSec ?? 0) > 0, near = far(x.pos, this.mePos);
       const to = x.face ?? (moved > 0.015 ? Math.atan2(x.pos.y - m.last.y, x.pos.x - m.last.x) : near < 14 ? Math.atan2(this.mePos.y - x.pos.y, this.mePos.x - x.pos.x) : m.dir); if (!frozen) m.dir += wrap(to - m.dir) * Math.min(1, dt * 8); if (x.hp < m.hp - 0.01) m.hurt = 0; m.hp = x.hp;
       const hop = x.hop ? Math.sin(Math.max(0, Math.min(1, 1 - x.hop.leftSec / 0.6)) * Math.PI) * 5 : 0, want = x.wings ? AIR_M : HOVERS[x.kind] ?? 0; m.lift = x.hop ? hop : m.lift + (want - m.lift) * Math.min(1, dt * 2.5); m.last = { ...x.pos };
-      const held = grabbed?.m === x.id ? this.heldY(grabbed) : -1; this.place(m, x.kind, x.pos, big, moved > 0.005, frozen, dt, x.fuse !== undefined || !!x.brew, held); const under = x.dig && x.dig.state !== 'up', y = m.body.root.position.y, close = this.inTheWay(x.pos); m.body.root.visible = !under; m.body.fade(close ? 0.3 : 1);
+      const held = grabbed?.m === x.id ? this.heldY(grabbed) : -1; this.place(m, x.kind, x.pos, big, moved > 0.005, frozen, dt, x.fuse !== undefined || !!x.brew, held); const under = x.dig && x.dig.state !== 'up', y = m.body.root.position.y, close = this.inTheWay(x.pos); m.body.root.visible = !under; m.body.fade(close ? 0.3 : 1); for (const o of m.through) o.visible = !close && near < THROUGH_M;
       if (under) { const j = x.dig!.state === 'rise' ? 0.35 : 0.1; for (let i = 0; i < 9; i++) { const a = i * 2.4, r = i ? 1.3 + (i % 3) * 0.5 : 0; this.lump(x.pos.x + Math.cos(a) * r + Math.sin(t * 47 + i) * j, 0.25, x.pos.y + Math.sin(a) * r, i ? 0.75 : 1.7, i % 2 ? 0x795548 : 0x5d4037); } if (Math.random() < dt * 14) this.throwBit(x.pos, 0.6, 0.3, 0x5d4037); }
       if (x.dig?.state === 'up') this.stars(x.pos, y + 3 * big); if (frozen) this.dome(x.pos, y, 3.4 * big, 0x80d8ff);
       if (x.wings && !frozen) { const f = Math.sin(t * 16 + x.id) * 0.9; for (const s of [1, -1]) { const a = m.dir + s * LIE; this.beam({ x: x.pos.x + Math.cos(a) * 2 * big, y: x.pos.y + Math.sin(a) * 2 * big }, y + 1, { x: x.pos.x + Math.cos(a) * 5.4 * big, y: x.pos.y + Math.sin(a) * 5.4 * big }, y + 1.6 + f * 2, 0.9, 0xffffff); } }
@@ -190,14 +199,15 @@ export class Battle {
     root.scale.setScalar(k); root.rotation.order = 'YZX'; this.root.add(root);
     // One whose place is under a roof stands on it.
     const foot = shape.air || shape.heads || isHq(e.kind) || e.site !== undefined || e.kind === 'eggSac' || e.kind === 'siloHatch' || e.kind === 'fortress' ? 0 : this.host.roof(e.pos);
-    return { kind: e.kind, shape, root, body, top, extra, yard, dir: Math.atan2(this.mePos.y - e.pos.y, this.mePos.x - e.pos.x), last: { ...e.pos }, foot, hp: e.hp ?? 0, hurt: 9, age: 0, kick: 0, spin: 0, k };
+    const plain = isBuilding(e) || e.kind === 'driller' ? [] : [body, ...(top ? [top] : []), ...extra].map(o => shine(o, SHOOTER));
+    return { kind: e.kind, shape, root, body, top, extra, yard, through: plain, dir: Math.atan2(this.mePos.y - e.pos.y, this.mePos.x - e.pos.x), last: { ...e.pos }, foot, hp: e.hp ?? 0, hurt: 9, age: 0, kick: 0, spin: 0, k };
   }
   private showMachines(list: readonly Enemy[], dt: number) {
     const { host, t } = this, live = new Set(list.map(e => e.id)), grabbed = this.world!.fighters.map(f => f.arms?.grab).find(x => x?.e !== undefined);
     for (const [id, s] of this.machines) if (!live.has(id)) { if (!this.falling.some(f => f.s === s)) this.root.remove(s.root); if (s.yard) this.root.remove(s.yard); this.machines.delete(id); }
     for (const e of list) {
       let s = this.machines.get(e.id); if (!s) this.machines.set(e.id, (s = this.make(e))); if (s.age === 0 && !e.idle) { this.wave(e.pos, 0.5 + s.foot, 9, 0xff7043, 0.6); }
-      s.age += dt; s.hurt += dt; s.kick = Math.max(0, s.kick - dt * 5); if ((e.hp ?? 0) < s.hp - 0.01) s.hurt = 0; s.hp = e.hp ?? 0; const seen = far(e.pos, this.mePos) < 330; s.root.visible = seen; if (s.yard) s.yard.visible = seen; if (!seen) { s.last = { ...e.pos }; continue; }
+      s.age += dt; s.hurt += dt; s.kick = Math.max(0, s.kick - dt * 5); if ((e.hp ?? 0) < s.hp - 0.01) s.hurt = 0; s.hp = e.hp ?? 0; const seen = far(e.pos, this.mePos) < 330; s.root.visible = seen; if (s.yard) s.yard.visible = seen; if (!seen) { s.last = { ...e.pos }; continue; } for (const o of s.through) o.visible = !e.idle && far(e.pos, this.mePos) < THROUGH_M;
       const { shape: p, root } = s, b = e.boss, moved = far(e.pos, s.last), frozen = (e.frozenSec ?? 0) > 0, to = Math.atan2(this.mePos.y - e.pos.y, this.mePos.x - e.pos.x), stride = (b?.stride ?? 0) * 0.45;
       const want = p.heads ? b?.heading ?? e.heli?.heading ?? (e.ram && e.ram.state !== 'drive' ? e.ram.dir : moved > 0.02 ? Math.atan2(e.pos.y - s.last.y, e.pos.x - s.last.x) : s.dir) : e.aim?.dir ?? e.wind?.dir ?? to; if (!frozen && !e.idle) s.dir += wrap(want - s.dir) * Math.min(1, dt * 8); s.last = { ...e.pos };
       const up = tookOff(e), aloft = this.meY > 1 && e.kind === 'rammer', air = p.air !== undefined ? p.air + (this.meY > 1 ? Math.max(0, this.meY - p.air) : 0) + Math.sin(t * 1.8 + e.id) * 0.4 : up ? 12 : aloft ? this.meY : 0, held = grabbed?.e === e.id ? this.heldY(grabbed) : -1;

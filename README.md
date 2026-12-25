@@ -13,7 +13,7 @@ A casual browser game: deliver food, race and fight cartoon monsters on the real
 - **Taxi!**: drive passengers the way they like for big tips.
 - **Surprise me**: a different quest each run.
 
-**Battle** (in 3D; **Battle 2D** in the menu has the same games on the flat map, all but Flight Survival)
+**Battle** (in 3D; **Battle 2D** in the menu has the same games on the flat map, all but Flight Survival). In 3D, enemies behind a house show through it (shooters red, monsters orange), every enemy near enough to hurt you has a mark over it, and arrows point at those outside the picture.
 - **Defend the castle**: keep 4 waves of monsters off the walls.
 - **Survival**: start on a scooter, collect weapons (even lasers and black holes), skills and better rides (from a car to a hover tank or a Starfighter), and last as long as you can. Time and everything you destroy count towards your high score in each city.
 - **Flight Survival**: fly over the city in 3D, by day, at sunset or at night. You start in a helicopter, and each upgrade lets you choose one of two aircraft: a Jet or a Racer, then a Starfighter or a Stealth wing, then a Nova or a Saucer. Houses look the way they do in each country. Survival's enemies and weapons, plus monsters of the sky: wasps, jellyfish, a flying eye, gargoyles, a phoenix, a dragon and a serpent. It has its own high scores.

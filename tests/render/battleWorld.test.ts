@@ -12,7 +12,7 @@ import { inRoom, makeRoom } from '../../src/render/sky/street/rooms';
 import type { Area } from '../../src/map/types';
 import { ITEM_COLOR, ITEM_ICON } from '../../src/scenes/itemLook';
 import { atStreetLevel, isBattle, GROUPS } from '../../src/scenes/menuModel';
-import { threatsTo } from '../../src/scenes/threats';
+import { marksOver, threatsTo } from '../../src/scenes/threats';
 
 const looks: Looks = { icon: ITEM_ICON, color: ITEM_COLOR }, at = { x: 1, y: 2 };
 const run = (q: object): RunState => ({ quest: { kind: 'survival', stops: [], timeLeftSec: 1, totalTimeSec: 1, over: false, seed: 0, counters: {}, ...q }, vehicle: { pos: at, heading: 0.5, speed: 3, wobbleSec: 0 } }) as unknown as RunState;
@@ -49,6 +49,17 @@ describe('who can hit you from out of the picture', () => {
     const m = [{ id: 1, kind: 'slime', pos: { x: 10, y: 0 }, hp: 1, next: 0 }, { id: 2, kind: 'mole', pos: { x: 5, y: 0 }, hp: 1, next: 0, dig: { state: 'under', sec: 1 } }] as Monster[];
     const t = threatsTo({ x: 0, y: 0 }, f.enemies, m, p => p.x < 0); expect(t.map(x => x.monster)).toEqual([true, false, false]); expect(t[1].near).toBeGreaterThan(t[2].near); for (const x of t) expect(x.angle).toBeCloseTo(0);
     expect(threatsTo({ x: 0, y: 0 }, f.enemies, m, () => true)).toEqual([]);
+  });
+  it('whoever could hurt you is either marked in the picture or pointed at from its edge: nobody is left out', () => {
+    const f = newField(1), me = { x: 0, y: 0 }; for (const x of [20, 40, -25, -50, 400]) addEnemy(f, 'turret', { x, y: 0 });
+    const m = [{ id: 1, kind: 'slime', pos: { x: 38, y: 0 }, hp: 1, next: 0 }, { id: 2, kind: 'slime', pos: { x: -12, y: 0 }, hp: 1, next: 0 }] as Monster[], seen = (p: { x: number }) => p.x > 0;
+    const marks = marksOver(me, f.enemies, m, e => (seen(e.pos) ? { x: e.pos.x, y: 5 } : null));
+    expect(marks.map(k => [k.x, k.monster])).toEqual([[20, false], [38, true], [40, false]]); expect(marks[0].near).toBeGreaterThan(marks[2].near);
+    expect(threatsTo(me, f.enemies, m, seen).length + marks.length).toBe(6);
+  });
+  it('with a castle to defend, monsters count from farther off: they come for it, not for you', () => {
+    const m = [{ id: 1, kind: 'slime', pos: { x: 80, y: 0 }, hp: 1, next: 0 }] as Monster[], me = { x: 0, y: 0 };
+    expect(threatsTo(me, [], m, () => false)).toEqual([]); expect(threatsTo(me, [], m, () => false, true)).toHaveLength(1); expect(marksOver(me, [], m, () => at, true)).toHaveLength(1);
   });
 });
 describe('making room for something big', () => {

@@ -384,6 +384,8 @@ export class HudScene extends Phaser.Scene {
   /** Destroy the HQ with friends: teammates on the radar. */
   mates: readonly { pos: Vec2; outSec: number }[] = [];
   /** 3D battles: the ways to who can hit you from out of the picture (screen angles; `near`: 0 to 1). */
+  /** Marks over the enemies in a 3D battle's picture (px). */
+  marks: readonly { x: number; y: number; near: number; monster: boolean }[] = [];
   threats: readonly { angle: number; near: number; monster: boolean }[] = [];
   /** And a line across the middle while there is something to wait for. */
   wait: string | null = null;
@@ -446,9 +448,11 @@ export class HudScene extends Phaser.Scene {
     // Out of the picture but near enough to hurt you: red darts (monsters: orange) round the middle of the screen.
     const W = this.scale.width, H = this.scale.height, R = Math.min(W, H) * 0.36;
     for (const d of this.threats) {
-      const x = W / 2 + Math.cos(d.angle) * R, y = H / 2 + Math.sin(d.angle) * R, s = 9 + 9 * d.near, at = (o: number, m: number) => ({ x: x + Math.cos(d.angle + o) * m, y: y + Math.sin(d.angle + o) * m }), a = at(0, s), b = at(2.3, s), c = at(Math.PI, s * 0.25), e = at(-2.3, s);
-      this.arrow.fillStyle(d.monster ? 0xff9100 : 0xff1744, 0.45 + 0.5 * d.near).lineStyle(1.5, 0xffffff, 0.8).fillPoints([a, b, c, e], true).strokePoints([a, b, c, e], true);
+      const x = W / 2 + Math.cos(d.angle) * R, y = H / 2 + Math.sin(d.angle) * R, s = 13 + 11 * d.near, at = (o: number, m: number) => ({ x: x + Math.cos(d.angle + o) * m, y: y + Math.sin(d.angle + o) * m }), a = at(0, s), b = at(2.3, s), c = at(Math.PI, s * 0.25), e = at(-2.3, s);
+      this.arrow.fillStyle(d.monster ? 0xff9100 : 0xff1744, 0.6 + 0.4 * d.near).lineStyle(2, 0xffffff, 0.8).fillPoints([a, b, c, e], true).strokePoints([a, b, c, e], true);
     }
+    // Those in it: a mark over each, also when a house hides them.
+    for (const k of this.marks) { const s = 7 + 6 * k.near; this.arrow.fillStyle(k.monster ? 0xff9100 : 0xff1744, 0.7 + 0.3 * k.near).lineStyle(2, 0xffffff, 0.9).fillTriangle(k.x - s, k.y - s, k.x + s, k.y - s, k.x, k.y + s * 0.7).strokeTriangle(k.x - s, k.y - s, k.x + s, k.y - s, k.x, k.y + s * 0.7); }
     arrows.forEach((a, i) => {
       const ax = scooterScreen.x + Math.cos(a.angle) * r, ay = scooterScreen.y + Math.sin(a.angle) * r;
       const tip = (o: number, d: number) => ({ x: ax + Math.cos(a.angle + o) * d, y: ay + Math.sin(a.angle + o) * d });

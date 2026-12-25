@@ -56,7 +56,7 @@ export class StreetView extends Stage {
   constructor(host: HTMLElement, heading: number, hour: Hour, style: CityStyle, place: Place, private level: { /** Inside a house. */ solid: (p: Vec2) => boolean; viet: boolean }, private quality: Quality = 'full', /** A battle; `rooms`: where the big things stand. */ fight?: { rooms: Room[] }) {
     const time = { value: 0 }; super(host, hour, style, place, SHADE_M, { ...level, garden: new Garden(time), detail: quality === 'light' ? 2 : 4 }); this.breeze = time;
     this.smoke = new Puffs(fight ? 760 : 260, false); this.sparks = new Puffs(fight ? 1100 : 500, true); this.shooters = new Shooters(this.smoke, this.sparks); this.games = new Games(this.smoke);
-    if (fight) { this.gl.localClippingEnabled = true; this.city.rooms = fight.rooms; this.city.battle = true; this.battle = new Battle({ folk: this.folk, smoke: this.smoke, sparks: this.sparks, dark: (...a) => this.dark(...a), sky: this.mirror?.texture ?? null, roof: p => this.city.roofAt(p), solid: level.solid }); this.shooters.battle = this.battle; this.scene.add(this.battle.root); }
+    if (fight) { this.gl.localClippingEnabled = true; this.city.rooms = fight.rooms; this.city.battle = true; this.battle = new Battle({ folk: this.folk, smoke: this.smoke, sparks: this.sparks, dark: (...a) => this.dark(...a), sky: this.mirror?.texture ?? null, roof: p => this.city.roofAt(p), solid: level.solid }); this.shooters.battle = this.battle; this.shooters.throughHouses(); this.scene.add(this.battle.root); }
     this.light = quality === 'light';
     this.camH = this.lastH = heading; this.cam.near = 0.25;
     this.gl.toneMapping = THREE.ACESFilmicToneMapping; this.gl.toneMappingExposure = 1.12;
@@ -105,6 +105,8 @@ export class StreetView extends Stage {
   sees(p: Vec2): boolean { this.w.set(p.x, 2 + (this.battle?.lift ?? 0) * 0.5, p.y).project(this.cam); return this.w.z < 1 && Math.abs(this.w.x) < 1 && Math.abs(this.w.y) < 1; }
   /** Where something `up` metres over a spot is on the screen, and how many pixels a metre is there; null: out of the picture. */
   place(p: Vec2, up: number): { x: number; y: number; px: number } | null { const y = up + this.lift; this.w.set(p.x, y, p.y); const m = this.w.distanceTo(this.cam.position), px = this.H / (2 * Math.tan((this.cam.fov * Math.PI) / 360) * m); this.w.project(this.cam); return this.w.z >= 1 || Math.abs(this.w.x) > 1.05 || Math.abs(this.w.y) > 1.05 ? null : { x: ((this.w.x + 1) / 2) * this.W, y: ((1 - this.w.y) / 2) * this.H, px }; }
+  /** Where a mark over an enemy or a monster goes on the screen; null: they aren't in the picture. */
+  over(who: { id: number; pos: Vec2 }, monster: boolean): { x: number; y: number } | null { if (!this.sees(who.pos)) return null; const at = this.place(who.pos, (this.battle?.topOf(who.id, monster) ?? 8) - this.lift); return at ? { x: Math.max(14, Math.min(this.W - 14, at.x)), y: Math.max(16, at.y) } : (this.w.set(who.pos.x, 2, who.pos.y).project(this.cam), { x: ((this.w.x + 1) / 2) * this.W, y: 16 }); }
   /** How high you are. */
   get lift() { return this.battle?.lift ?? 0; }
 
@@ -231,6 +233,8 @@ export class StreetView extends Stage {
   private air(run: RunState) {
     const k = run.weather.kind, fog = this.scene.fog as THREE.Fog, see = WEATHER[k].seeM, grey = k === 'sunny' || k === 'heat' ? 0 : k === 'snow' || k === 'fog' ? 0.75 : 0.55;
     fog.near = see ? see * 0.2 : grey ? 30 : 60; fog.far = see ? see * 1.5 : grey ? this.light0.far * 0.6 : this.light0.far;
+    // (In a battle you must see at least as far as they shoot.)
+    if (this.battle) { fog.near = Math.max(fog.near, 55); fog.far = Math.max(fog.far, 190); }
     fog.color.set(this.light0.haze).lerp(this.tone.set(k === 'storm' ? 0x5a646c : k === 'rain' ? 0x8d989f : 0xd3d9dc), grey);
     this.sun.intensity = this.light0.sunK * (1 - grey); this.gl.toneMappingExposure = k === 'storm' ? 0.9 : k === 'heat' ? 1.25 : 1.12;
     // Under a grey sky you see grey, not blue.

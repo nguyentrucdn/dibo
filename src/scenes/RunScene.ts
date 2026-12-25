@@ -77,7 +77,7 @@ import type * as Worlds from '../render/sky/street/battleWorld';
 import { place3d } from './place3d';
 import { isBattle } from './menuModel';
 import { gaveUp3d, in3d, matchLook } from './look3d';
-import { threatsTo } from './threats';
+import { marksOver, threatsTo } from './threats';
 
 import { MatchRun, type MatchEnd } from './runMatch';
 import { RaidRun } from './runRaid';
@@ -340,7 +340,7 @@ export class RunScene extends Phaser.Scene {
     const raidLevel = this.state.quest.raid?.level ?? 1;
     this.hud.setStage(raidLevel > 1 ? `💥 ${STRINGS.raidLevel(raidLevel)} · ${STRINGS.hqName[hqAt(raidLevel)]}` : bt ? `🚩 ${STRINGS.btStage(bt.stage)} · ${ctx.city.name.split(' · ')[0]}` : null);
     this.applyView(loadSettings(ctx.storage).view);
-    this.street = null; this.making = false; this.popups3d = null; this.hud.threats = [];
+    this.street = null; this.making = false; this.popups3d = null; this.hud.threats = []; this.hud.marks = [];
     if (in3d(this.state.quest.kind, matchLook(mctx?.flat, loadSettings(ctx.storage))) && has3d()) this.startStreet();
     this.others = this.match ? new PlayerSprites(this) : null;
     // The round can end from the network at any moment: note it, and finish on the next frame.
@@ -380,7 +380,7 @@ export class RunScene extends Phaser.Scene {
   /** Makes the 3D street behind the game; the run starts when it is there. If it can't be made, the run is flat. */
   private startStreet() {
     let gone = false; this.making = true; this.hud.setNotice(STRINGS.skyLoading); this.cameras.main.setVisible(false);
-    this.events.once('shutdown', () => { gone = true; this.street?.dispose(); this.street = null; this.hud.setMiniMap(false); this.hud.threats = []; this.hud.setNotice(null); });
+    this.events.once('shutdown', () => { gone = true; this.street?.dispose(); this.street = null; this.hud.setMiniMap(false); this.hud.threats = []; this.hud.marks = []; this.hud.setNotice(null); });
     const nav = navigator as Navigator & { deviceMemory?: number };
     this.quality = new QualityGuard(firstQuality({ touch: matchMedia('(pointer: coarse)').matches, cores: nav.hardwareConcurrency, memoryGb: nav.deviceMemory }));
     Promise.all([import('../render/sky/street/streetView'), import('../render/sky/street/battleWorld'), import('../render/sky/street/machines')]).then(([{ StreetView }, worlds, { ROOM_M }]) => {
@@ -401,7 +401,7 @@ export class RunScene extends Phaser.Scene {
   }
   /** 3D is too much here: on with the flat map, from where you are. */
   private goFlat() {
-    this.street?.dispose(); this.street = null; gaveUp3d(); this.hud.setMiniMap(false); this.hud.threats = []; this.popups3d = null; this.cameras.main.setVisible(true);
+    this.street?.dispose(); this.street = null; gaveUp3d(); this.hud.setMiniMap(false); this.hud.threats = []; this.hud.marks = []; this.popups3d = null; this.cameras.main.setVisible(true);
     const W = this.scale.width, H = this.scale.height; this.cameras.main.setViewport(0, 0, W, H).setZoom(zoomFor(W, H)); this.scooter.setScale(VEHICLE_SCALE);
     for (const l of this.labels) l.text.setVisible(true);
     this.applyView(loadSettings(getCtx().storage).view);
@@ -412,7 +412,10 @@ export class RunScene extends Phaser.Scene {
     st.setQuality(q); st.grow(v.pos); st.frame(this.state, dt, realDt, world);
     if (!world) return;
     this.popups3d?.updateOver(dt, v.pos, (p, up) => st.place(p, up));
-    this.hud.threats = threatsTo(v.pos, world.field?.enemies ?? [], world.monsters, p => st.sees(p)).map(d => ({ ...d, angle: d.angle + followRotation(st.heading) }));
+    // (Attacking a friends' castle, you are one of the monsters: they are no danger to you.)
+    const foes = world.fighters[0]?.monster ? [] : world.monsters;
+    this.hud.threats = threatsTo(v.pos, world.field?.enemies ?? [], foes, p => st.sees(p), !!world.castle).map(d => ({ ...d, angle: d.angle + followRotation(st.heading) }));
+    this.hud.marks = marksOver(v.pos, world.field?.enemies ?? [], foes, (who, monster) => st.over(who, monster), !!world.castle);
   }
 
   /** Survival: the run plays on its own copy of the city, which grows as squares of map arrive. */

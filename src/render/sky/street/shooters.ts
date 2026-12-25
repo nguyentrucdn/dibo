@@ -40,6 +40,8 @@ export class Shooters {
   /** In a battle: where each one's shots leave it, and the height at which things near a spot reach you (the machines themselves are drawn by the battle). */
   battle: { tip: (e: Enemy) => { at: Vec2; up: number }; reach: (p: Vec2, low?: number) => number; lift: number } | null = null;
   constructor(private smoke: Puffs, private sparks: Puffs) { for (const p of this.pools()) { p.mesh.renderOrder = 6; this.root.add(p.mesh); } }
+  /** In a battle shots are drawn over the houses they come through. */
+  throughHouses() { for (const p of [this.balls, this.beams]) (p.mesh.material as THREE.Material).depthTest = false; }
   private pools() { return [this.balls, this.beams, this.bands, this.discs, this.rings]; }
   private of(k: StreetShooter) { let p = this.parts.get(k); if (!p) this.parts.set(k, (p = SHOOTERS[k]())); return p; }
 
