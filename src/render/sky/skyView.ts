@@ -22,12 +22,12 @@ import { MAP_COLORS } from '../mapStyle';
 import { monsterColor } from '../monsterArt';
 import { Aircraft, freeAircraft } from './aircraft';
 import { Pool, Puffs, picture } from './bits';
-import { alongStreet, driveAlong, facing, fillLots, type Square } from './cityMesh';
+import { alongStreet, driveAlong, facing, fillLots, inTown, lanesOf, type Square } from './cityMesh';
 import { FLY_M, buildingMeshes, type Green, type Mesh } from './houses';
 import { MONSTER_LOOKS, Monster3D, freeMonsters, partsOf } from './monsters3d';
 import { bikeShape, carShape, leafLook, propShape, treeShape, walkerShape } from './nature';
 import { sceneryOf, type Tree } from './scenery';
-import type { CityStyle } from './cityStyle';
+import { around, type CityStyle } from './cityStyle';
 import { LIGHT, cityLook, groundLook, hills, skyBall, type CityLook, type Hour, type Light } from './look';
 import { Sights, type Landmark } from './landmarks';
 import { PAINT, TOWER_M, machine, muzzleY, type Model } from './models';
@@ -186,7 +186,8 @@ export class SkyView {
   /** Houses where the map has none, once for each square: coming back finds the same ones. Whether there was anything to do. */
   private fill(s: Square): boolean {
     if (!this.place.sparse || this.filled.has(s.key)) return false;
-    this.filled.add(s.key); s.buildings = [...s.buildings, ...fillLots(s.roads, p => p.x > s.rect.x0 && p.x < s.rect.x1 && p.y > s.rect.y0 && p.y < s.rect.y1 && this.place.open(p), [], this.style.packed)];
+    const { medina, packed } = this.style, q = s.rect, old = medina && around(medina, this.place.center)({ x: (q.x0 + q.x1) / 2, y: (q.y0 + q.y1) / 2 }), roads = old ? [...s.roads, ...lanesOf(q)] : s.roads;
+    this.filled.add(s.key); s.buildings = [...s.buildings, ...fillLots(roads, p => p.x > q.x0 && p.x < q.x1 && p.y > q.y0 && p.y < q.y1 && this.place.open(p), [], inTown({ rect: q, roads }) ? packed : 0)];
     return true;
   }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { alongStreet, driveAlong, facing, fillLots, isSparse, needsHouses, squaresOf } from '../../src/render/sky/cityMesh';
+import { alongStreet, driveAlong, facing, fillLots, isSparse, inTown, lanesOf, needsHouses, squaresOf } from '../../src/render/sky/cityMesh';
 import { FLY_M, TALLEST_M, buildingMeshes, heightOf } from '../../src/render/sky/houses';
 import { sceneryOf } from '../../src/render/sky/scenery';
 import { STYLE, type CityStyle } from '../../src/render/sky/cityStyle';
@@ -94,6 +94,25 @@ describe('streets with no houses on the map', () => {
       const lots = fillLots([...ring, ...arms], off, [], 3);
       expect(lots.length).toBeGreaterThan(20); expect(lots.filter(l => l.ring.some(p => Math.hypot(p.x, p.y) < 32)).map(l => l.id)).toEqual([]);
     }
+  });
+  it('crowded countries with patchy maps get rows behind their streets, well-mapped ones and spread-out cities do not', () => {
+    const rows = (st: CityStyle) => st.packed ?? 0;
+    for (const id of ['nepal', 'india', 'southeastAsia', 'eastAsia', 'desert', 'africa', 'latin'] as const) expect(rows(STYLE[id]), id).toBeGreaterThan(1);
+    for (const id of ['france', 'mediterranean', 'japan', 'britain', 'centralEurope', 'nordic', 'northAmerica', 'australia'] as const) expect(rows(STYLE[id]), id).toBe(0);
+    expect(rows(FAMOUS.fez.style)).toBeGreaterThan(1); expect(rows(FAMOUS.jaipur.style)).toBeGreaterThan(1); expect(rows(FAMOUS.dubai.style)).toBe(0);
+    // Only Vietnam's are taken for patchy while a quarter is built on: elsewhere that is a city with real squares (Bangkok, Cusco, Marrakesh).
+    const third = { bounds: { w: 100, h: 100 }, areas: [box('a', 0, 0, 100, 30)] };
+    for (const st of [FAMOUS.bangkok.style, FAMOUS.cusco.style, FAMOUS.marrakesh.style]) expect(needsHouses(third, st)).toBe(false); expect(needsHouses(third, STYLE.saigon)).toBe(true);
+  });
+  it('rows behind only in a town, not along a lone road through the country', () => {
+    const rect = { x0: 0, y0: 0, x1: 250, y1: 250 }, lone = [road([{ x: -900, y: 100 }, { x: 900, y: 100 }])], town = [50, 120, 200].flatMap(k => [road([{ x: 0, y: k }, { x: 250, y: k }]), road([{ x: k, y: 0 }, { x: k, y: 250 }])]);
+    expect(inTown({ rect, roads: lone })).toBe(false); expect(inTown({ rect, roads: town })).toBe(true);
+  });
+  it('an old town of footpaths, which the map leaves out, is filled along lanes of its own', () => {
+    const rect = { x0: 500, y0: -250, x1: 750, y1: 0 }, lanes = lanesOf(rect), inside = (p: Vec2) => p.x > rect.x0 && p.x < rect.x1 && p.y > rect.y0 && p.y < rect.y1;
+    expect(lanesOf(rect)).toEqual(lanes); expect(inTown({ rect, roads: lanes })).toBe(true);
+    const lots = fillLots(lanes, inside, [], 1), m2 = lots.reduce((s, l) => s + Math.hypot(l.ring[1].x - l.ring[0].x, l.ring[1].y - l.ring[0].y) * Math.hypot(l.ring[3].x - l.ring[0].x, l.ring[3].y - l.ring[0].y), 0);
+    expect(m2 / 62500).toBeGreaterThan(0.3); expect(FAMOUS.fez.style.medina).toBeDefined(); expect(FAMOUS.marrakesh.style.medina).toBeUndefined();
   });
   it('but nothing where there is no room, and only where the map really is short of houses', () => {
     expect(fillLots([road([{ x: 0, y: 0 }, { x: 200, y: 0 }])], () => false, [])).toEqual([]);

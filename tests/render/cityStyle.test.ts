@@ -74,6 +74,38 @@ describe('what each place’s houses look like', () => {
     const low = small.filter(h => h.floors[1] <= 1).length; expect(low).toBeGreaterThan(45); expect(low).toBeLessThan(140);
     expect(big.filter(h => h.cover === 'tiles').length).toBeLessThan(60);
   });
+  it('Japan in general: its big buildings are pale blocks, not of wood', () => {
+    const st: CityStyle = STYLE.japan, big = Array.from({ length: 100 }, (_, i) => houseOf(box(`b${i}`, 30, 30), st));
+    expect(big.filter(h => (h.face ?? st.faces.map((_, i) => i)).some(i => st.faces[i].wall === 'wood'))).toEqual([]);
+    const small = Array.from({ length: 200 }, (_, i) => houseOf(box(`s${i}`, 8, 10), st)).filter(h => h.face?.includes(0)).length; expect(small).toBeGreaterThan(20); expect(small).toBeLessThan(110);
+  });
+  it('Latin America in general: mostly cream, ochre and brick, bright walls the exception', () => {
+    const vivid = (hex: string) => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return Math.max(...c) - Math.min(...c) > 125; };
+    expect(STYLE.latin.walls.filter(vivid).length).toBeLessThanOrEqual(STYLE.latin.walls.length / 5);
+  });
+  it('cities near a border, by the sea or on an island get their own country’s look, not the neighbour’s', () => {
+    const want: Partial<Record<StyleId, string>> = {
+      japan: 'Osaka 34.69 135.5|Sapporo 43.06 141.35|Fukuoka 33.59 130.4|Nagasaki 32.75 129.88|Hiroshima 34.39 132.46',
+      eastAsia: 'Busan 35.1 129.03|Ulsan 35.54 129.31|Daegu 35.87 128.6|Pyongyang 39.03 125.75|Naha 26.21 127.68|Guangzhou 23.13 113.26|Haikou 20.04 110.3|Kaohsiung 22.63 120.3|Kunming 25.04 102.71|Urumqi 43.8 87.6|Ulaanbaatar 47.92 106.9|Lhasa 29.65 91.1',
+      france: 'Lille 50.63 3.06|Brest 48.39 -4.49|Dijon 47.32 5.04|Nantes 47.22 -1.55|Reims 49.26 4.03',
+      southFrance: 'Marseille 43.3 5.37|Toulouse 43.6 1.44|Montpellier 43.61 3.88|Lyon 45.76 4.84|Bordeaux 44.84 -0.57|Avignon 43.95 4.81',
+      mediterranean: 'Nice 43.7 7.27|Ajaccio 41.93 8.74|Milan 45.46 9.19|Turin 45.07 7.69|Naples 40.85 14.25|Palermo 38.12 13.36|Bari 41.12 16.87|Bologna 44.49 11.34|Trieste 45.65 13.77|Cagliari 39.22 9.12|Split 43.51 16.44|Dubrovnik 42.65 18.09|Valletta 35.9 14.51|Granada 37.18 -3.6|Bilbao 43.26 -2.93|Vigo 42.24 -8.72|Las-Palmas 28.12 -15.43',
+      lisbon: 'Coimbra 40.21 -8.43|Faro 37.02 -7.93|Funchal 32.65 -16.91|Ponta-Delgada 37.74 -25.67',
+      centralEurope: 'Strasbourg 48.58 7.75|Zurich 47.37 8.54|Geneva 46.2 6.14|Munich 48.14 11.58|Cologne 50.94 6.96|Hamburg 53.55 9.99|Gdansk 54.35 18.65|Vilnius 54.69 25.28|Kyiv 50.45 30.52|Moscow 55.76 37.62|Kazan 55.79 49.12|Novosibirsk 55.03 82.92|Vladivostok 43.12 131.9|Belgrade 44.79 20.45|Bucharest 44.43 26.1|Ljubljana 46.05 14.51|Riga 56.95 24.1|Petersburg 59.94 30.3|Tbilisi 41.7 44.8',
+      amsterdam: 'Brussels 50.85 4.35|Bruges 51.21 3.22|Utrecht 52.09 5.12', britain: 'Dublin 53.35 -6.26|Cardiff 51.48 -3.18|Aberdeen 57.15 -2.09|Norwich 52.63 1.3',
+      nordic: 'Oslo 59.91 10.75|Bergen 60.39 5.32|Helsinki 60.17 24.94|Tallinn 59.44 24.75|Reykjavik 64.15 -21.94|Aarhus 56.16 10.2', greece: 'Thessaloniki 40.64 22.94|Heraklion 35.34 25.13|Nicosia 35.17 33.36', turkey: 'Ankara 39.93 32.86|Izmir 38.42 27.14|Antalya 36.9 30.7',
+      desert: 'Tunis 36.8 10.18|Algiers 36.75 3.06|Tangier 35.77 -5.8|Beirut 33.89 35.5|Baghdad 33.31 44.36|Tehran 35.69 51.39|Isfahan 32.65 51.67|Riyadh 24.7 46.7|Tashkent 41.31 69.28|Samarkand 39.65 66.96|Kabul 34.53 69.17|Khartoum 15.5 32.56|Timbuktu 16.77 -3',
+      india: 'Karachi 24.86 67|Lahore 31.55 74.34|Delhi 28.61 77.21|Varanasi 25.32 82.99|Lucknow 26.85 80.95|Kolkata 22.57 88.36|Dhaka 23.8 90.4|Chittagong 22.36 91.78|Colombo 6.93 79.85', nepal: 'Pokhara 28.21 83.99|Thimphu 27.47 89.64',
+      southeastAsia: 'Yangon 16.8 96.15|Mandalay 21.97 96.08|Chiang-Mai 18.79 98.98|Vientiane 17.97 102.6|Phnom-Penh 11.56 104.92|Kuala-Lumpur 3.14 101.69|Jakarta -6.2 106.8|Bali -8.67 115.2|Manila 14.6 120.98',
+      africa: 'Lagos 6.45 3.39|Dakar 14.7 -17.45|Addis-Ababa 9.03 38.75|Zanzibar -6.16 39.19|Antananarivo -18.88 47.5|Port-Louis -20.16 57.5|Johannesburg -26.2 28.05',
+      northAmerica: 'Chicago 41.88 -87.63|Toronto 43.65 -79.38|Boston 42.36 -71.06|Seattle 47.61 -122.33|Atlanta 33.75 -84.39|Anchorage 61.22 -149.9',
+      sunbelt: 'Miami 25.76 -80.19|Key-West 24.55 -81.8|Houston 29.76 -95.37|Los-Angeles 34.05 -118.24|San-Diego 32.72 -117.16|Phoenix 33.45 -112.07|Honolulu 21.31 -157.86',
+      latin: 'Monterrey 25.67 -100.31|Tijuana 32.5 -117.04|Merida 20.97 -89.62|San-Juan 18.47 -66.11|Bogota 4.6 -74.08|Salvador -12.97 -38.5|Ushuaia -54.8 -68.3', australia: 'Perth -31.95 115.86|Darwin -12.46 130.84|Cairns -16.92 145.77|Brisbane -27.47 153.03|Hobart -42.88 147.33|Auckland -36.85 174.76',
+    };
+    const wrong: string[] = [];
+    for (const [style, list] of Object.entries(want)) for (const l of list!.split('|')) { const [name, lat, lon] = l.split(' '), got = styleAt({ lat: +lat, lon: +lon }); if (got !== style) wrong.push(`${name}: ${got}, not ${style}`); }
+    expect(wrong).toEqual([]);
+  });
   it('every city on Travel the world has a look of its own, and something to see on the horizon where it has a sight', () => {
     const got = WORLD_PLACES.map(p => famousAt(p) ?? styleAt(p));
     expect(new Set(got).size).toBe(WORLD_PLACES.length); expect(got.filter(g => !(g in FAMOUS))).toEqual(['saigon']);

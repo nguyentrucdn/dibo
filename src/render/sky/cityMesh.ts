@@ -28,8 +28,18 @@ export function isSparse(map: Pick<MapData, 'areas' | 'bounds'>, share = SPARSE)
   for (const a of map.areas) { const m2 = Math.abs(area2(a.ring)) / 2; if (a.kind === 'building') built += m2; else open += m2; }
   return built < share * (all - Math.min(open, all * 0.6));
 }
-/** Whether to fill in houses. A crowded city's map can hold every big building and hardly a house, so more is asked of it. */
-export const needsHouses = (map: Pick<MapData, 'areas' | 'bounds'>, style: { packed?: number }) => isSparse(map, style.packed ? CROWDED : SPARSE);
+/** Whether to fill in houses. In some countries (`patchy`) a map can hold every big building and hardly a house, so more is asked of it. */
+export const needsHouses = (map: Pick<MapData, 'areas' | 'bounds'>, style: { patchy?: true }) => isSparse(map, style.patchy ? CROWDED : SPARSE);
+/** Whether a square is in a town: this many metres of street in one of the usual size (a lone road is 250, a town 900 and more). */
+const TOWN_M = 600;
+export function inTown({ rect: q, roads }: Pick<Square, 'rect' | 'roads'>): boolean {
+  let m = 0;
+  for (const r of roads) for (let i = 0; i + 1 < r.pts.length; i++) {
+    const a = r.pts[i], b = r.pts[i + 1], len = Math.hypot(b.x - a.x, b.y - a.y), n = Math.ceil(len / 12);
+    for (let k = 0; k < n; k++) { const x = a.x + ((b.x - a.x) * (k + 0.5)) / n, y = a.y + ((b.y - a.y) * (k + 0.5)) / n; if (x > q.x0 && x < q.x1 && y > q.y0 && y < q.y1) m += len / n; }
+  }
+  return m / ((q.x1 - q.x0) * (q.y1 - q.y0)) > TOWN_M / SQUARE_M ** 2;
+}
 /** The islands inside roundabouts, as circles [x, y, radius]. (One can come as a ring or as several arcs: three points of any give the whole circle.) */
 function islands(roads: MapData['roads']): [number, number, number][] {
   return roads.flatMap(({ roundabout, pts }): [number, number, number][] => {
@@ -38,6 +48,15 @@ function islands(roads: MapData['roads']): [number, number, number][] {
     const bx = p.x - o.x, by = p.y - o.y, cx = q.x - o.x, cy = q.y - o.y, d = 2 * (bx * cy - by * cx), b2 = bx * bx + by * by, c2 = cx * cx + cy * cy;
     const x = (cy * b2 - by * c2) / d, y = (bx * c2 - cx * b2) / d, r = Math.hypot(x, y); return r < 90 ? [[o.x + x, o.y + y, r]] : [];
   });
+}
+/** Winding lanes across a square, for an old town whose own are footpaths (which the map leaves out). Only houses are built along them; nothing drives there. */
+export function lanesOf(q: Rect): MapData['roads'] {
+  const out: MapData['roads'] = [], EVERY = 21;
+  for (let y = Math.ceil(q.y0 / EVERY) * EVERY; y < q.y1; y += EVERY) {
+    const pts: Vec2[] = []; for (let x = Math.floor(q.x0 / 40) * 40; x <= q.x1 + 40; x += 40) pts.push({ x, y: y + Math.sin(x / 47 + y / 300) * 9 + Math.sin(x / 19) * 2 });
+    out.push({ id: `lane${y}`, cls: 'alley', pts, widthM: 1.5, roundabout: false });
+  }
+  return out;
 }
 /** Made-up houses along streets, front to the street, wherever `bare` says there is nothing. `taken`: the middles of those already there (added to). They are only for show. `packed`: how many more rows stand behind, as in a crowded town. */
 export function fillLots(roads: MapData['roads'], bare: (p: Vec2) => boolean, taken: Vec2[], packed = 0): Area[] {
