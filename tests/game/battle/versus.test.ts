@@ -62,9 +62,9 @@ describe('versus', () => {
     const a = P(b, 'a0');
     expect(a.hp).toBe(0); expect(a.respawnSec).toBeGreaterThan(0);
     expect(P(b, 'd0').zaps).toBe(1);   // the poof counts, like a monster
-    run(b, 2.5, () => ({ d0: at(-30, 0), a0: at(20, 0) }));
+    run(b, 2, () => ({ d0: at(-30, 0), a0: at(20, 0) }));
     expect(a.respawnSec).toBeGreaterThan(0);
-    run(b, 1, () => ({ d0: at(-30, 0) }));   // the attacker's client has no input for a step: it keeps its respawn spot
+    run(b, 1.5, () => ({ d0: at(-30, 0) }));   // the attacker's client has no input for a step: it keeps its respawn spot
     expect(a.respawnSec).toBe(0); expect(a.hp).toBe(3);
     const dd = d(a.pos, b.castle.pos);
     expect(dd).toBeGreaterThanOrEqual(120); expect(dd).toBeLessThanOrEqual(200);

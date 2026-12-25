@@ -172,7 +172,7 @@ describe('arsenal: combat', () => {
   });
   it('a bomb blows up after 1.5 s and hits everything within 12 m', () => {
     const a = fresh(1), f = newField(1); a.bombs = 1;
-    const near = shooter(f, -5, 0), mid = shooter(f, -10, 0), far = shooter(f, -14, 0);
+    const near = shooter(f, -9, 0), mid = shooter(f, -13, 0), far = shooter(f, -18, 0);   // a machine is 5.5 m to its edge
     stepCombat(a, f, DT, env, ctx({ special: true }));
     expect(a.bombs).toBe(0); expect(a.bombList).toHaveLength(1);
     run(a, f, 1.4);

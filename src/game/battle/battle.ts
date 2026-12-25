@@ -137,7 +137,9 @@ export const WAVES: { count: number; kinds: MonsterKind[]; boss?: MonsterKind }[
 const SOLO_WAVES: typeof WAVES = WAVES.map((w, i) => ({ ...w, kinds: [...w.kinds, ...(([[], ['splitter'], ['boomBug', 'beetle', 'mole'], ['witch']] as MonsterKind[][])[i] ?? [])] }));
 export const wavesFor = (mode: BattleMode): typeof WAVES => (mode === 'solo' ? SOLO_WAVES : WAVES);
 const START_MONSTERS = 3, WAVE_BREAK_SEC = 3, BANNER_SEC = 2.5;
-const SHOT_SPEED = 40, SHOT_RANGE_M = 60, HIT_R = 3.2, INVULN_SEC = 1, POOF_SEC = 0.5;
+/** Shots hit a monster of size 1 this near its middle (m): anywhere on its drawing. */
+export const MONSTER_HIT_R = 4.6;
+const SHOT_SPEED = 40, SHOT_RANGE_M = 60, INVULN_SEC = 1, POOF_SEC = 0.5;
 
 /** +50% per extra player (co-op wave sizes and the King Slime's hit points). */
 const crewScale = (n: number) => 1 + 0.5 * (Math.max(1, n) - 1);
@@ -468,9 +470,9 @@ function tickShots(b: Battle, dt: number, env: QuestEnv, ab?: Abilities) {
       // Goo that reaches a rooftop flies on over it, but from then on it can only hit flying monsters (bats):
       // walking monsters behind a building still have cover.
       if (solid(env, s.pos)) s.high = true;
-      const hurt = activeAttackers(b).find(a => !vanished(a) && !leaping(a) && (!s.high || canFly(a)) && dist(a.pos, s.pos) <= HIT_R);
+      const hurt = activeAttackers(b).find(a => !vanished(a) && !leaping(a) && (!s.high || canFly(a)) && dist(a.pos, s.pos) <= MONSTER_HIT_R);
       if (hurt) { hitAttacker(b, hurt, s.by); return false; }
-      const hit = b.monsters.find(m => !airborne(m) && (!s.high || m.kind === 'bat') && dist(m.pos, s.pos) <= HIT_R * MONSTERS[m.kind].size + (s.big ? BIG_HIT_BONUS : 0));
+      const hit = b.monsters.find(m => !airborne(m) && (!s.high || m.kind === 'bat') && dist(m.pos, s.pos) <= MONSTER_HIT_R * MONSTERS[m.kind].size + (s.big ? BIG_HIT_BONUS : 0));
       if (hit) {
         if (s.power >= MONSTERS[hit.kind].tier) {
           if (armourStops(hit, s.dir)) { if (ab) pushFx(ab.fx, { k: 'clonk', pos: { ...s.pos } }); }

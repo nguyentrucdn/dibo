@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { ABILITY, dashing, deflecting } from '../../game/abilities';
 import { rideAt, tierDef, type Arsenal, type ArsItemKind } from '../../game/arsenal';
-import { isBig } from '../../game/bosses';
+import { bodyR } from '../../game/bosses';
 import { UFO } from '../../game/flight';
 import { outOfReach } from '../../game/monsterTricks';
 import { MELON_SEC, ZAP_HALF_W, type Enemy } from '../../game/enemies';
 import type { Fx } from '../../game/fx';
 import { skinOf } from '../../game/looks';
-import { MONSTERS } from '../../game/battle/battle';
+import { MONSTERS, MONSTER_HIT_R } from '../../game/battle/battle';
 import type { MonsterKind } from '../../game/quests/types';
 import { SKY, isSkyKind } from '../../game/skyMonsters';
 import type { StreetMonster } from '../../game/streetMonsters';
@@ -401,8 +401,8 @@ export class SkyView {
       if (m > reach || m < 1 || pointer(d, v.heading) > Math.max(AIM_RAD, Math.atan(r / m)) || (best && best.m < m)) return;
       best = { pos, y, m };
     };
-    for (const e of run.quest.enemies!.enemies) see(e.pos, muzzleY(e.kind, FLY_M), isBig(e) ? 6 : 3);
-    for (const m of a.monsters) if (!outOfReach(m)) see(m.pos, this.monsters.get(m.id)?.y ?? FLY_M, 3 * MONSTERS[m.kind].size);
+    for (const e of run.quest.enemies!.enemies) see(e.pos, muzzleY(e.kind, FLY_M), bodyR(e));
+    for (const m of a.monsters) if (!outOfReach(m)) see(m.pos, this.monsters.get(m.id)?.y ?? FLY_M, MONSTER_HIT_R * MONSTERS[m.kind].size);
     const t = best as { pos: Vec2; y: number; m: number } | null, r = this.reticle;
     r.visible = this.dead === 0;
     if (t) r.position.set(t.pos.x, t.y, t.pos.y); else r.position.set(v.pos.x + Math.cos(v.heading) * 48, FLY_M - 9, v.pos.y + Math.sin(v.heading) * 48);

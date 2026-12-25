@@ -2,7 +2,7 @@ import { surfaceAt } from '../map/spatial';
 import type { Vec2 } from '../map/types';
 import { SHOTS_AT, cooldownFor } from './battle/battle';
 import { aloft, blast, damageShooter, streetCtx, tierDef, type ArsCtx, type Arsenal } from './arsenal';
-import { anyAbove, bodyR, flies, highUp, inTheWay, isBig, isBuilding } from './bosses';
+import { MACHINE_R, anyAbove, bodyR, flies, highUp, inTheWay, isBig, isBuilding } from './bosses';
 import type { Enemy, EnemyField } from './enemies';
 import { pushFx } from './fx';
 import { shootMine } from './minelayer';
@@ -10,14 +10,14 @@ import { outOfReach } from './monsterTricks';
 import type { QuestEnv } from './quests/types';
 import { shootRocket } from './rockets';
 import { clonks, hurtStreetMonster, type StreetMonster } from './streetMonsters';
-import { MONSTERS } from './battle/battle';
+import { MONSTERS, MONSTER_HIT_R } from './battle/battle';
 import { calm } from './ufo';
 import { WEAPON, type Power } from './weaponData';
 
 /** Laser, Tesla, drones and black holes: one step, after the gun, missiles and bombs (arsenal.ts). */
 
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
-const MUZZLE_M = 3, MONSTER_R = 3.2;
+const MUZZLE_M = 3;
 type Target = { pos: Vec2; e?: Enemy; m?: StreetMonster };
 
 /** Where the two drones are: opposite each other, going round `at`. */
@@ -60,7 +60,7 @@ function laser(a: Arsenal, f: EnemyField, ctx: ArsCtx, solid: (p: Vec2) => boole
     if (!tick) continue;
     if (!roofs) { shootRocket(f, q); shootMine(f, q); }
     for (const e of f.enemies) if (!hit.has(e) && (!roofs || highUp(e)) && inTheWay(e) && dist(e.pos, q) <= bodyR(e) + L.halfW) hit.add(e);
-    if (!roofs) for (const x of a.monsters) if (!hit.has(x) && !outOfReach(x) && dist(x.pos, q) <= MONSTER_R * MONSTERS[x.kind].size + L.halfW) hit.add(x);
+    if (!roofs) for (const x of a.monsters) if (!hit.has(x) && !outOfReach(x) && dist(x.pos, q) <= MONSTER_HIT_R * MONSTERS[x.kind].size + L.halfW) hit.add(x);
   }
   if (!tick) return;
   const n = gunPower(a) * L.mul * L.tickSec;
@@ -86,7 +86,7 @@ function open(p: Vec2, q: Vec2, solid: (p: Vec2) => boolean): boolean {
 /** The nearest you could hit from `p` within `maxM` that `ok`s. */
 function nearest(a: Arsenal, f: EnemyField, p: Vec2, maxM: number, solid: (p: Vec2) => boolean, ok: (t: Target) => boolean = () => true): Target | null {
   const all: (Target & { m2: number })[] = [
-    ...f.enemies.filter(inTheWay).map(e => ({ pos: e.pos, e, m2: dist(e.pos, p) - bodyR(e) + 3 })),
+    ...f.enemies.filter(inTheWay).map(e => ({ pos: e.pos, e, m2: dist(e.pos, p) - bodyR(e) + MACHINE_R })),
     ...a.monsters.filter(m => !outOfReach(m)).map(m => ({ pos: m.pos, m, m2: dist(m.pos, p) })),
   ].filter(t => t.m2 <= maxM && ok(t)).sort((x, y) => x.m2 - y.m2);
   return all.find(t => aloft(a) || (t.e && highUp(t.e)) || open(p, t.pos, solid)) ?? null;

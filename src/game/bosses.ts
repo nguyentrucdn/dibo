@@ -34,22 +34,24 @@ export const BIG = {
   armour: { perSec: 8, over: 0.25 },
   boss: { calmSec: 1.5, coins: 40, items: 4, empSec: 1 },
   fortress: {
-    hp: 150, hpMore: 30, bodyM: 11, touchM: 10,
+    hp: 150, hpMore: 30, bodyM: 12.5, touchM: 10,
     rowEverySec: 3.2, shellSec: 1.5, shellR: 4, rowHalfM: 24, shellStepM: 8, gapM: 10, rowApartM: 14, leadSec: 1.2,
     beamM: 45, beamWarnSec: 1.2, beamTurn: 0.4, beamLeadRad: 1.7, beamSec: 5.5, beamHalfW: 1.6, beamRestSec: 3,
     openMul: 2, openRowSec: 4.5, ramEverySec: 8, rammers: 2, rammerHp: 3,
   },
   /** Destroy the HQ's core (the rest as the Fortress): its dome, and how far out its four gun towers stand. */
-  hq: { hp: 360, hpMore: 0, bodyM: 9, touchM: 7.5, domeM: 24, towerM: 15, /** Its four towers fire together, so each takes its time. */ towerPace: 0.55, fastRowSec: 2.4, fastRestSec: 1.8 },
+  hq: { hp: 360, hpMore: 0, bodyM: 9, touchM: 7.5, domeM: 24, /** Its walls, once it can be hit. */ wallM: 16, towerM: 15, /** Its four towers fire together, so each takes its time. */ towerPace: 0.55, fastRowSec: 2.4, fastRestSec: 1.8 },
   airship: {
-    hp: 200, hpMore: 40, bodyM: 8, keepM: 20, speed: 8, fastSpeed: 11,
+    hp: 200, hpMore: 40, bodyM: 11, keepM: 20, speed: 8, fastSpeed: 11,
     bombSec: 1.5, bombStepSec: 0.12, bombR: 4, bombApartM: 8.5, leadSec: 1, bombs: 5, moreBombs: 7,
     everySec: 3.5, slowEverySec: 5, fastEverySec: 2.6, dronesEverySec: 10, dronesAtOnce: 2, drones: 4, droneHp: 4, droneM: 16,
   },
 };
 /** Machines that can come as giants. */
 export const GIANTS: EnemyKind[] = ['turret', 'catapult', 'spinner', 'sniper'];
-const MACHINE_R = 3, OUTPOST_R = 4.5;
+/** Your shots hit a machine anywhere on its drawing (13 m across; an outpost 18). */
+export const MACHINE_R = 5.5;
+const OUTPOST_R = 8.5;
 
 /** In the air: your gun and missiles reach it, over the roofs too; bombs, a dash and tracks don't. */
 export const flies = (e: Enemy): boolean => e.kind === 'airship' || e.kind === 'helicopter';
@@ -64,7 +66,7 @@ export const highUp = (e: Enemy): boolean => flies(e) || !!e.tower || (e.kind ==
 export const inTheWay = (e: Enemy): boolean => !e.locked || (e.kind === 'hq' && !!e.idle);
 export const isBig = (e: Enemy): boolean => !!e.giant || !!e.boss;
 /** How far from its middle your shots hit a machine (m). */
-export const bodyR = (e: Enemy): number => (e.kind === 'hq' && e.idle ? BIG.hq.domeM : e.boss ? BIG[e.kind as BossKind].bodyM : e.site !== undefined ? OUTPOST_R : e.giant ? MACHINE_R * BIG.giant.size : MACHINE_R);
+export const bodyR = (e: Enemy): number => (e.kind === 'hq' ? (e.idle ? BIG.hq.domeM : BIG.hq.wallM) : e.boss ? BIG[e.kind as 'fortress' | 'airship'].bodyM : e.site !== undefined ? OUTPOST_R : e.giant ? MACHINE_R * BIG.giant.size : MACHINE_R);
 /** What `n` damage does to it (and uses up its armour's patience): the Fortress's open core takes double. */
 export function damageTo(e: Enemy, n: number): number {
   if (!isBig(e) && !isBuilding(e)) return n;

@@ -1,7 +1,7 @@
 import { surfaceAt } from '../map/spatial';
 import type { Vec2 } from '../map/types';
 import { ABILITY, chasesDecoy, dashTouch, dashing, deflecting, noteStopped, throwBack, touchDecoy, type Abilities } from './abilities';
-import { LAND_R, MONSTERS, STUCK_SEC, WEB_EVERY_SEC, WEB_HIT_R, WEB_RANGE_M, bodyWithin, flyOn, flyWebs, spit, takeOff, webCaught } from './battle/battle';
+import { LAND_R, MONSTERS, MONSTER_HIT_R, STUCK_SEC, WEB_EVERY_SEC, WEB_HIT_R, WEB_RANGE_M, bodyWithin, flyOn, flyWebs, spit, takeOff, webCaught } from './battle/battle';
 import type { Web } from './battle/types';
 import { pushFx, type Fx } from './fx';
 import { HULL, distToHull, hullAt, monsterTouches } from './hull';
@@ -37,7 +37,7 @@ export type StreetCtx = {
 };
 
 export const WAKE_M = 45, CHASE_MUL = 1.3;
-const POOF_SEC = 0.5, MONSTER_HIT_R = 3.2;
+const POOF_SEC = 0.5;
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 const solidAt = (env: QuestEnv, p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
 

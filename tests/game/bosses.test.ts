@@ -31,7 +31,7 @@ const duel = (kind: EnemyKind, at: Vec2, o: { giant?: boolean; skill?: SkillId }
 describe('giants', () => {
   it('20 times the health, 1.8 times the body, and no Shield tower protects them', () => {
     const s = duel('turret', { x: 30, y: 0 }, { giant: true });
-    expect(s.e.hp).toBe(60); expect(bodyR(s.e)).toBeCloseTo(5.4); addEnemy(s.f, 'shieldTower', { x: 35, y: 0 }); expect(shieldOf(s.f, s.e)).toBeNull();
+    expect(s.e.hp).toBe(60); expect(bodyR(s.e)).toBeCloseTo(9.9); addEnemy(s.f, 'shieldTower', { x: 35, y: 0 }); expect(shieldOf(s.f, s.e)).toBeNull();
   });
   it('Autocannon: 0.8 s of red cone, then five bullets in a fan', () => {
     const s = duel('turret', { x: 30, y: 0 }, { giant: true }); s.e.cd = 0; s.step(); expect(s.e.wind).toBeDefined(); expect(s.f.bullets).toHaveLength(0);

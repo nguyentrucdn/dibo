@@ -73,7 +73,8 @@ describe('Minelayer', () => {
 describe('shooting a mine', () => {
   it('sets it off, hurting monsters within 5 m (they count for you), never you', () => {
     const f = newField(1); mine(f, { x: 10, y: 0 }); expect(shootMine(f, { x: 14, y: 0 })).toBe(false); expect(shootMine(f, { x: 9, y: 0 })).toBe(true); expect(f.mines).toHaveLength(0);
-    const s = stage(); mine(s.f, { x: 12, y: 0 }); s.mon('slime', { x: 13, y: 4 }); s.mon('slime', { x: 12, y: 9 }); s.mon('brute', { x: 15, y: 0 }); const hearts = s.b.hearts;
+    const s = stage(); mine(s.f, { x: 12, y: 0 }); s.mon('slime', { x: 13, y: 4.8 }); s.mon('slime', { x: 12, y: 9 }); s.mon('brute', { x: 16.9, y: 0 });   // none is in the shot's way before the mine
+    const hearts = s.b.hearts;
     s.step({ fire: true }); s.run(0.3); expect(s.f.mines).toHaveLength(0); expect(s.kinds()).toEqual(['slime', 'brute']); expect(s.b.monsters[1].hp).toBeLessThanOrEqual(6 - N.damage); expect(s.b.zaps).toBe(1); expect(s.b.hearts).toBe(hearts); expect(s.f.fx.filter(x => x.k === 'blast')).toHaveLength(1);
   });
   it('in Survival too, and a bomb sets it off', () => {

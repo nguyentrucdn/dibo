@@ -1,7 +1,7 @@
 import type { Vec2 } from '../map/types';
 import { surfaceAt } from '../map/spatial';
 import type { Abilities, SkillId } from './abilities';
-import { MONSTERS, SHOTS_AT, cooldownFor } from './battle/battle';
+import { MONSTERS, MONSTER_HIT_R, SHOTS_AT, cooldownFor } from './battle/battle';
 import type { Web } from './battle/types';
 import type { BShot } from './breakthrough';
 import { HIT_INVULN_SEC, type Enemy, type EnemyField } from './enemies';
@@ -15,6 +15,7 @@ import { shootRocket } from './rockets';
 import { WEAPON, loadedSpecial, replacesGun, swapSpecial, type Hole, type Power, type SpecialKind, type WeaponKind } from './weaponData';
 import { STRINGS } from '../strings';
 import type { Poof, QuestEnv } from './quests/types';
+import { tailAt } from './skyMonsters';
 import { clonks, hurtStreetMonster, monsterAt, type StreetCtx, type StreetMonster } from './streetMonsters';
 
 /**
@@ -268,7 +269,8 @@ export function blast(a: Arsenal, f: EnemyField, pos: Vec2, r: number, dmg: numb
   shootMine(f, pos, r);
   // Who's protected is settled before anyone is hurt: a tower falling in this blast still covered its machines.
   const hit = f.enemies.filter(x => (high || !flies(x)) && inTheWay(x) && dist(x.pos, pos) <= r + bodyR(x) - HIT_R).map(e => ({ e, shielded: !!shieldOf(f, e) }));
-  const soft = a.monsters.filter(m => !outOfReach(m) && dist(m.pos, pos) <= r);
+  // (Whatever bursts on the edge of a big one, or on a Serpent's tail, has reached it.)
+  const soft = a.monsters.filter(m => !outOfReach(m) && (dist(m.pos, pos) <= r + MONSTER_HIT_R * Math.max(0, MONSTERS[m.kind].size - 1) || tailAt(m, pos, r)));
   for (const { e, shielded } of hit) damageShooter(a, f, e, dmg, shielded);
   // A Boom bug going off may have taken the next one already.
   for (const m of soft) if (a.monsters.includes(m)) hurtStreetMonster(a, m, dmg, street);
