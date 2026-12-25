@@ -290,7 +290,7 @@ export class SkyView {
     // Their shots climb to you; yours dive to whatever is in front of you.
     for (const b of f.bullets) {
       // A monster's own: fire, sparks, or a ray, all at your height.
-      if (b.look) { const c = { fire: 0xff6d00, spark: 0xfff176, ray: 0xff1744 }[b.look]; if (b.look === 'ray') this.dart(b.pos, FLY_M, Math.atan2(b.vel.y, b.vel.x), 11, 0.5, c); else { this.dot(b.pos.x, FLY_M, b.pos.y, b.look === 'fire' ? 1.25 + Math.sin(this.t * 25) * 0.15 : 0.6, b.look === 'fire' ? 0xffc107 : 0xffffff); this.glow.flash(b.pos.x, FLY_M, b.pos.y, b.look === 'fire' ? 7.5 : 4.5, c, 0.85); if (b.look === 'fire' && dt > 0 && !this.light) this.glow.add({ x: b.pos.x, y: FLY_M, z: b.pos.y, vy: 1, sec: 0.35, size: 2.4, color: 0xff3d00, alpha: 0.6 }); } continue; }
+      if (b.look) { const c = { fire: 0xff6d00, spark: 0xfff176, ray: 0xff1744, slime: 0x76ff03 }[b.look]; if (b.look === 'ray') this.dart(b.pos, FLY_M, Math.atan2(b.vel.y, b.vel.x), 11, 0.5, c); else { this.dot(b.pos.x, FLY_M, b.pos.y, b.look === 'fire' ? 1.25 + Math.sin(this.t * 25) * 0.15 : 0.6, b.look === 'fire' ? 0xffc107 : 0xffffff); this.glow.flash(b.pos.x, FLY_M, b.pos.y, b.look === 'fire' ? 7.5 : 4.5, c, 0.85); if (b.look === 'fire' && dt > 0 && !this.light) this.glow.add({ x: b.pos.x, y: FLY_M, z: b.pos.y, vy: 1, sec: 0.35, size: 2.4, color: 0xff3d00, alpha: 0.6 }); } continue; }
       const p = this.path(b, () => ({ y0: TOWER_M + 2, y1: FLY_M, m: Math.max(12, Math.hypot(b.pos.x - v.pos.x, b.pos.y - v.pos.y)) }));
       const y = this.yAt(p, b.flownM), c = b.kind === 'bolt' ? 0xff3d00 : b.kind === 'pellet' ? 0x00b8d4 : 0xaa00ff, len = b.kind === 'pellet' ? 1.4 : 3.6;
       this.dart(b.pos, y, Math.atan2(b.vel.y, b.vel.x), len, b.kind === 'pellet' ? 0.8 : 0.6, c);
@@ -425,12 +425,14 @@ export class SkyView {
       root.scale.setScalar(e.giant ? 1.5 : 1);
       // The Saucer has it: it hangs below you, shrunk by the beam, then flies off in an arc.
       if (a.grab?.e === e.id) { root.scale.setScalar(0.45); root.position.y = this.heldY(a); root.rotation.y = this.t * 6; }
-      if (high) root.rotation.y = -s.dir;
+      if (high) root.rotation.y = e.kind === 'mothership' ? this.t * 0.7 : -s.dir;
+      if (e.kind === 'walker') { root.rotation.y = -s.dir; root.position.y = Math.abs(Math.sin((e.boss?.stride ?? 0) * 0.45)) * 1.3; root.rotation.z = Math.sin((e.boss?.stride ?? 0) * 0.45) * 0.04; }
       if (gun && !frozen) { const m = Math.hypot(me.x - e.pos.x, me.y - e.pos.y); gun.rotation.set(0, -(e.aim?.dir ?? e.wind?.dir ?? to), Math.atan2(FLY_M - TOWER_M - 2, Math.max(6, m))); }
       if (spin && !frozen) spin.rotation.y += dt * (e.kind === 'helicopter' ? 26 : 1.6);
       const y = muzzleY(e.kind, FLY_M);
       if (frozen) this.dome(e.pos, y, 4.5, 0x80d8ff);
       if (e.kind === 'shieldTower' && !frozen) this.dome(e.pos, TOWER_M, 25, 0x2979ff);
+      if (e.boss?.spiral && e.boss.spiral.left >= 14) this.ring(e.pos.x, y, e.pos.y, 6 + e.boss.spiral.inSec * 14, 0xe040fb);
       if (e.wind) this.ring(e.pos.x, y, e.pos.y, 3 + e.wind.leftSec * 9, 0xff1744);
       // Warnings: a sniper's line, and a Tesla pylon's strip, drawn at your height because that's where they reach you.
       if (e.aim) this.beam(e.pos, y, { x: e.pos.x + Math.cos(e.aim.dir) * 80, y: e.pos.y + Math.sin(e.aim.dir) * 80 }, FLY_M + (FLY_M - y) * 0.6, 0.35, e.aim.leftSec < 0.25 ? 0xff1744 : 0xd500f9);

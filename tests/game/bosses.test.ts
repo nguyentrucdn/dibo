@@ -167,12 +167,12 @@ describe('when they come', () => {
     }
   });
   const parked = () => {
-    const { quest: q, start } = QUESTS.survival.start(env, 5), a = q.arsenal!, f = q.enemies!, log: [number, string][] = [], seen = new Set<Enemy>();
+    const { quest: q, start } = QUESTS.survival.start(env, 5), a = q.arsenal!, f = q.enemies!, log: [number, string][] = [], seen = new Set<Enemy>(); a.firstBoss = 0;
     const go = (sec: number, kill = true) => { for (let i = 0; i < sec * 20; i++) { a.hearts = 9; a.monsters = []; f.enemies = f.enemies.filter(e => e.giant || e.boss); QUESTS.survival.tick!(q, 1 / 20, env, { pos: start, heading: 0, fire: false, speed: 0, crashed: false }); for (const e of f.enemies) if ((e.giant || e.boss) && !seen.has(e)) { seen.add(e); log.push([Math.round(q.counters.sec), e.boss ? e.kind : 'giant']); if (kill) { e.hp = 1; a.shots.push({ pos: { ...e.pos }, dir: { x: 1, y: 0 }, leftM: 3, power: 1, big: false, flownM: 9 }); } } } };
     return { q, a, f, log, go };
   };
-  it('Survival: giant at 2:30, Airship at 5:00, then 1:30 and 3:00 after each one falls', () => {
-    const p = parked(); p.go(665); expect(p.log).toEqual([[150, 'giant'], [300, 'airship'], [390, 'giant'], [480, 'airship'], [570, 'giant'], [660, 'airship']]);
+  it('Survival: giant at 2:30, a boss at 5:00 (they take turns), then 1:30 and 3:00 after each one falls', () => {
+    const p = parked(); p.go(665); expect(p.log).toEqual([[150, 'giant'], [300, 'airship'], [390, 'giant'], [480, 'walker'], [570, 'giant'], [660, 'driller']]);
     expect(p.f.enemies.filter(e => e.boss)).toHaveLength(0); expect(p.a.bonus).toBe(150);
   });
   it('never two at once: the Airship waits for the giant to fall', () => { const p = parked(); p.go(320, false); expect(p.log).toEqual([[150, 'giant']]); p.f.enemies = []; p.go(1, false); expect(p.log).toHaveLength(2); expect(p.log[1][1]).toBe('airship'); });

@@ -21,7 +21,7 @@ describe('raid levels', () => {
   it('15% more health a level, at most double; 50% more for each friend', () => {
     expect(toughness(1, 1)).toBe(1); expect(toughness(3, 1)).toBeCloseTo(1.3); expect(toughness(50, 1)).toBe(2); expect(toughness(1, 4)).toBe(2.5);
     const f = newField(1), { raid } = newRaid(env, f, 5, 3, 2);
-    expect(raid.level).toBe(3); expect(f.enemies.find(e => e.site === 0)!.hp).toBe(Math.round(60 * 1.3 * 1.5)); expect(f.enemies.find(e => e.kind === 'hq')!.boss!.maxHp).toBe(Math.round(360 * 1.95));
+    expect(raid.level).toBe(3); expect(f.enemies.find(e => e.site === 0)!.hp).toBe(Math.round(60 * 1.3 * 1.5)); expect(f.enemies.find(e => e.kind === 'silo')!.boss!.maxHp).toBe(Math.round(360 * 1.95));
   });
   it('from level 3 a fourth outpost, which gives the Gunship, and longer for the stars', () => {
     expect([1, 2, 3, 9].map(outpostsAt)).toEqual([3, 3, 4, 4]); expect(starTimes(3)).toEqual([420, 600]); expect(starTimes(4)).toEqual([510, 690]);

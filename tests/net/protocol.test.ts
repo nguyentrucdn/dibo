@@ -139,8 +139,8 @@ describe('snapshots', () => {
     expect('skill' in inputMsg({ pos: { x: 1, y: 2 }, heading: 0, fire: false })).toBe(false);
   });
 
-  it('messages are plain JSON and the version is 6 (snapshots without names and shooters)', () => {
-    expect(PROTOCOL_VERSION).toBe(6);
+  it('messages are plain JSON and the version is 7 (snapshots without names and shooters)', () => {
+    expect(PROTOCOL_VERSION).toBe(7);
     const m: Msg = { t: 'input', pos: { x: 1.2, y: 3.4 }, heading: 0.5, fire: true };
     expect(JSON.parse(JSON.stringify(m))).toEqual(m);
   });

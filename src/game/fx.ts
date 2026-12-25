@@ -34,6 +34,8 @@ export type Fx =
   /** A Rammer starts to rev, and hits something (you, a wall). */
   | { k: 'rev'; pos: Vec2 }
   | { k: 'crunch'; pos: Vec2 }
+  /** The Monster hive spits its slime. */
+  | { k: 'spit'; pos: Vec2 }
   /** A rocket away, one going off or shot down, and a hit a Shield tower stopped. */
   | { k: 'rocket'; pos: Vec2; dir: number }
   | { k: 'rocketDown'; pos: Vec2 }

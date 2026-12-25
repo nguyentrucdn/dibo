@@ -1,3 +1,4 @@
+import { isBossKind } from '../game/bosses';
 import Phaser from 'phaser';
 import { distanceGain, sfx, type SfxName } from '../audio/sfx';
 import { music, trackFor } from '../audio/music';
@@ -183,7 +184,7 @@ export class SkyScene extends Phaser.Scene {
       const at = 'pos' in e ? e.pos : e.a, sound = e.k === 'fire' ? ([FIRE[e.kind] ?? 'turret', 1] as [SfxName, number]) : SOUND[e.k];
       if (sound) { if (sound[1] === undefined) sfx.play(sound[0]); else sfx.play(sound[0], near(at) * sound[1]); }
       if (e.k === 'hurt') this.hud.flashHurt();
-      if (e.k === 'bigIn') this.hud.showBanner(e.kind === 'airship' ? STRINGS.bossName.airship : STRINGS.giantName(e.kind));
+      if (e.k === 'bigIn') this.hud.showBanner(isBossKind(e.kind) ? STRINGS.bossName[e.kind] : STRINGS.giantName(e.kind));
       if (e.k === 'bossPhase') this.warp.freeze();
       if (e.k === 'bigDown') this.warp.slow();
     }

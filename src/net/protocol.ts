@@ -5,7 +5,7 @@ import type { RaidSnap } from './raidSnap';
 import type { Castle, Monster, MonsterKind, Poof, PowerUp, Shot } from '../game/quests/types';
 
 /** Bumped whenever messages change shape; a guest with another version is rejected. */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /**
  * The largest message we ever send, in UTF-8 bytes of its JSON. PeerJS 1.5.5 refuses JSON messages of 16,300 bytes

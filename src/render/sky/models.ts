@@ -22,6 +22,8 @@ const tower = (c: number) => {
   return [...legs, ...[3, 7.5].map(y => box(STEEL, 5, 0.35, 5, { y })), rod(c, 4, 3.4, 1, { y: TOWER_M }, 8)];
 };
 const T = TOWER_M;
+/** The Walker's hips. */
+const WALKER_M = 21;
 const PARTS: Partial<Record<EnemyKind, () => Parts>> = {
   turret: () => ({ body: melt(tower(RED)), gun: [melt([ball(RED, 2.4), rod(DARK, 0.45, 0.55, 5.5, { x: 3.4, z: -0.9, rz: LIE }), rod(DARK, 0.45, 0.55, 5.5, { x: 3.4, z: 0.9, rz: LIE })]), T + 2] }),
   catapult: () => ({ body: melt(tower(GREEN)), gun: [melt([rod(GREEN, 2.4, 2.6, 2, {}, 8), rod(DARK, 1.3, 1, 5, { x: 1.6, y: 2, rz: -0.7 })]), T + 1.5] }),
@@ -50,6 +52,18 @@ const PARTS: Partial<Record<EnemyKind, () => Parts>> = {
     loft([{ x: -4, y: -6.4, w: 1, h: 0.7 }, { x: -3, y: -6.5, w: 1.6, h: 1.3, flat: 0.6 }, { x: 4, y: -6.5, w: 1.6, h: 1.3, flat: 0.6 }, { x: 6, y: -6.2, w: 0.5, h: 0.5 }], (_x, up) => (up < -0.3 ? DARK : 0x4e342e), 16),
     ...[-1, 1].flatMap(s => [...[-2, -0.6, 0.8, 2.2, 3.6].map(x => box(0xffe082, 0.8, 0.6, 0.1, { x, y: -6.4, z: s * 1.6 })), rod(DARK, 0.8, 0.6, 3, { x: -4, y: -4, z: s * 5.6, rz: LIE }, 12), rod(0xffb300, 0.3, 0.8, 0.7, { x: -2.2, y: -4, z: s * 5.6, rz: -LIE }, 12), box(DARK, 0.15, 3.4, 0.35, { x: -5.6, y: -4, z: s * 5.6, rx: 0.6 }), box(DARK, 0.5, 0.35, 2.2, { x: -4, y: -4, z: s * 4.5 }), wing(0xffb300, { le: -8.5, te: -13.5, z: s * 2.5, t: 0.8 }, { le: -12, te: -15.5, z: s * 8, t: 0.3 }, 0x8e2430), tint(wing(0xffb300, { le: 2.5, te: -2.5, z: 0, t: 0.8 }, { le: -1, te: -4.5, z: s * 5.5, t: 0.3 }, 0x8e2430), 0xffb300, { x: -11, y: s * 2.4, rx: -LIE })]),
   ], true) }),
+  // A saucer as wide as a street, with a ring of lamps and a glass dome.
+  mothership: () => ({ body: melt([
+    rod(0x90a4ae, 12, 5, 2.6, { y: -1.6 }, 28), rod(0xcfd8dc, 5.5, 12, 2.2, { y: 0.8 }, 28), tint(new THREE.TorusGeometry(12, 0.55, 8, 36), 0x455a64, { y: -0.3, rx: LIE }), rod(DARK, 3.6, 4.6, 1.2, { y: -3.4 }, 20), ball(0xe040fb, 2.4, { y: -4 }), ball(0x26c6da, 4.6, { y: 1.8 }),
+    ...Array.from({ length: 14 }, (_, i) => ball(i % 2 ? 0xea80fc : 0x80d8ff, 0.8, { x: Math.cos((i * Math.PI) / 7) * 11, y: 0.7, z: Math.sin((i * Math.PI) / 7) * 11 })),
+    ...[0, 1, 2].map(i => { const a = (i * Math.PI * 2) / 3; return box(DARK, 3.4, 1.4, 2.6, { x: Math.cos(a) * 8.5, y: 1.6, z: Math.sin(a) * 8.5, ry: -a }); }),
+  ], true) }),
+  // Taller than the houses, on four jointed legs; twin guns and one burning eye.
+  walker: () => ({ body: melt([
+    ...[[1, 1], [1, -1], [-1, 1], [-1, -1]].flatMap(([x, z]) => [rod(STEEL, 0.75, 1, 10, { x: x * 6, y: WALKER_M + 0.5, z: z * 6.4, rz: x * 1.15, ry: 0 }, 8), ball(DARK, 1.4, { x: x * 9.6, y: WALKER_M - 1.4, z: z * 6.8 }), rod(0x7c8757, 1.1, 0.7, WALKER_M - 3, { x: x * 9.8, y: (WALKER_M - 2) / 2, z: z * 7 }, 8), rod(DARK, 1.6, 2.4, 1.4, { x: x * 9.8, y: 0.7, z: z * 7 }, 8)]),
+    loft([{ x: -7, y: WALKER_M + 2, w: 2.2, h: 1.6 }, { x: -5, y: WALKER_M + 2, w: 5, h: 3.4 }, { x: 2, y: WALKER_M + 2, w: 5.4, h: 3.8 }, { x: 5.4, y: WALKER_M + 1.6, w: 3.4, h: 2.6 }, { x: 7.6, y: WALKER_M + 1.2, w: 1.8, h: 1.6 }], (x, up) => (up < -0.5 ? DARK : x > 5 ? 0x5a6340 : 0x8f9a66), 16),
+    ball(ORANGE, 1.5, { x: 7.2, y: WALKER_M + 1.6 }), ...[-1, 1].flatMap(z => [rod(DARK, 0.6, 0.7, 8, { x: 8, y: WALKER_M + 0.4, z: z * 3.6, rz: LIE }, 10), rod(YELLOW, 0.85, 0.85, 1.2, { x: 11.6, y: WALKER_M + 0.4, z: z * 3.6, rz: LIE }, 10)]), box(DARK, 3, 2, 5, { x: -3, y: WALKER_M + 5.4 }),
+  ], true) }),
 };
 const shapes = new Map<EnemyKind, Parts>();
 export function machine(kind: EnemyKind): Model {
@@ -60,4 +74,4 @@ export function machine(kind: EnemyKind): Model {
   return { root, gun: add(p.gun), spin: add(p.spin) };
 }
 /** Where its shots come from (m up). */
-export const muzzleY = (k: EnemyKind, fly: number) => (k === 'airship' || k === 'helicopter' || k === 'rammer' ? fly : TOWER_M + 2);
+export const muzzleY = (k: EnemyKind, fly: number) => (k === 'walker' ? WALKER_M + 2 : k === 'airship' || k === 'helicopter' || k === 'rammer' || k === 'mothership' ? fly : TOWER_M + 2);

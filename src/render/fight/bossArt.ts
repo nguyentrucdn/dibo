@@ -1,5 +1,6 @@
 import type Phaser from 'phaser';
-import { BIG } from '../../game/bosses';
+import { BIG, tookOff, touchOf } from '../../game/bosses';
+import { KIND, isHq } from '../../game/bossKinds';
 import type { EnemyField } from '../../game/enemies';
 import type { Vec2 } from '../../map/types';
 import { disc } from './disc';
@@ -20,9 +21,13 @@ export function drawBigWarnings(g: G, glow: G, t: number, f: EnemyField, up: Vec
       } else { disc(g.fillStyle(0x00e5ff, 0.15 + 0.3 * k), e.pos.x, e.pos.y, 9); ring(g.lineStyle(0.8, 0x006064, 0.95), e.pos, 16 - 7 * k); }
     }
     if ((e.giant || e.maxHp !== undefined) && !(e.tower && e.idle) && e.hp !== undefined) giantBar(g, e.pos, e.hp, e.maxHp ?? e.hp, up, e.tower ? 8.5 : e.site !== undefined ? 11 : 13.5);
-    if (e.kind === 'hq' && e.idle) { drawDome(g, glow, t, e.pos); continue; }
+    if (e.kind === 'eggSac' && e.open) { const k = 1 - e.open / KIND.hive.swellSec; ring(g.lineStyle(0.6, 0xaeea00, 0.95), e.pos, 5 + 2.5 * k + 0.6 * Math.sin(t * 24), 20); disc(glow.fillStyle(0xaeea00, 0.25 + 0.4 * k), e.pos.x, e.pos.y, 4.5); }
+    if (e.kind === 'siloHatch' && !e.idle && e.open) drawOpenHatch(g, glow, t, e.pos, e.open);
+    if (isHq(e.kind) && e.idle) { drawDome(g, glow, t, e.pos); continue; }
     const b = e.boss;
     if (!b) continue;
+    if (b.dig && e.locked && b.dig.state === 'under') drawMound(g, t, e.pos, b.heading);
+    if (b.spiral && b.spiral.left === KIND.mothership.spiral) { const k = 1 - b.spiral.inSec / KIND.mothership.windSec; ring(g.lineStyle(0.8, 0xaa00ff, 0.95), e.pos, 20 - 8 * k, 30); disc(glow.fillStyle(0xe040fb, 0.2 + 0.4 * k), e.pos.x, e.pos.y, 9); }
     for (const m of b.marks) {
       const k = 1 - Math.min(1, m.leftSec / m.ofSec), { x, y } = m.to;
       disc(g.fillStyle(0x000000, 0.12 + 0.25 * k), x, y, m.r * (0.4 + 0.6 * k));
@@ -33,10 +38,36 @@ export function drawBigWarnings(g: G, glow: G, t: number, f: EnemyField, up: Vec
       if (h < 24) { disc(g.fillStyle(0x14191c, 1), s.x, s.y, 1.3); disc(g.fillStyle(0xff9100, 1), s.x + up.x * 1.4, s.y + up.y * 1.4, 0.7); }
     }
     if (b.beam) drawBeam(g, glow, t, e.pos, b.beam);
-    if (e.kind === 'fortress' || e.kind === 'hq') {
-      ring(g.lineStyle(0.5, RED, 0.5 + 0.3 * Math.sin(t * 5)), e.pos, BIG[e.kind].touchM + 1.2, 32);   // don't touch
+    if (e.kind === 'fortress' || (e.kind === 'driller' && !e.locked) || e.kind === 'walker' || (isHq(e.kind) && !tookOff(e))) {
+      ring(g.lineStyle(0.5, RED, 0.5 + 0.3 * Math.sin(t * 5)), e.pos, touchOf(e.kind) + 1.2, 32);   // don't touch
       if (b.phase === 3) { const r = 4 + Math.sin(t * 12); disc(glow.fillStyle(0xff3d00, 0.55), e.pos.x, e.pos.y, r + 2.5); disc(glow.fillStyle(0xffff8d, 0.9), e.pos.x, e.pos.y, r * 0.6); }
     }
+  }
+}
+
+/** An open silo hatch: a burning shaft with a missile in it, and how long it stays open. */
+function drawOpenHatch(g: G, glow: G, t: number, p: Vec2, sec: number) {
+  disc(g.fillStyle(0x0b0e10, 1), p.x, p.y, 4.2); ring(g.lineStyle(0.5, 0xffc400, 1), p, 4.3, 18);
+  disc(glow.fillStyle(0xff6d00, 0.55 + 0.2 * Math.sin(t * 16)), p.x, p.y, 3.9);
+  disc(g.fillStyle(0xeceff1, 1), p.x, p.y, 2.1); disc(g.fillStyle(0xd50000, 1), p.x, p.y, 1.4); disc(g.fillStyle(0xffffff, 0.85), p.x - 0.4, p.y - 0.5, 0.45);
+  const n = Math.max(2, Math.round((sec / KIND.silo.openSec) * 24));
+  g.lineStyle(0.7, 0x76ff03, 1).strokePoints(Array.from({ length: n + 1 }, (_, i) => ahead(p, -Math.PI / 2 + (i / 24) * Math.PI * 2, 6.6)), false);
+}
+
+/** The Driller on its way below: a heap of earth, cracks, and stones thrown up. */
+function drawMound(g: G, t: number, p: Vec2, dir: number) {
+  for (let i = 5; i >= 1; i--) { const q = ahead(p, dir + Math.PI, i * 4, Math.sin(i * 2.1) * 0.8); disc(g.fillStyle(0x5d4037, 0.55 - i * 0.08), q.x, q.y, 3.4 - i * 0.3); }
+  disc(g.fillStyle(0x4e342e, 0.95), p.x, p.y, 5); disc(g.fillStyle(0x795548, 1), p.x, p.y, 3.8); disc(g.fillStyle(0xa1887f, 1), p.x, p.y, 2);
+  for (let i = 0; i < 7; i++) { const a = i * 0.9 + t * 7, q = ahead(p, a, 3 + ((t * 9 + i * 1.7) % 3)); disc(g.fillStyle(0x3e2723, 1), q.x, q.y, 0.6); }
+}
+
+/** The Walker's legs, two pairs in turn: hip, knee, foot. */
+export function drawLegs(g: G, p: Vec2, dir: number, stride: number): void {
+  for (const [i, x, s] of [[0, 1, 1], [1, 1, -1], [1, -1, 1], [0, -1, -1]] as const) {
+    const sw = Math.sin(stride * 0.45 + i * Math.PI) * 2.6, hip = ahead(p, dir, x * 4, s * 5), knee = ahead(p, dir, x * 8 + sw * 0.6, s * 10.5), foot = ahead(p, dir, x * 11 + sw, s * 14.5);
+    disc(g.fillStyle(0x000000, 0.25), foot.x + 0.8, foot.y + 0.8, 2.6);
+    g.lineStyle(2.6, 0x1d2410, 1).strokePoints([hip, knee, foot], false); g.lineStyle(1.6, 0x7c8757, 1).strokePoints([hip, knee, foot], false);
+    disc(g.fillStyle(0x37474f, 1), knee.x, knee.y, 1.5); disc(g.fillStyle(0x1d2410, 1), foot.x, foot.y, 2.3); disc(g.fillStyle(0x8f9a66, 1), foot.x, foot.y, 1.6);
   }
 }
 

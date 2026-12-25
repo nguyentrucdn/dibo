@@ -183,5 +183,5 @@ export function streetSupplies(a: Arsenal, dt: number, map: Parameters<typeof ro
   a.skillIn -= dt;
   if (a.skillIn <= 0 && !a.items.some(it => isSkill(it.kind))) placeItem(a, map, pos, SKILL_IDS[Math.floor(arsRnd(a) * SKILL_IDS.length)], SKILL_MIN_M, SKILL_MAX_M);
   a.weaponIn -= dt;
-  if (a.weaponIn <= 0 && !a.items.some(it => isWeapon(it.kind))) placeItem(a, map, pos, anyWeapon(a), WEAPON.minM, WEAPON.maxM, weaponRng(a));
+  if (a.weaponIn <= 0 && !a.items.some(it => isWeapon(it.kind) && dist(it.pos, pos) <= WEAPON.maxM + 40)) placeItem(a, map, pos, anyWeapon(a), WEAPON.minM, WEAPON.maxM, weaponRng(a));
 }

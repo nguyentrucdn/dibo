@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { nextName } from '../game/breakthroughTrip';
 import { loadSave, loadSettings, writeSettings, type QuestChoice } from '../game/save';
+import { hqAt } from '../game/bossKinds';
 import { raidFits } from '../game/raid/layout';
 import { STRINGS } from '../strings';
 import { getCtx, safeStorage } from './context';
@@ -46,7 +47,7 @@ export class QuestScene extends Phaser.Scene {
       survival: { title: STRINGS.questSurvival, blurb: STRINGS.questSurvivalBlurb },
       sky: { title: STRINGS.questSky, blurb: STRINGS.questSkyBlurb },
       breakthrough: { title: `🚩 ${STRINGS.breakthrough}`, blurb: run ? STRINGS.btContinue(run.stage, nextName(run.next, cityNameOf(save))) : STRINGS.breakthroughSub },
-      raid: { title: STRINGS.questRaid, blurb: (save.raidLevel ?? 1) > 1 ? `${STRINGS.raidLevel(save.raidLevel!)} · ${STRINGS.questRaidBlurb}` : STRINGS.questRaidBlurb },
+      raid: { title: STRINGS.questRaid, blurb: (save.raidLevel ?? 1) > 1 ? `${STRINGS.raidLevel(save.raidLevel!)} · ${STRINGS.hqName[hqAt(save.raidLevel!)]}. ${STRINGS.questRaidBlurb}` : STRINGS.questRaidBlurb },
       race: { title: STRINGS.questRace, blurb: STRINGS.questRaceBlurb },
       pup: { title: STRINGS.questPup, blurb: STRINGS.questPupBlurb },
     };

@@ -7,7 +7,7 @@ const store = (raw?: unknown) => { const m = new Map<string, string>(raw === und
 
 describe('the first time you meet an enemy', () => {
   it('the new kinds and the bosses each have a tip; old ones and the Splitter’s small ones have none', () => {
-    expect([...TIP_KINDS].sort()).toEqual(['airship', 'beetle', 'boomBug', 'fortress', 'helicopter', 'hq', 'minelayer', 'mole', 'outpost', 'rammer', 'rocketTruck', 'shieldTower', 'splitter', 'witch']);
+    expect([...TIP_KINDS].sort()).toEqual(['airship', 'beetle', 'boomBug', 'carrier', 'driller', 'fortress', 'helicopter', 'hive', 'hq', 'minelayer', 'mole', 'mothership', 'outpost', 'rammer', 'rocketTruck', 'shieldTower', 'silo', 'splitter', 'walker', 'witch']);
     for (const k of TIP_KINDS) expect(STRINGS.enemyTip[k].length).toBeGreaterThan(10);
     expect(nextTip(['slime', 'turret', 'mini', 'king'], [])).toBeNull();
   });

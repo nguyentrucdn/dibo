@@ -6,6 +6,7 @@ import { MACHINE_R, anyAbove, bodyR, flies, highUp, inTheWay, isBig, isBuilding 
 import type { Enemy, EnemyField } from './enemies';
 import { pushFx } from './fx';
 import { shootMine } from './minelayer';
+import { isShut } from './bossKinds';
 import { outOfReach } from './monsterTricks';
 import type { QuestEnv } from './quests/types';
 import { shootRocket } from './rockets';
@@ -128,8 +129,30 @@ function drones(a: Arsenal, f: EnemyField, p: Power, dt: number, ctx: ArsCtx, so
   }
 }
 
+/** The middle of the biggest group in reach that's worth a black hole. */
+function groupNear(a: Arsenal, f: EnemyField, p: Vec2, solid: (p: Vec2) => boolean): Vec2 | null {
+  const H = WEAPON.holes, all = [
+    ...f.enemies.filter(e => !e.locked && !e.idle && !isShut(e) && (aloft(a) || !flies(e))).map(e => ({ pos: e.pos, n: isBig(e) || isBuilding(e) ? 2 : 1 })),
+    ...a.monsters.filter(m => !outOfReach(m) && !m.idle).map(m => ({ pos: m.pos, n: 1 })),
+  ].filter(t => dist(t.pos, p) <= H.throwM + H.blastR);
+  let best: Vec2 | null = null, most = H.group - 1;
+  for (const t of all) {
+    if (dist(t.pos, p) > H.throwM || (!aloft(a) && solid(t.pos))) continue;
+    const n = all.reduce((s, x) => s + (dist(x.pos, t.pos) <= H.r ? x.n : 0), 0);
+    if (n > most) { most = n; best = t.pos; }
+  }
+  return best && { ...best };
+}
+
 function holes(a: Arsenal, f: EnemyField, dt: number, ctx: ArsCtx, solid: (p: Vec2) => boolean) {
   const H = WEAPON.holes;
+  a.holeCd = Math.max(0, a.holeCd - dt);
+  const at = a.holes > 0 && a.holeCd === 0 ? groupNear(a, f, ctx.pos, solid) : null;
+  if (at) {
+    a.holes -= 1; a.holeCd = H.againSec;
+    a.holeList.push({ from: { ...ctx.pos }, pos: at, flySec: H.flySec, sec: H.pullSec });
+    pushFx(a.fx, { k: 'launch', pos: { ...ctx.pos }, dir: Math.atan2(at.y - ctx.pos.y, at.x - ctx.pos.x) });
+  }
   a.holeList = a.holeList.filter(h => {
     if (h.flySec > 0) { h.flySec -= dt; if (h.flySec <= 0) pushFx(a.fx, { k: 'holeOpen', pos: { ...h.pos } }); return true; }
     h.sec -= dt;

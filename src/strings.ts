@@ -61,6 +61,12 @@ export const STRINGS = {
     beetle: '🪲 Beetle\nHit it from the side or behind!',
     fortress: '🏰 The Fortress\nDrive through the gaps and away from the beam!',
     airship: '🎈 The Airship\nDodge the shadows, shoot it over the roofs!',
+    walker: '🦿 The Walker\nIt stamps along your way: turn off!',
+    mothership: '🛸 The Mothership\nSlip between the sparks! Ringed in? Stop!',
+    driller: '🌀 The Driller\nLeave the red circle, hit it while it’s up!',
+    hive: '🥚 Monster hive\nPop its egg sacs, then drive through the gaps!',
+    silo: '🚀 Missile silo\nIts hatches can only be hurt while they’re open!',
+    carrier: '🛬 Sky carrier\nTake out its guns before it takes off!',
   },
   waveBanner: (n: number, of: number) => (n === of ? 'Boss wave!' : `Wave ${n}!`),
   timesUp: 'Time’s up!',
@@ -72,8 +78,8 @@ export const STRINGS = {
   /** The solo fighting games: like `fightHint` and `fightFollowHint`, plus the dash and the skill (matches with friends have neither). */
   soloFightHint: 'Arrows / WASD point where to go · hold Space to fire plasma · Z = dash · C = skill · V = switch view · M = sound · B = music',
   soloFightFollowHint: '↑ go · ↓ brake · ← → steer · hold Space to fire plasma · Z = dash · C = skill · V = switch view · M = sound · B = music',
-  survivalHint: 'Arrows / WASD point where to go · hold Space to fire · X = missile / bomb / black hole (hold X to switch) · Z = dash · C = skill · V = switch view · M = sound · B = music',
-  survivalFollowHint: '↑ go · ↓ brake · ← → steer · hold Space to fire · X = missile / bomb / black hole (hold to switch) · Z = dash · C = skill · V = switch view · M = sound · B = music',
+  survivalHint: 'Arrows / WASD point where to go · hold Space to fire · X = missile / bomb (hold X to switch) · Z = dash · C = skill · V = switch view · M = sound · B = music',
+  survivalFollowHint: '↑ go · ↓ brake · ← → steer · hold Space to fire · X = missile / bomb (hold to switch) · Z = dash · C = skill · V = switch view · M = sound · B = music',
   fightFollowHint: '↑ go · ↓ brake · ← → steer · hold Space to fire plasma · V = switch view · M = sound · B = music',
   questClassic: 'Classic',
   questClassicBlurb: 'One pickup, one drop. The original.',
@@ -235,7 +241,7 @@ export const STRINGS = {
   /** Shown the first time you meet each. */
   skyMonster: { wasp: '🐝 Wasps! They come in threes', jelly: '🪼 Jellyfish: keep away when it glows', eye: '👁️ Eye: turn when its beam goes bright', gargoyle: '🗿 Gargoyle: shoot it when it isn’t stone', phoenix: '🔥 Phoenix: dodge its dive, then break the egg', dragon: '🐉 Dragon: slip between the fireballs', serpent: '🐍 Serpent: hit it anywhere, mind the head' },
   skyTask: 'Stay in the air! Shoot what shoots at you',
-  skyHint: '← → turn · ↑ faster · hold Space to fire · X = missile / bomb / black hole (hold to switch) · Z = barrel roll · C = skill · M = sound · B = music',
+  skyHint: '← → turn · ↑ faster · hold Space to fire · X = missile / bomb (hold to switch) · Z = barrel roll · C = skill · M = sound · B = music',
   skyLoading: 'Getting the 3D city ready…',
   skyNo3d: 'This device can’t show 3D. Try Survival instead.',
   survivalTask: 'Survive! Dodge the shots',
@@ -255,11 +261,13 @@ export const STRINGS = {
   btFlag: 'the flag',
   /** A boss's name on its health bar, and what falls when it does. */
   flying: { heli: '🚁 Take off! Everything comes after you', jet: '✈️ Jet! Dash to drop bombs', ufo: '🛸 UFO! Fly over small enemies to throw them' },
-  bossName: { fortress: 'The Fortress', airship: 'The Airship', hq: 'The headquarters' },
+  bossName: { fortress: 'The Fortress', airship: 'The Airship', hq: 'The headquarters', walker: 'The Walker', mothership: 'The Mothership', driller: 'The Driller', hive: 'The Monster hive', silo: 'The Missile silo', carrier: 'The Sky carrier' },
+  /** What a raid of a level attacks. */
+  hqName: { hq: 'Headquarters', hive: 'Monster hive', silo: 'Missile silo', carrier: 'Sky carrier' },
   questRaid: 'Destroy the HQ',
   questRaidBlurb: 'Attack! Take out the outposts for better rides, then blow up the headquarters.',
   raidLevel: (n: number) => `Level ${n}`,
-  raidUnlocked: (n: number) => `Level ${n} unlocked: tougher enemies`,
+  raidUnlocked: (n: number, hq: string) => `Level ${n} unlocked: ${hq}`,
   raidBest: (t: string) => `Fastest here: ${t}`,
   recRaid: 'Fastest raid',
   raidNoRoom: 'Not enough streets here to destroy an HQ. Pick a bigger place.',
@@ -269,7 +277,7 @@ export const STRINGS = {
   raidTask: (n: number, of: number) => `Outposts ${n}/${of}`,
   raidHq: 'Destroy the headquarters!',
   /** On the core's health bar while its gun towers stand. */
-  raidTowers: (n: number) => `Gun towers left: ${n}`,
+  raidTowers: (n: number, kind: string) => `${kind === 'hive' ? 'Egg sacs' : kind === 'silo' ? 'Hatches' : 'Gun towers'} left: ${n}`,
   raidWinTitle: 'Headquarters destroyed!',
   raidOutpostDown: (ride: string) => `Outpost down! ${ride}!`,
   raidDome: 'The dome is down!',
@@ -290,8 +298,8 @@ export const STRINGS = {
   btNewRun: 'New run',
   btPick: 'Pick your vehicle',
   /** The sci-fi weapons, as you pick them up. */
-  weaponName: { laser: '🔆 Laser!', tesla: '⚡ Tesla gun!', drones: '🛰️ Drones!', holes: '🌀 Black hole' },
-  specialIcon: { missiles: '🚀', bombs: '💣', holes: '🌀' },
+  weaponName: { laser: '🔆 Laser!', tesla: '⚡ Tesla gun!', drones: '🛰️ Drones!', holes: '🌀 Black hole! Opens by itself' },
+  specialIcon: { missiles: '🚀', bombs: '💣' },
   skillPick: 'Pick a skill',
   skillName: { deflect: '🪞 Deflect', emp: '⚡ EMP', decoy: '🎭 Decoy' },
   /** Survival: you drove over a skill disc. */

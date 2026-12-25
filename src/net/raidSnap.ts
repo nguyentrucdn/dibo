@@ -3,6 +3,7 @@ import { newAbilities } from '../game/abilities';
 import { craftOf, newArsenal, type Arsenal } from '../game/arsenal';
 import type { BShot } from '../game/breakthrough';
 import { newField, type Enemy, type EnemyField } from '../game/enemies';
+import { isHq } from '../game/bossKinds';
 import type { Fx } from '../game/fx';
 import type { QuestState } from '../game/quests/types';
 import { fmtTime } from '../game/quests/race';
@@ -31,6 +32,7 @@ export type ViewPlayer = Mate & { own: Own; ab: Abilities; shots: BShot[]; missi
 
 /** Only what's this near somebody is sent (outposts and the headquarters always are). */
 const SEND_M = 190;
+const LOOKS = ['fire', 'spark', 'ray', 'slime'] as const;
 const MOST = { bullets: 60, shots: 14, poofs: 6, items: 60, fx: 40 };
 const dist = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -47,7 +49,7 @@ const abOf = ({ skill, dashSec, dashCd, deflectSec, stopped, skillCd, uses, deco
 const enemyOf = ({ home: _h, soft: _s, again: _a, waveCd: _w, burst: _b, post: _p, patrol: _q, cd, boss, ...e }: Enemy): Partial<Enemy> => ({
   ...e, ...(e.kind === 'rocketTruck' ? { cd } : {}), ...(boss ? { boss: { ...boss, n: 0, cd: 0, cd2: 0 } } : {}),
 });
-const monsterOf = ({ home: _h, post: _p, next: _n, cd: _c, leapt: _l, called: _k, patrol: _q, ...m }: StreetMonster): Partial<StreetMonster> => m;
+const monsterOf = ({ home: _h, post: _p, next: _n, cd: _c, leapt: _l, called: _k, hatched: _t, patrol: _q, ...m }: StreetMonster): Partial<StreetMonster> => m;
 
 /** The raid as a message; `fx`: what happened since the last one. `share` (0–1) of the far-off and the short-lived is kept, to fit. */
 export function packRaid(p: RaidParty, fx: [string, Fx][], share = 1): RaidSnap {
@@ -62,8 +64,8 @@ export function packRaid(p: RaidParty, fx: [string, Fx][], share = 1): RaidSnap 
   };
   return trim({
     sec: p.sec, alert: p.raid.alert, down: p.raid.sites.map(s => (s.down ? 1 : 0)), open: p.raid.hq.open ? 1 : 0,
-    enemies: f.enemies.filter(e => e.site !== undefined || e.kind === 'hq' || near(e.pos) <= reach).map(enemyOf),
-    bullets: f.bullets.slice(-most(MOST.bullets)).map(b => [b.kind, b.pos.x, b.pos.y, b.vel.x, b.vel.y, b.leftM] as [string, ...number[]]),
+    enemies: f.enemies.filter(e => e.site !== undefined || isHq(e.kind) || near(e.pos) <= reach).map(enemyOf),
+    bullets: f.bullets.slice(-most(MOST.bullets)).map(b => [b.kind, b.pos.x, b.pos.y, b.vel.x, b.vel.y, b.leftM, ...(b.look ? [LOOKS.indexOf(b.look)] : [])] as [string, ...number[]]),
     melons: f.melons, rockets: f.rockets, mines: f.mines.filter(m => near(m.pos) <= reach),
     monsters: p.street.monsters.filter(m => near(m.pos) <= reach).map(monsterOf), webs: p.street.webs.map(w => [w.pos.x, w.pos.y, w.dir.x, w.dir.y, w.leftM]),
     items: p.street.items.length <= most(MOST.items) ? p.street.items : p.street.items.map(it => ({ it, m: near(it.pos) })).sort((a, b) => a.m - b.m).slice(0, most(MOST.items)).map(x => x.it), players: p.players.map(wire), fx: fx.slice(-most(MOST.fx)),
@@ -77,7 +79,7 @@ const mateOf = (x: Omit<Wire, 'shots' | 'missiles' | 'bombs' | 'holes' | 'poofs'
 export function unpackRaid(s: RaidSnap): RaidView {
   const field = newField(1);
   field.enemies = s.enemies.map(e => ({ cd: 9, burst: 0, waveCd: 0, phase: 0, ...e }) as Enemy);
-  field.bullets = s.bullets.map(([kind, x, y, vx, vy, leftM]) => ({ kind, pos: { x, y }, vel: { x: vx, y: vy }, r: 1, leftM, flownM: 9 }) as EnemyField['bullets'][number]);
+  field.bullets = s.bullets.map(([kind, x, y, vx, vy, leftM, look]) => ({ ...(look === undefined ? {} : { look: LOOKS[look] }), kind, pos: { x, y }, vel: { x: vx, y: vy }, r: 1, leftM, flownM: 9 }) as EnemyField['bullets'][number]);
   field.melons = s.melons; field.rockets = s.rockets; field.mines = s.mines;
   return {
     sec: s.sec, alert: s.alert, down: s.down, open: !!s.open, field, items: s.items,
@@ -117,7 +119,7 @@ export function raidQuest(v: RaidView, me: string, plan: RaidState, fx: Fx[]): Q
   };
   return {
     kind: 'raid', stops: [], timeLeftSec: 1e6, totalTimeSec: 1e6, over: false, seed: 0, counters: { hearts: mine.own.hearts, sec: v.sec }, enemies: field, arsenal, abilities: { ...mine.ab, fx: [] },
-    raid: { ...plan, alert: v.alert, hq: { ...plan.hq, open: v.open }, sites: plan.sites.map((s, i) => ({ ...s, down: !!v.down[i] })) },
+    raid: { ...plan, alert: v.alert, hq: { ...plan.hq, open: v.open, /* (The Sky carrier takes off.) */ pos: v.field.enemies.find(e => isHq(e.kind))?.pos ?? plan.hq.pos }, sites: plan.sites.map((s, i) => ({ ...s, down: !!v.down[i] })) },
   };
 }
 

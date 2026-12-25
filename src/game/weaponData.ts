@@ -15,7 +15,8 @@ export const WEAPON = {
   /** `rangeM`: on a ride whose gun shoots 60 m; more or less with others, in proportion. */
   tesla: { sec: 12, rangeM: 32, coneRad: 1, jumpM: 15, jumps: 3, fade: 0.7, everySec: 0.35, mul: 0.9 },
   drones: { sec: 15, rangeM: 35, orbitM: 9, turn: 2.4, everySec: 0.45, power: 0.5 },
-  holes: { most: 3, throwM: 25, flySec: 0.35, r: 18, pullSec: 1.5, pull: 14, eatM: 3, blastR: 12, dmg: 10 },
+  /** Opens by itself where at least `group` of them are within `r` of each other and `throwM` of you (a big one counts for two); then not for `againSec`. */
+  holes: { most: 3, throwM: 34, group: 2, againSec: 4, flySec: 0.35, r: 18, pullSec: 1.5, pull: 14, eatM: 3, blastR: 12, dmg: 10 },
 };
 
 /** The weapon you've picked up, and how long you still have it. `cd`: until its drones fire again. */
@@ -26,14 +27,10 @@ export type Hole = { from: Vec2; pos: Vec2; flySec: number; sec: number };
 /** Laser and Tesla fire instead of the gun; the drones shoot beside it. */
 export const replacesGun = (p: Power | null): boolean => p?.kind === 'laser' || p?.kind === 'tesla';
 
-export type SpecialKind = 'missiles' | 'bombs' | 'holes';
-const SPECIALS: SpecialKind[] = ['missiles', 'bombs', 'holes'];
+export type SpecialKind = 'missiles' | 'bombs';
 type Ammo = Record<SpecialKind, number> & { special: SpecialKind };
-const after = (a: Ammo, from: SpecialKind): SpecialKind | undefined => {
-  const i = SPECIALS.indexOf(from);
-  return [1, 2].map(k => SPECIALS[(i + k) % SPECIALS.length]).find(k => a[k] > 0);
-};
-/** What X fires now: the one you chose, or the next you have any of. */
-export const loadedSpecial = (a: Ammo): SpecialKind => (a[a.special] > 0 ? a.special : after(a, a.special) ?? a.special);
-/** Holding X: the next one you have any of. */
-export function swapSpecial(a: Ammo): void { const now = loadedSpecial(a); a.special = after(a, now) ?? now; }
+const other = (k: SpecialKind): SpecialKind => (k === 'missiles' ? 'bombs' : 'missiles');
+/** What X fires now: the one you chose, or the other if you have only that. */
+export const loadedSpecial = (a: Ammo): SpecialKind => (a[a.special] <= 0 && a[other(a.special)] > 0 ? other(a.special) : a.special);
+/** Holding X: the other one, if you have any. */
+export function swapSpecial(a: Ammo): void { const now = loadedSpecial(a); a.special = a[other(now)] > 0 ? other(now) : now; }

@@ -1,4 +1,5 @@
 import type { EnemyKind } from '../game/enemies';
+import { BOSS_KIND_ART } from './bossKindArt';
 
 /**
  * War & sci-fi art for the road shooters: top-down SVG, a 128×128 base and (except the zapper) a 128×32 gun that
@@ -211,7 +212,7 @@ const HQ_BASE = base(
   `<polygon points="${poly(8, 31, Math.PI / 8)}" fill="url(#wall)" stroke="#14191c" stroke-width="3"/><circle cx="64" cy="64" r="25" fill="none" stroke="#ffc400" stroke-width="3" stroke-dasharray="7 5"/>` + rivets(8, 28) +
   '<circle cx="64" cy="64" r="19" fill="#14191c" stroke="#0b0e10" stroke-width="2"/><circle cx="64" cy="64" r="17" fill="url(#core)"/>');
 
-export const SHOOTER_ART: Record<EnemyKind, { base: string; gun?: string }> = {
+export const SHOOTER_ART: Record<EnemyKind, { base: string; gun?: string; /** What stays on the ground when it takes off. */ yard?: string }> = {
   turret: { base: TURRET_BASE, gun: TURRET_GUN },
   catapult: { base: MORTAR_BASE, gun: MORTAR_GUN },
   spinner: { base: DRONE_BASE, gun: DRONE_GUN },
@@ -226,7 +227,8 @@ export const SHOOTER_ART: Record<EnemyKind, { base: string; gun?: string }> = {
   airship: { base: AIRSHIP_BASE },
   outpost: { base: OUTPOST_BASE, gun: OUTPOST_DISH },
   hq: { base: HQ_BASE },
+  ...BOSS_KIND_ART,
 };
 
 /** `skin`: its paint (0 as drawn, 1 desert, 2 night). */
-export const shooterTexture = (kind: EnemyKind, part: 'base' | 'gun', skin = 0) => `shooter-${kind}-${part}${skin ? `-${skin}` : ''}`;
+export const shooterTexture = (kind: EnemyKind, part: 'base' | 'gun' | 'yard', skin = 0) => `shooter-${kind}-${part}${skin ? `-${skin}` : ''}`;

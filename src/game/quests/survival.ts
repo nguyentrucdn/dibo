@@ -7,7 +7,7 @@ import { SHOOTER_HP } from '../breakthrough';
 import { pushFx } from '../fx';
 import { roomForMonster } from '../monsterTricks';
 import { calmHeli } from '../helicopter';
-import { GIANTS, isBig, makeBoss, makeGiant } from '../bosses';
+import { GIANTS, ROVERS, isBig, makeBoss, makeGiant, roverAt } from '../bosses';
 import { goldenAt } from '../looks';
 import { roomFor } from '../newEnemies';
 import { createRng } from '../rng';
@@ -72,12 +72,12 @@ function spawnMonster(a: Arsenal, g: RoadGraph, at: Vec2, sec: number) {
   }
 }
 
-/** A giant, then an Airship, by the clock; never while another big one is still about. */
+/** A giant, then a boss (they take turns), by the clock; never while another big one is still about. */
 function bigOnes(a: Arsenal, f: EnemyField, map: Parameters<typeof roadsideSpot>[0], at: Vec2, heading: number, sec: number) {
   if (f.enemies.some(isBig)) return;
   if (sec >= a.airshipAt) {
     a.airshipAt = Infinity; a.giantAt = Infinity; a.airships += 1;
-    const e = addEnemy(f, 'airship', { x: at.x + Math.cos(heading) * 90, y: at.y + Math.sin(heading) * 90 });
+    const e = addEnemy(f, roverAt(a.firstBoss + a.airships - 1, a.sky), { x: at.x + Math.cos(heading) * 90, y: at.y + Math.sin(heading) * 90 });
     makeBoss(e, a.airships); e.boss!.heading = heading + Math.PI;
     pushFx(a.fx, { k: 'bigIn', pos: { ...e.pos }, kind: e.kind });
   } else if (sec >= a.giantAt) {
@@ -123,7 +123,7 @@ export function startSurvival(env: QuestEnv, seed: number, shooters: number): { 
     quest: {
       kind: 'survival', stops: [], timeLeftSec: ENDLESS_SEC, totalTimeSec: ENDLESS_SEC, over: false, seed,
       counters: { hearts: SURVIVAL_HEARTS, sec: 0, spawnIn: spawnEvery(0), moveIn: 0 }, enemies,
-      arsenal: newArsenal(seed ^ 0x2545f491),
+      arsenal: { ...newArsenal(seed ^ 0x2545f491), firstBoss: seed % ROVERS.length },
     },
     start,
   };

@@ -3,6 +3,7 @@ import Phaser from 'phaser';
 import type { RunState } from '../game/run';
 import { QUESTS } from '../game/quests';
 import { isSkill } from '../game/abilities';
+import { isHq } from '../game/bossKinds';
 import type { BossKind } from '../game/bosses';
 import type { Enemy } from '../game/enemies';
 import { MONSTERS, WAVES } from '../game/quests/fight';
@@ -382,8 +383,8 @@ export class HudScene extends Phaser.Scene {
     g.fillStyle(0x1b1b1b, 0.85).fillRoundedRect(x0, y, w, 14, 7);
     if (share > 0) g.fillStyle(b.phase === 3 ? 0xff1744 : b.phase === 2 ? 0xff9100 : 0xffc400, 1).fillRoundedRect(x0 + 2, y + 2, Math.max(10, (w - 4) * share), 10, 5);
     g.lineStyle(2, 0x1b1b1b, 0.9);
-    for (const k of e.kind === 'hq' ? [1 / 3] : [1 / 3, 2 / 3]) g.lineBetween(x0 + 2 + (w - 4) * k, y + 1, x0 + 2 + (w - 4) * k, y + 13);
-    this.bossName.setText(e.locked ? STRINGS.raidTowers(towers) : STRINGS.bossName[e.kind as BossKind]).setPosition(x0 + w / 2, y - 10);
+    for (const k of isHq(e.kind) ? [1 / 3] : [1 / 3, 2 / 3]) g.lineBetween(x0 + 2 + (w - 4) * k, y + 1, x0 + 2 + (w - 4) * k, y + 13);
+    this.bossName.setText(e.locked && isHq(e.kind) ? STRINGS.raidTowers(towers, e.kind) : STRINGS.bossName[e.kind as BossKind]).setPosition(x0 + w / 2, y - 10);
   }
 
   /** Timer, task and badge at the top; corner buttons, credit, hint and street name at the bottom. */
@@ -457,7 +458,7 @@ export class HudScene extends Phaser.Scene {
     const rockets = s.quest.enemies?.rockets ?? [], hunters = s.quest.arsenal?.monsters ?? [], disc = s.quest.arsenal?.items.find(it => isSkill(it.kind));
     if (!f && !pup && !shooters.length && !rockets.length && !hunters.length && !disc) return;
     this.radarBase(s.vehicle.pos, s.vehicle.heading, camRot, narrow, (at, R) => {
-      for (const e of shooters) { const b = at(e.pos); g.fillStyle(e.site !== undefined ? 0xff9100 : e.kind === 'hq' && e.idle ? 0x40c4ff : 0xff5252, b.rim ? 0.5 : 1).fillCircle(b.x, b.y, e.boss ? 7 : e.giant || e.site !== undefined ? 5 : 3); }
+      for (const e of shooters) { const b = at(e.pos); g.fillStyle(e.site !== undefined ? 0xff9100 : isHq(e.kind) && e.idle ? 0x40c4ff : 0xff5252, b.rim ? 0.5 : 1).fillCircle(b.x, b.y, e.boss ? 7 : e.giant || e.site !== undefined ? 5 : 3); }
       // The skill disc to collect: purple.
       if (disc) { const b = at(disc.pos); g.fillStyle(0xce6bff, 1).fillCircle(b.x, b.y, 3.6); }
       // Survival's monsters: smaller and orange. Rockets: small white dots.

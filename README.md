@@ -18,7 +18,7 @@ A casual browser game: deliver food, race and fight cartoon monsters on the real
 - **Survival**: start on a scooter, collect weapons (even lasers and black holes), skills and better rides (from a car to a hover tank or a Starfighter), and last as long as you can. Time and everything you destroy count towards your high score in each city.
 - **3D Survival**: fly over the city in 3D, by day, at sunset or at night. You start in a helicopter, and each upgrade lets you choose one of two aircraft: a Jet or a Racer, then a Starfighter or a Stealth wing, then a Nova or a Saucer. Houses look the way they do in each country. Survival's enemies and weapons, plus monsters of the sky: wasps, jellyfish, a flying eye, gargoyles, a phoenix, a dragon and a serpent. It has its own high scores.
 - **Breakthrough**: fight your way across the city to the flag, then on to the next city.
-- **Destroy the HQ**: take out the outposts, then blow up the headquarters.
+- **Destroy the HQ**: fight through the camps on the way, take out the outposts, then blow up the headquarters. Each level has another kind: the base, a Monster hive, a Missile silo, a Sky carrier
 
 **Challenges**
 - **Street race**: race through the gates and beat your best time.
@@ -54,7 +54,7 @@ Hold a drive key longer to go faster.
 | Space (hold) | Fire | All battle modes |
 | Z | Dash (a jet also drops bombs, a Mech jumps and slams the ground) | All battle modes, except castle matches with friends |
 | C | Use your skill | Same as Z |
-| X (tap) | Fire a missile, drop a bomb or throw a black hole | Survival, 3D Survival, Destroy the HQ |
+| X (tap) | Fire a missile or drop a bomb (black holes open by themselves when enemies bunch up) | Survival, 3D Survival, Destroy the HQ |
 | X (hold) | Switch between them | Survival, 3D Survival, Destroy the HQ |
 
 When you play as an attacker in *Defenders vs attackers*, Space uses your skill.

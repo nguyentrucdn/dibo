@@ -8,6 +8,7 @@ import { HIT_INVULN_SEC, type Enemy, type EnemyField } from './enemies';
 import { CRAFT, FLIGHT, JET, newFlight, type Craft, type Flight, type FlyKind } from './flight';
 import { outOfReach } from './monsterTricks';
 import { shootMine, takeBlasts } from './minelayer';
+import { isShut } from './bossKinds';
 import { anyAbove, flies, highUp, inTheWay, isBuilding, FIRST_AIRSHIP_SEC, FIRST_GIANT_SEC, bodyR, damageTo, isBig, spoils } from './bosses';
 import { pushFx, type Fx } from './fx';
 import { shieldOf } from './newEnemies';
@@ -90,7 +91,7 @@ export type Arsenal = {
   grab: Grab | null; grabCd: number; carpet: number;
   /** Hovering over water just now: what's after you flies out to you, and your shots pass over everything. */
   wet: boolean; /** The Mech is in mid-jump. */ jumping: boolean;
-  missiles: number; bombs: number; holes: number; special: SpecialKind;
+  missiles: number; bombs: number; /** Black holes in hand (they open by themselves), and until the next may. */ holes: number; holeCd: number; special: SpecialKind;
   /** The sci-fi weapon you have for now, how far its laser reaches this moment (0: off), and black holes at work. */
   power: Power | null; beam: number; holeList: Hole[];
   /** Seconds to the next weapon disc (it waits while one is out), and the discs' own random numbers. */
@@ -108,7 +109,7 @@ export type Arsenal = {
   /** Monsters in the streets, spiders' webs and how long one still holds you, seconds to the next monster, and their own random numbers. */
   monsters: StreetMonster[]; webs: Web[]; stuckSec: number; monsterIn: number; monsterSeed: number;
   /** Coins for giants and bosses; what fell, waiting for its items to be put on a street; when the next ones come (s into the run) and how many Airships have come. */
-  bonus: number; fallen: { pos: Vec2; items: number; boss: boolean; /** Weapon discs on top. */ arms?: number; /** For how many players there's a disc that swaps your ride for the sci-fi one. */ swaps?: number }[]; giantAt: number; airshipAt: number; airships: number;
+  bonus: number; fallen: { pos: Vec2; items: number; boss: boolean; /** Weapon discs on top. */ arms?: number; /** For how many players there's a disc that swaps your ride for the sci-fi one. */ swaps?: number }[]; giantAt: number; airshipAt: number; airships: number; /** Which boss came first. */ firstBoss: number;
   /** An upgrade or drop-back message; a new object each time, cleared after BANNER_SEC. */
   banner: { text: string; sec: number } | null;
 };
@@ -137,12 +138,12 @@ export const tierDef = (a: Pick<Arsenal, 'tier' | 'scifi' | 'sky'>): TierDef => 
 export const craftOf = (a: Pick<Arsenal, 'tier' | 'scifi' | 'air' | 'sky'>): Craft | null => (!a.air.up || a.air.hop ? null : a.sky ? tierDef(a).craft! : TIERS[a.tier] === 'gunship' ? (a.scifi[a.tier] ? 'star' : 'heli') : a.air.craft);
 
 export const newArsenal = (seed: number): Arsenal => ({
-  tier: 0, scifi: [], swapped: 0, grab: null, grabCd: 0, carpet: 0, wet: false, jumping: false, hearts: SURVIVAL_TIERS.scooter.hearts, gun: 1, missiles: 0, bombs: 0, holes: 0, special: 'missiles',
+  tier: 0, scifi: [], swapped: 0, grab: null, grabCd: 0, carpet: 0, wet: false, jumping: false, hearts: SURVIVAL_TIERS.scooter.hearts, gun: 1, missiles: 0, bombs: 0, holes: 0, holeCd: 0, special: 'missiles',
   power: null, beam: 0, holeList: [], weaponIn: WEAPON.firstSec, weaponSeed: (seed ^ 0x1b873593) >>> 0 || 1,
   boosts: { armour: 0, speed: 0, rapid: 0 }, air: newFlight(), tierSec: 0, streetIn: STREET_ITEM_SEC, skillIn: SKILL_FIRST_SEC,
   items: [], shots: [], missileList: [], bombList: [], poofs: [],
   fireCd: 0, kills: 0, nextId: 1, seed: seed >>> 0 || 1, fx: [], banner: null,
-  monsters: [], webs: [], stuckSec: 0, monsterIn: MONSTER_FIRST_SEC, bonus: 0, fallen: [], giantAt: FIRST_GIANT_SEC, airshipAt: FIRST_AIRSHIP_SEC, airships: 0, monsterSeed: (seed ^ 0x5f356495) >>> 0 || 1,
+  monsters: [], webs: [], stuckSec: 0, monsterIn: MONSTER_FIRST_SEC, bonus: 0, fallen: [], giantAt: FIRST_GIANT_SEC, airshipAt: FIRST_AIRSHIP_SEC, airships: 0, firstBoss: 0, monsterSeed: (seed ^ 0x5f356495) >>> 0 || 1,
 });
 
 /** Move to `tier` with full hearts and a fresh 75 s clock; the banner says whether it was up or down. `scifi`: up to its sci-fi ride. */
@@ -240,7 +241,7 @@ export function killShooter(a: Arsenal, f: EnemyField, e: Enemy): void {
 
 /** A shooter takes `n` hit points of damage, unless a Shield tower protects it. */
 export function damageShooter(a: Arsenal, f: EnemyField, e: Enemy, n: number, shielded = !!shieldOf(f, e)) {
-  if (shielded || e.locked) { pushFx(a.fx, { k: 'shielded', pos: { ...e.pos } }); return; }
+  if (shielded || e.locked || isShut(e)) { pushFx(a.fx, { k: 'shielded', pos: { ...e.pos } }); return; }
   e.idle = undefined;   // that wakes it
   e.hp = (e.hp ?? 1) - damageTo(e, n);
   if (e.hp <= 0) killShooter(a, f, e);
@@ -278,12 +279,12 @@ export function blast(a: Arsenal, f: EnemyField, pos: Vec2, r: number, dmg: numb
 
 function nearestTarget(a: Arsenal, f: EnemyField, p: Vec2, maxM: number): { pos: Vec2 } | null {
   let best: { pos: Vec2 } | null = null, bd = maxM;
-  for (const e of [...f.enemies.filter(e => !e.locked), ...a.monsters.filter(m => m.kind !== 'mole' || !outOfReach(m))]) { const d = dist(e.pos, p); if (d <= bd) { bd = d; best = e; } }
+  for (const e of [...f.enemies.filter(e => !e.locked && !isShut(e)), ...a.monsters.filter(m => m.kind !== 'mole' || !outOfReach(m))]) { const d = dist(e.pos, p); if (d <= bd) { bd = d; best = e; } }
   return best;
 }
 
 /** Fires the loaded special (or another kind if it's empty). */
-function fireSpecial(a: Arsenal, ctx: ArsCtx, solid: (p: Vec2) => boolean) {
+function fireSpecial(a: Arsenal, ctx: ArsCtx) {
   const kind = loadedSpecial(a);
   if (a[kind] <= 0) return;
   a[kind] -= 1;
@@ -292,14 +293,7 @@ function fireSpecial(a: Arsenal, ctx: ArsCtx, solid: (p: Vec2) => boolean) {
     const pos = { x: ctx.pos.x + dir.x * MUZZLE_M, y: ctx.pos.y + dir.y * MUZZLE_M };
     a.missileList.push({ pos, dir, leftM: MISSILE_RANGE_M });
     pushFx(a.fx, { k: 'launch', pos: { ...pos }, dir: ctx.heading });
-  } else if (kind === 'bombs') a.bombList.push({ pos: { ...ctx.pos }, fuse: BOMB_FUSE_SEC });
-  else {
-    // As far ahead as it goes, or to just before a wall.
-    let pos = { ...ctx.pos };
-    for (let m = 1; m <= WEAPON.holes.throwM; m++) { const q = { x: ctx.pos.x + dir.x * m, y: ctx.pos.y + dir.y * m }; if (!aloft(a) && m > CLEAR_M && solid(q)) break; pos = q; }
-    a.holeList.push({ from: { ...ctx.pos }, pos, flySec: WEAPON.holes.flySec, sec: WEAPON.holes.pullSec });
-    pushFx(a.fx, { k: 'launch', pos: { ...ctx.pos }, dir: ctx.heading });
-  }
+  } else a.bombList.push({ pos: { ...ctx.pos }, fuse: BOMB_FUSE_SEC });
 }
 
 /** One step of Survival's fighting: the gun, missiles and bombs, hits, kills and drops. */
@@ -308,7 +302,7 @@ export function stepCombat(a: Arsenal, f: EnemyField, dt: number, env: QuestEnv,
   const t = tierDef(a), street = streetCtx(a, f, ctx);
   a.poofs = a.poofs.map(p => ({ ...p, ttl: p.ttl - dt })).filter(p => p.ttl > 0);
   if (ctx.swap) swapSpecial(a);
-  if (ctx.special) fireSpecial(a, ctx, solid);
+  if (ctx.special) fireSpecial(a, ctx);
   // The gun: Breakthrough's spread and cooldowns, times the tier's fire rate (twice as fast while rapid lasts).
   a.fireCd = Math.max(0, a.fireCd - dt);
   if (ctx.fire && a.fireCd === 0 && !replacesGun(a.power)) {

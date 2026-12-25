@@ -4,7 +4,8 @@ import { pushFx, type Fx } from './fx';
 import type { MapData, Vec2 } from '../map/types';
 import { MONSTERS, SHOTS_AT, cooldownFor } from './battle/battle';
 import { HIT_INVULN_SEC, KEEP_NEAR_M, LEFT_BEHIND_M, addEnemy, keepNear, kindsForLevel, newField, roadsideSpot, spotAhead, START_GRACE_SEC, type Enemy, type EnemyField, type EnemyKind } from './enemies';
-import { BIG, GIANTS, bodyR, anyAbove, damageTo, flies, isBig, makeBoss, makeGiant, spoils, stageBig, stageNth, takeGift } from './bosses';
+import { KIND } from './bossKinds';
+import { BIG, GIANTS, bodyR, anyAbove, damageTo, highUp, inTheWay, isBig, makeBoss, makeGiant, roverAt, spoils, stageBig, stageNth, takeGift, type Rover } from './bosses';
 import { goldenAt } from './looks';
 import { shootRocket } from './rockets';
 import { roomForMonster } from './monsterTricks';
@@ -39,7 +40,7 @@ export type BreakState = Carry & {
   /** Coins for giants and bosses this stage. */
   bonus: number;
   /** An Airship still to come, once you're this near the flag. */
-  airship?: { flag: Vec2; atM: number };
+  airship?: { flag: Vec2; atM: number; kind: Rover };
   /** What happened, for effects and sound only. */
   fx: Fx[];
   /** Countdown to the next 'is it too quiet?' check. */
@@ -48,7 +49,7 @@ export type BreakState = Carry & {
 
 export { WAKE_M, CHASE_MUL } from './streetMonsters';
 export const SAFE_START_M = 60;
-export const SHOOTER_HP: Record<EnemyKind, number> = { turret: 3, catapult: 4, spinner: 4, sniper: 2, zapper: 3, rammer: NEW.rammer.hp, rocketTruck: NEW.rocketTruck.hp, shieldTower: NEW.shieldTower.hp, helicopter: NEW.helicopter.hp, minelayer: NEW.minelayer.hp, outpost: 60, hq: BIG.hq.hp, fortress: BIG.fortress.hp, airship: BIG.airship.hp };
+export const SHOOTER_HP: Record<EnemyKind, number> = { turret: 3, catapult: 4, spinner: 4, sniper: 2, zapper: 3, rammer: NEW.rammer.hp, rocketTruck: NEW.rocketTruck.hp, shieldTower: NEW.shieldTower.hp, helicopter: NEW.helicopter.hp, minelayer: NEW.minelayer.hp, outpost: 60, hq: BIG.hq.hp, fortress: BIG.fortress.hp, airship: BIG.airship.hp, hive: BIG.hq.hp, silo: BIG.hq.hp, carrier: BIG.hq.hp, walker: KIND.walker.hp, mothership: KIND.mothership.hp, driller: KIND.driller.hp, eggSac: 40, siloHatch: 40 };
 /** Extra hearts over the vehicle's own, and the top gun, engine and shield levels. */
 export const ITEM_CAPS = { hearts: 2, weapon: 4, engine: 4, shield: 4 };
 export const ENGINE_STEP = 0.1, SHIELD_PER_ITEM = 2, PICKUP_R = 5, DROP_CHANCE = 0.4;
@@ -115,7 +116,7 @@ export function startBreakthrough(env: QuestEnv, seed: number, carry: Carry): { 
   for (let i = 0; i < itemCount(s); i++) state.items.push({ id: state.nextId++, kind: ITEMS[Math.floor(rng() * ITEMS.length)], pos: { ...g.nodes[nearestMainNode(g, along(rng, 60))] } });
   // The stage's giant or boss (its own random numbers, so the rest of the stage is laid out as ever).
   const big = stageBig(s), own = createRng(seed ^ 0x1f83d9ab);
-  if (big === 'airship') state.airship = { flag, atM: dist(start, flag) / 2 };
+  if (big === 'airship') state.airship = { flag, atM: dist(start, flag) / 2, kind: roverAt(stageNth(s) - 1) };
   if (big === 'fortress') makeBoss(addEnemy(field, 'fortress', beforeFlag(g, start, flag)), stageNth(s));
   if (big === 'giant') {
     const mid = { x: (start.x + flag.x) / 2, y: (start.y + flag.y) / 2 }, p = roadsideSpot(env.map, own, mid, 0, 60) ?? roadsideSpot(env.map, own, mid, 0, 200);
@@ -209,7 +210,7 @@ export type BreakCtx = { pos: Vec2; heading: number; speed: number; fire: boolea
 
 /** A road shooter takes `n`; at none it blows up, counts, and may drop an item (unless a Shield tower protects it). */
 function hurtShooter(b: BreakState, f: EnemyField, e: Enemy, n: number, g: RoadGraph) {
-  if (shieldOf(f, e)) { pushFx(b.fx, { k: 'shielded', pos: { ...e.pos } }); return; }
+  if (shieldOf(f, e) || e.locked) { pushFx(b.fx, { k: 'shielded', pos: { ...e.pos } }); return; }
   e.hp = (e.hp ?? 1) - damageTo(e, n);
   if (e.hp > 0) { pushFx(b.fx, { k: 'ding', pos: { ...e.pos } }); return; }
   if (isBig(e)) { bigFalls(b, f, e, g); return; }
@@ -238,9 +239,10 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
   };
   // The stage's Airship comes in from ahead once you're half way.
   if (b.airship && dist(ctx.pos, b.airship.flag) <= b.airship.atM) {
+    const { kind } = b.airship;
     b.airship = undefined;
-    const e = addEnemy(f, 'airship', { x: ctx.pos.x + Math.cos(ctx.heading) * 90, y: ctx.pos.y + Math.sin(ctx.heading) * 90 });
-    makeBoss(e, stageNth(b.stage)); e.boss!.heading = ctx.heading + Math.PI; pushFx(b.fx, { k: 'bigIn', pos: { ...e.pos }, kind: 'airship' });
+    const e = addEnemy(f, kind, { x: ctx.pos.x + Math.cos(ctx.heading) * 90, y: ctx.pos.y + Math.sin(ctx.heading) * 90 });
+    makeBoss(e, stageNth(b.stage)); e.boss!.heading = ctx.heading + Math.PI; pushFx(b.fx, { k: 'bigIn', pos: { ...e.pos }, kind });
   }
   if (takeGift(f.enemies)) b.items.push({ id: b.nextId++, kind: 'repair', pos: { ...g.nodes[nearestMainNode(g, ctx.pos)] } });
   // Fire.
@@ -273,7 +275,7 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
         hurtStreetMonster(b, m, s.power, street);
         return false;
       }
-      const e = f.enemies.find(x => (!s.high || flies(x)) && dist(x.pos, s.pos) <= bodyR(x));
+      const e = f.enemies.find(x => (!s.high || highUp(x)) && inTheWay(x) && dist(x.pos, s.pos) <= bodyR(x));
       if (e) {
         if (v.freeze && !isBig(e) && !shieldOf(f, e)) e.frozenSec = Math.max(e.frozenSec ?? 0, FREEZE_SHOOTER_SEC);
         hurtShooter(b, f, e, s.power, g);

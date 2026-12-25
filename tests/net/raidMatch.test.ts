@@ -109,7 +109,7 @@ describe('a raid snapshot', () => {
   it('everyone sees each other’s laser, drones, lightning and black hole', () => {
     const { H, G, run, party } = game(), a = party.players[0].q.arsenal!, at = (r: RaidRun) => r.state.quest.arsenal!;
     run(0.3); a.power = { kind: 'laser', sec: 9, cd: 0 }; run(0.5, { honk: true }); expect(a.beam).toBeGreaterThan(0); expect(G.mates[0].own.beam).toBeGreaterThan(0); expect(G.mates[0].own.power!.kind).toBe('laser'); expect(at(G).beam).toBe(0); expect(at(G).power).toBeNull();
-    a.holes = 1; a.special = 'holes'; run(DT, { special: true }); run(0.4); expect(at(G).holeList).toHaveLength(1); expect(at(H).holeList).toHaveLength(1);
+    a.holes = 1; const me = party.players[0].pos; for (const y of [0, 5]) { const e = addEnemy(party.field, 'turret', { ...me }); e.hp = 99; e.cd = 99; e.pos.y += y; } run(0.4); expect(at(G).holeList).toHaveLength(1); expect(at(H).holeList).toHaveLength(1);
     const fx = fxFor('g', [['h', { k: 'arc', pos: { x: 0, y: 0 }, pts: [{ x: 0, y: 0 }], hit: true }]]); expect(fx).toHaveLength(1);
   });
   it('knocked out: the weapon is gone with you', () => {

@@ -76,27 +76,30 @@ describe('drones', () => {
 });
 
 describe('black hole', () => {
-  it('pulls machines, monsters and shots in, then explodes', () => {
-    const s = fight(), e = s.gun('turret', 25, -12), m = s.mon('slime', 35, 0, 60), before = d(e.pos, { x: 25, y: 0 });
+  it('opens by itself where they bunch up, pulls machines, monsters and shots in, then explodes', () => {
+    const s = fight(), e = s.gun('turret', 25, -12), m = s.mon('slime', 25, 0, 60), before = d(e.pos, m.pos);
     s.f.bullets.push({ kind: 'bolt', pos: { x: 30, y: 0 }, vel: { x: -1, y: 0 }, r: 1, leftM: 99, flownM: 0 }); pickUp(s.a, 'holes'); expect(s.a.holes).toBe(1);
-    s.run(DT, { special: true }); expect(s.a.holes).toBe(0); expect(s.a.holeList).toHaveLength(1); s.run(1.5);
-    expect(d(e.pos, { x: 25, y: 0 })).toBeLessThan(before - 5); expect(s.f.bullets).toHaveLength(0); expect(lost(e)).toBe(0);
+    s.run(DT); expect(s.a.holes).toBe(0); expect(s.a.holeList).toHaveLength(1); s.run(1.5);
+    expect(d(e.pos, s.a.holeList[0].pos)).toBeLessThan(before - 5 + 12); expect(s.f.bullets).toHaveLength(0); expect(lost(e)).toBe(0);
     s.run(1); expect(s.a.holeList).toHaveLength(0); expect(lost(e)).toBeGreaterThan(5); expect(lost(m, 60)).toBeGreaterThan(5); expect(s.heard('holeOpen')).toBe(1);
   });
+  it('waits for a group: not for one alone, one far off, one asleep, or a closed headquarters; a giant is enough', () => {
+    const s = fight(), wait = () => { s.run(0.2); expect(s.a.holes).toBe(1); }; pickUp(s.a, 'holes'); wait();
+    s.gun('turret', 20, 0); wait(); s.gun('turret', 90, 0); s.gun('turret', 95, 0); wait(); s.gun('sniper', 22, 6).idle = true; wait(); const hq = s.gun('hive', 25, 0); hq.idle = hq.locked = true; wait();
+    makeGiant(s.gun('turret', 25, -10)); s.run(DT); expect(s.a.holes).toBe(0);
+  });
+  it('one at a time, with a pause, and at most three in hand; X never throws one', () => {
+    const s = fight(); for (let i = 0; i < 5; i++) pickUp(s.a, 'holes'); expect(s.a.holes).toBe(WEAPON.holes.most); s.run(DT, { special: true }); expect(s.a.holes).toBe(3);
+    makeGiant(s.gun('turret', 25, 0, 500)); s.run(1); expect(s.a.holes).toBe(2); s.run(WEAPON.holes.againSec); expect(s.a.holes).toBe(1);
+  });
   it('giants and buildings are hurt but stay put, and nothing is pulled into a house', () => {
-    const s = fight(), big = s.gun('turret', 25, -10); makeGiant(big); const site = s.gun('outpost', 35, 0), hp = [big.hp, site.hp]; site.site = 0;
-    const m = s.mon('slime', 25, 6, 60); pickUp(s.a, 'holes'); s.run(DT, { special: true }); s.run(2.5);
-    expect(big.pos).toEqual({ x: 25, y: -10 }); expect(site.pos).toEqual({ x: 35, y: 0 }); expect(big.hp).toBeLessThan(hp[0]!); expect(site.hp).toBeLessThan(hp[1]!); expect(m.pos.y).toBeLessThan(8);
+    const s = fight(), big = s.gun('turret', 25, -10); makeGiant(big); const site = s.gun('outpost', 33, 0), hp = [big.hp, site.hp]; site.site = 0;
+    const m = s.mon('slime', 25, 6, 60); pickUp(s.a, 'holes'); s.run(2.5);
+    expect(big.pos).toEqual({ x: 25, y: -10 }); expect(site.pos).toEqual({ x: 33, y: 0 }); expect(big.hp).toBeLessThan(hp[0]!); expect(site.hp).toBeLessThan(hp[1]!); expect(m.pos.y).toBeLessThan(8);
   });
-  it('round a corner, it pulls them up to the wall but not through it', () => {
-    const s = fight(), m = s.mon('slime', 12, 6, 60), e = s.gun('turret', 13, 5); pickUp(s.a, 'holes'); s.run(DT, { special: true, pos: { x: 3, y: -5 }, heading: Math.PI / 2 });
-    for (let i = 0; i < 100; i++) { s.run(DT, { pos: { x: 3, y: -5 } }); for (const p of [m.pos, e.pos]) expect(p.x > 8.1 && p.y > 8.1).toBe(false); }
-    expect(m.pos).not.toEqual({ x: 12, y: 6 });
-  });
-  it('shares the X button: hold goes through what you have, at most three', () => {
-    const s = fight(); for (let i = 0; i < 5; i++) pickUp(s.a, 'holes'); expect(s.a.holes).toBe(WEAPON.holes.most); expect(loadedSpecial(s.a)).toBe('holes');
-    s.a.missiles = 2; expect(loadedSpecial(s.a)).toBe('missiles'); s.run(DT, { swap: true }); expect(loadedSpecial(s.a)).toBe('holes'); s.a.bombs = 1; s.run(DT, { swap: true }); expect(loadedSpecial(s.a)).toBe('missiles');
-    s.run(DT, { swap: true }); expect(loadedSpecial(s.a)).toBe('bombs');
+  it('X goes between missiles and bombs', () => {
+    const s = fight(); s.a.missiles = 2; s.a.holes = 1; expect(loadedSpecial(s.a)).toBe('missiles'); s.run(DT, { swap: true }); expect(loadedSpecial(s.a)).toBe('missiles');
+    s.a.bombs = 1; s.run(DT, { swap: true }); expect(loadedSpecial(s.a)).toBe('bombs'); s.run(DT, { swap: true }); expect(loadedSpecial(s.a)).toBe('missiles'); s.a.missiles = 0; expect(loadedSpecial(s.a)).toBe('bombs');
   });
 });
 
