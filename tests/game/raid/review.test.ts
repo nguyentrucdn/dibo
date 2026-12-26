@@ -12,7 +12,7 @@ import { waitForRound } from '../../../src/net/roundStart';
 import { GuestSession, HostSession } from '../../../src/net/session';
 import { RaidRun } from '../../../src/scenes/runRaid';
 
-const map = JSON.parse(readFileSync('public/cities/hanoi-old-quarter.json', 'utf8')), DT = 1 / 30, CODE = 'DIBO-7KQ';
+const map = JSON.parse(readFileSync('public/cities/hanoi-old-quarter.json', 'utf8')), DT = 1 / 30, CODE = 'HAVOC-7KQ';
 const env: any = { map, index: createSpatialIndex(map), featured: new Set(), level: 1 };
 const d = (a: any, b: any) => Math.hypot(a.x - b.x, a.y - b.y);
 const party = (n = 2, seed = 5) => { const p = newParty(env, seed, ['a', 'b', 'c', 'd'].slice(0, n).map(id => ({ id, name: id })), 1); for (const x of p.players) x.q.enemies!.graceSec = 0; return p; };

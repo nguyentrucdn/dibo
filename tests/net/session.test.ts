@@ -3,7 +3,7 @@ import { memoryNetwork } from '../../src/net/link';
 import { GuestSession, HostSession, tabId } from '../../src/net/session';
 import { PROTOCOL_VERSION, type LobbyState, type Msg } from '../../src/net/protocol';
 
-const CODE = 'DIBO-7KQ';
+const CODE = 'HAVOC-7KQ';
 
 function lobby(mode: 'coop' | 'versus' = 'versus'): LobbyState {
   return { code: CODE, place: { kind: 'city', id: 'hanoi' }, mode, players: [{ id: 'h', name: 'Truc', role: 'defender', host: true }], started: false };
@@ -120,7 +120,7 @@ describe('sessions over the in-memory network', () => {
   it('Review Focus 4 — wrong code → join returns null → GuestSession reports unreachable', () => {
     const net = memoryNetwork();
     new HostSession(net.host(CODE)!, lobby());
-    const link = net.join('DIBO-ZZZ');
+    const link = net.join('HAVOC-ZZZ');
     expect(link).toBeNull();
     const g = new GuestSession(link, 'Minh', 'm');
     const reason = last<string>(cb => g.onReject(cb));

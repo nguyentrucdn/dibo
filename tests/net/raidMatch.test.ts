@@ -15,7 +15,7 @@ import { RaidRun } from '../../src/scenes/runRaid';
 
 const map = JSON.parse(readFileSync('public/cities/hanoi-old-quarter.json', 'utf8'));
 const env: any = { map, index: createSpatialIndex(map), featured: new Set(), level: 1 };
-const DT = 1 / 30, idle = { throttle: 0, steer: 0, honk: false }, CODE = 'DIBO-7KQ';
+const DT = 1 / 30, idle = { throttle: 0, steer: 0, honk: false }, CODE = 'HAVOC-7KQ';
 const d = (a: any, b: any) => Math.hypot(a.x - b.x, a.y - b.y);
 const lobby = (): LobbyState => ({ code: CODE, place: { kind: 'city', id: 'x' }, mode: 'raid', players: [{ id: 'h', name: 'An', role: 'defender', host: true }], started: false });
 const later = () => performance.now() + 500;

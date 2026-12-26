@@ -4,7 +4,7 @@ import { waitForWelcome, type JoinOutcome } from '../../src/net/joinWait';
 import type { LobbyState, Msg } from '../../src/net/protocol';
 import { GuestSession, HostSession } from '../../src/net/session';
 
-const CODE = 'DIBO-7KQ';
+const CODE = 'HAVOC-7KQ';
 const lobby = (): LobbyState => ({ code: CODE, place: { kind: 'city', id: 'hanoi' }, mode: 'coop', players: [{ id: 'h', name: 'Truc', role: 'defender', host: true }], started: false });
 
 /** A guest whose host end we drive by hand (no HostSession answering). */

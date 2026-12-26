@@ -3,7 +3,7 @@ import { canStart, lobbyJoin, lobbyLeave, lobbyRename, lobbySwitch } from '../..
 import type { LobbyState } from '../../src/net/protocol';
 
 function lobby(mode: 'coop' | 'versus' = 'versus'): LobbyState {
-  return { code: 'DIBO-7KQ', place: { kind: 'city', id: 'hanoi' }, mode, players: [{ id: 'h', name: 'Truc', role: 'defender', host: true }], started: false };
+  return { code: 'HAVOC-7KQ', place: { kind: 'city', id: 'hanoi' }, mode, players: [{ id: 'h', name: 'Truc', role: 'defender', host: true }], started: false };
 }
 
 function join(s: LobbyState, id: string, name: string): LobbyState {

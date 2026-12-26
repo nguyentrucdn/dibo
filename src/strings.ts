@@ -2,7 +2,7 @@
 export const points = (n: number) => n.toLocaleString('en-US');
 
 export const STRINGS = {
-  title: 'Dibo',
+  title: 'Hometown Havoc',
   osmCredit: '© OpenStreetMap contributors',
   /** Where houses from Overture Maps stand as well. */
   overtureCredit: '© OpenStreetMap contributors, Overture Maps, Google, Microsoft',
@@ -180,8 +180,8 @@ export const STRINGS = {
   mpVersus: 'Defenders vs attackers',
   mpCreateGo: 'Create game',
   mpCodeLabel: 'Game code',
-  mpCodePlaceholder: 'DIBO-7KQ',
-  mpBadCode: 'Codes look like DIBO-7KQ.',
+  mpCodePlaceholder: 'HAVOC-7KQ',
+  mpBadCode: 'Codes look like HAVOC-7KQ.',
   mpJoinGo: 'Join',
   mpCreating: 'Setting up the game…',
   mpJoining: 'Joining…',

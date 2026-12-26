@@ -2,11 +2,11 @@ import type { Rng } from '../game/rng';
 
 /** Letters and digits that can't be mistaken for each other (no I, L, O, 0, 1). */
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const PREFIX = 'DIBO-';
+const PREFIX = 'HAVOC-';
 const CODE_LEN = 3;
 const CODE_RE = new RegExp(`^${PREFIX}[${ALPHABET}]{${CODE_LEN}}$`);
 
-/** A fresh game code like DIBO-7KQ. */
+/** A fresh game code like HAVOC-7KQ. */
 export function newCode(rng: Rng): string {
   let s = PREFIX;
   for (let i = 0; i < CODE_LEN; i++) s += ALPHABET[Math.floor(rng() * ALPHABET.length)];
@@ -18,7 +18,7 @@ export function isCode(s: string): boolean {
   return CODE_RE.test(s.trim().toUpperCase());
 }
 
-/** The PeerJS id the host registers under: `dibo-` + lower-case code (so `dibo-dibo-7kq`). */
+/** The PeerJS id the host registers under: `dibo-` + lower-case code (so `dibo-havoc-7kq`; the game was called Dibo at first). */
 export function peerIdFor(code: string): string {
   return `dibo-${code.trim().toLowerCase()}`;
 }

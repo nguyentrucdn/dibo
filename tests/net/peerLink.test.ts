@@ -24,7 +24,7 @@ describe('peerHub', () => {
   it('gives up as unreachable after 10 s with no answer, and lets the half-open peer go', async () => {
     expect(HUB_TIMEOUT_MS).toBe(10_000);
     let why: unknown = null;
-    const p = peerHub('DIBO-7KQ').catch(e => { why = e; });
+    const p = peerHub('HAVOC-7KQ').catch(e => { why = e; });
     await vi.advanceTimersByTimeAsync(HUB_TIMEOUT_MS - 1);
     expect(why).toBeNull();
     await vi.advanceTimersByTimeAsync(1);
@@ -34,7 +34,7 @@ describe('peerHub', () => {
   });
 
   it('an answer in time opens the hub; a late one after giving up changes nothing', async () => {
-    const ok = peerHub('DIBO-7KQ');
+    const ok = peerHub('HAVOC-7KQ');
     await vi.advanceTimersByTimeAsync(0);
     FakePeer.made[0].emit('open');
     const hub = await ok;
@@ -43,7 +43,7 @@ describe('peerHub', () => {
     hub.close();
 
     let why: unknown = null;
-    const late = peerHub('DIBO-8KQ').catch(e => { why = e; });
+    const late = peerHub('HAVOC-8KQ').catch(e => { why = e; });
     await vi.advanceTimersByTimeAsync(HUB_TIMEOUT_MS);
     await late;
     FakePeer.made[1].emit('open');

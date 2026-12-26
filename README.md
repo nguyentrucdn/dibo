@@ -1,4 +1,4 @@
-# Dibo
+# Hometown Havoc
 
 A casual browser game: deliver food, race and fight cartoon monsters on the real streets of real cities. It works on computers and phones. You see the city in 3D from behind your vehicle; on a device that is too slow for that, the game switches to a flat map by itself. Streets, houses, shop names, building heights and many trees come from OpenStreetMap, and more houses, seen from the air, from Overture Maps; no house is made up.
 

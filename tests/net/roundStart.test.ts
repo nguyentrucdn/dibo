@@ -5,7 +5,7 @@ import { waitForRound } from '../../src/net/roundStart';
 import { GuestSession, HostSession, type RejectReason } from '../../src/net/session';
 import type { MapData } from '../../src/map/types';
 
-const CODE = 'DIBO-7KQ';
+const CODE = 'HAVOC-7KQ';
 const MAP: MapData = { center: { lat: 38.71, lon: -9.13 }, bounds: { w: 900, h: 700 }, roads: [], areas: [], pois: [{ name: 'Sé "do" Lisboa 🍜' }] } as unknown as MapData;
 
 function anywhereLobby(): LobbyState {

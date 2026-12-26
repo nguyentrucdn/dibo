@@ -225,9 +225,9 @@ export class Aircraft {
   dispose(): void { for (const m of [this.paint, this.glass, this.flames, this.blur, ...this.glows.values()]) m.dispose(); }
 }
 
-/** The mark on each wing: Dibo's D. */
+/** The mark on each wing: an H, for Havoc. */
 let mark: THREE.MeshBasicMaterial | null = null;
 const MARK = () => (mark ??= new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, map: picture(128, 128, c => {
   c.fillStyle = '#ff7a1a'; c.beginPath(); c.arc(64, 64, 58, 0, 7); c.fill(); c.lineWidth = 6; c.strokeStyle = '#ffffff'; c.beginPath(); c.arc(64, 64, 52, 0, 7); c.stroke();
-  c.fillStyle = '#ffffff'; c.font = 'bold 74px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('D', 66, 69);
+  c.fillStyle = '#ffffff'; c.font = 'bold 74px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('H', 64, 69);
 }) }));
