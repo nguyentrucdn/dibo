@@ -8,6 +8,7 @@ import { HIT_INVULN_SEC, START_GRACE_SEC, newField, stepEnemies, type EnemyField
 import { newFlight } from '../flight';
 import { pushFx, type Fx } from '../fx';
 import { hullAt } from '../hull';
+import { raidStep, stepHeat, warm } from '../quests/heat';
 import { bodyOf } from '../ride';
 import { driveOn, flightDisc, monstersOn, placeFallen, shootOn, streetSupplies } from '../quests/arsenalRun';
 import { mainNetwork, nearestMainNode, nearestNode, roadGraph } from '../quests/roadGraph';
@@ -116,7 +117,8 @@ export function stepParty(p: RaidParty, dt: number, env: QuestEnv, inputs: Recor
     x.pos = { ...i.pos }; x.heading = i.heading; x.speed = i.speed; x.fire = i.fire;
     press.set(x.id, i);
   }
-  const up = p.players.filter(x => !x.gone && x.outSec === 0);
+  const up = p.players.filter(x => !x.gone && x.outSec === 0), heat = stepHeat(raidStep(p.raid), env.trueSize);
+  for (const x of p.players) warm(x.q.enemies!, x.q.arsenal!, heat);
   const ctx = (x: PartyPlayer, shot = false): TickCtx => ({ pos: x.pos, heading: x.heading, speed: x.speed, fire: x.fire, crashed: false, shot, special: press.get(x.id)?.special, swap: press.get(x.id)?.swap });
   const out = (x: PartyPlayer) => knockOut(x);
   // What they pressed.

@@ -1,5 +1,6 @@
 import { STRINGS } from '../../strings';
 import { breakMods, newCarry, startBreakthrough, stepBreakthrough } from '../breakthrough';
+import { stepHeat, warm } from './heat';
 import { fmtTime } from './race';
 import type { QuestDef } from './types';
 
@@ -32,6 +33,7 @@ export const breakthrough: QuestDef = {
   mods(q) { return breakMods(q.breakthrough!); },
   tick(q, dt, env, ctx) {
     q.counters.sec += dt;
+    warm(q.enemies!, q.breakthrough!, stepHeat(q.breakthrough!.stage - 1, env.trueSize));
     const r = stepBreakthrough(q.breakthrough!, q.enemies!, dt, env, { pos: ctx.pos, heading: ctx.heading, speed: ctx.speed, fire: ctx.fire, shot: !!ctx.shot, abilities: q.abilities });
     if (r.dead) q.over = 'defeated';
   },

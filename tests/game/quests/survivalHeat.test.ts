@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { BOLT, addEnemy, newField, stepEnemies } from '../../../src/game/enemies';
-import { SHOOTER_HP } from '../../../src/game/breakthrough';
+import { SHOOTER_HP, newCarry } from '../../../src/game/breakthrough';
+import { newParty, stepParty } from '../../../src/game/raid/party';
 import { createFog } from '../../../src/game/fog';
-import { HEAT, heatOf } from '../../../src/game/quests/heat';
+import { HEAT, heatOf, skyHeat, stepHeat } from '../../../src/game/quests/heat';
 import type { QuestEnv, QuestKind } from '../../../src/game/quests/types';
 import { startRun, stepRun } from '../../../src/game/run';
 import { stepStreetMonsters, type StreetCtx } from '../../../src/game/streetMonsters';
@@ -30,11 +31,30 @@ describe('Survival gets more dangerous the longer you last', () => {
     expect(went(1.5)).toBeCloseTo(went() * 1.5);
   });
   const at = (kind: QuestKind, sec: number, trueSize = false) => { const e = env(trueSize); let s = startRun(e, createFog(map), 5, kind); const f = s.quest.enemies!; f.invulnSec = 1e9; f.enemies = []; s.quest.counters.sec = sec; s.quest.counters.spawnIn = 0; s.quest.arsenal!.giantAt = s.quest.arsenal!.airshipAt = Infinity; s = stepRun(s, idle, 1 / 30, e); return s.quest.enemies!; };
-  it('late in a run its machines are hot and tougher; Flight Survival keeps its own pace', () => {
-    const late = at('survival', 300), early = at('survival', 5); expect(early.enemies[0].hp).toBe(SHOOTER_HP[early.enemies[0].kind]); expect(late.enemies[0].hp).toBe(SHOOTER_HP[late.enemies[0].kind] + heatOf(300).hp); expect(late.heat!.fast).toBeCloseTo(heatOf(300).fast); expect(at('survival', 120, true).heat!.fast).toBeGreaterThan(at('survival', 120).heat!.fast); expect(at('sky', 300).heat).toBeUndefined();
+  it('late in a run its machines are hot and tougher; so are Flight Survival’s', () => {
+    const late = at('survival', 300), early = at('survival', 5); expect(early.enemies[0].hp).toBe(SHOOTER_HP[early.enemies[0].kind]); expect(late.enemies[0].hp).toBe(SHOOTER_HP[late.enemies[0].kind] + heatOf(300).hp); expect(late.heat!.fast).toBeCloseTo(heatOf(300).fast); expect(at('survival', 120, true).heat!.fast).toBeGreaterThan(at('survival', 120).heat!.fast); expect(at('sky', 300).heat!.fast).toBeCloseTo(skyHeat(300).fast); expect(at('sky', 300).enemies[0].hp).toBe(SHOOTER_HP[at('sky', 300).enemies[0].kind] + skyHeat(300).hp); expect(at('sky', 5).heat).toEqual({ fast: 1, rate: 1 });
   });
-  it('and so do its arrivals', () => {
+  it('Flight Survival’s machines arrive as they did', () => {
     const e = env(), r = startRun(e, createFog(map), 5, 'sky'), q = r.quest; q.counters.sec = 300; q.counters.spawnIn = 0; q.arsenal!.monsterIn = 0; q.arsenal!.giantAt = q.arsenal!.airshipAt = Infinity; stepRun(r, idle, 1 / 30, e);
     expect(q.counters.spawnIn).toBe(10); expect(q.arsenal!.monsterIn).toBeCloseTo(12, 0);
+  });
+});
+
+describe('Destroy the HQ and Breakthrough in 3D', () => {
+  it('step by step hotter in 3D; on the flat map as ever', () => {
+    expect(stepHeat(3, false)).toBeUndefined(); const l = [0, 1, 3, 6].map(n => stepHeat(n, true)!); for (let i = 1; i < l.length; i++) for (const k of ['fast', 'rate', 'chase'] as const) expect(l[i][k], k).toBeGreaterThan(l[i - 1][k]);
+    expect(l[0].fast).toBeLessThan(1.2); expect(l[0].leads).toBe(false); expect(l[1].leads).toBe(true); expect(stepHeat(99, true)!.fast).toBeLessThan(1.7);
+  });
+  it('the raid: by its alert and level', () => {
+    const run = (trueSize: boolean, alert: number, raidLevel = 1) => { const e = { ...env(trueSize), raidLevel }; let s = startRun(e, createFog(map), 5, 'raid'); s.quest.raid!.alert = alert; s = stepRun(s, idle, 1 / 30, e); return s.quest; };
+    expect(run(false, 2).enemies!.heat).toBeUndefined(); expect(run(true, 2).enemies!.heat!.fast).toBeCloseTo(stepHeat(4, true)!.fast); expect(run(true, 0, 3).enemies!.heat!.fast).toBeCloseTo(stepHeat(2, true)!.fast); expect(run(true, 2).enemies!.leads).toBe(true); expect(run(true, 2).arsenal!.chase).toBeGreaterThan(1);
+  });
+  it('friends attack the same headquarters', () => {
+    const p = (trueSize: boolean) => { const e = env(trueSize), x = newParty(e, 5, [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] as never, 1); x.raid.alert = 2; const a = x.players[0]; stepParty(x, 1 / 30, e, { a: { pos: a.pos, heading: 0, speed: 0, fire: false, jump: a.jump } as never }); return a.q.enemies!; };
+    expect(p(false).heat).toBeUndefined(); expect(p(true).heat!.fast).toBeCloseTo(stepHeat(4, true)!.fast);
+  });
+  it('Breakthrough: by its stage', () => {
+    const run = (trueSize: boolean, stage: number) => { const e = { ...env(trueSize), carry: { ...newCarry('taxi'), stage } }; let s = startRun(e, createFog(map), 5, 'breakthrough'); s = stepRun(s, idle, 1 / 30, e); return s.quest.enemies!; };
+    expect(run(false, 4).heat).toBeUndefined(); expect(run(true, 4).heat!.fast).toBeCloseTo(stepHeat(3, true)!.fast); expect(run(true, 1).leads).toBe(false);
   });
 });

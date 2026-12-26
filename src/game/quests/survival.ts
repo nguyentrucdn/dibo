@@ -15,7 +15,7 @@ import { STRINGS } from '../../strings';
 import { fightOn, flightDisc, leavings, monsterRng, pick, placeItem, streetSpot, streetSupplies } from './arsenalRun';
 import { dist, takeRng } from './common';
 import { survivalKinds, survivalMachines, survivalMonsters } from './survivalKinds';
-import { heatOf } from './heat';
+import { heatOf, skyHeat, warm } from './heat';
 import { nearestNode, roadGraph, type RoadGraph } from './roadGraph';
 import { MONSTERS } from '../battle/battle';
 import { fmtTime } from './race';
@@ -145,9 +145,9 @@ export const survival: QuestDef = {
   tick(q, dt, env, ctx) {
     const c = q.counters, f = q.enemies!, a = q.arsenal!;
     c.sec += dt;
-    // (Flight Survival has a pace of its own.)
-    const heat = a.sky ? undefined : heatOf(c.sec, env.trueSize);
-    if (heat) { f.heat = { fast: heat.fast, rate: heat.rate }; f.leads = heat.leads; a.chase = heat.chase; }
+    const heat = a.sky ? skyHeat(c.sec) : heatOf(c.sec, env.trueSize), leads = f.leads;
+    warm(f, a, heat);
+    if (a.sky) f.leads = leads;   // (its machines aim ahead of the faster aircraft: sky.ts)
     if (!fightOn(q, dt, env, ctx)) return;
     if (c.high > 0 && !c.passed && survivalScore(q) > c.high) { c.passed = 1; a.banner = { text: STRINGS.newHighScore, sec: BANNER_SEC }; }
     flightDisc(a, env.map, ctx.pos);
@@ -158,10 +158,10 @@ export const survival: QuestDef = {
     c.spawnIn -= pace;
     if (c.spawnIn <= 0) {
       c.spawnIn = (a.sky ? skySpawnEvery : spawnEvery)(c.sec);
-      if (f.enemies.length < MAX_SHOOTERS + CAP_PER_TIER * a.tier) spawn(f, takeRng(q)() * 2 ** 31, ctx.pos, c.sec, env.map, SPAWN_MIN_M, SPAWN_MAX_M, a, heat?.hp);
+      if (f.enemies.length < MAX_SHOOTERS + CAP_PER_TIER * a.tier) spawn(f, takeRng(q)() * 2 ** 31, ctx.pos, c.sec, env.map, SPAWN_MIN_M, SPAWN_MAX_M, a, heat.hp);
     }
     a.monsterIn -= pace;
-    if (a.monsterIn <= 0) { a.monsterIn += a.sky ? skyMonsterEvery(c.sec) * SKY_MONSTERS_EVERY : monsterEvery(c.sec); spawnMonster(a, roadGraph(env.map), ctx.pos, c.sec, heat && Math.floor(heat.hp / 2)); }
+    if (a.monsterIn <= 0) { a.monsterIn += a.sky ? skyMonsterEvery(c.sec) * SKY_MONSTERS_EVERY : monsterEvery(c.sec); spawnMonster(a, roadGraph(env.map), ctx.pos, c.sec, Math.floor(heat.hp / 2)); }
     streetSupplies(a, dt, env.map, ctx.pos);
     // Shooters you've left far behind move up ahead of you (checked twice a second: finding a spot scans the streets).
     c.moveIn = (c.moveIn ?? 0) - dt;

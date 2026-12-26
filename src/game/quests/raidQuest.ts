@@ -3,6 +3,7 @@ import { arsenalMods, newArsenal, tierDef } from '../arsenal';
 import { START_GRACE_SEC, newField } from '../enemies';
 import { RAID, newRaid, starTimes, stepRaid } from '../raid/raid';
 import { fightOn, flightDisc, leavings, streetSupplies } from './arsenalRun';
+import { raidStep, stepHeat, warm } from './heat';
 import { fmtTime } from './race';
 import type { QuestDef, QuestState } from './types';
 
@@ -29,6 +30,7 @@ export const raid: QuestDef = {
   tick(q, dt, env, ctx) {
     const c = q.counters, a = q.arsenal!, r = q.raid!, f = q.enemies!;
     c.sec += dt;
+    warm(f, a, stepHeat(raidStep(r), env.trueSize));
     if (!fightOn(q, dt, env, ctx)) return;
     if (stepRaid(r, { field: f, street: a, players: [{ pos: ctx.pos, ars: a }] }, dt, env)) { q.over = 'complete'; return; }
     c.hearts = a.hearts;

@@ -37,7 +37,7 @@ export type BreakState = Carry & {
   maxHearts: number; monsters: BMonster[]; shots: BShot[]; items: BItem[]; poofs: Poof[];
   fireCd: number; healIn: number; nextId: number; seed: number;
   /** Spiders' webs in flight, and how long one still holds you. */
-  webs: Web[]; stuckSec: number;
+  webs: Web[]; stuckSec: number; /** In 3D: how many times faster they chase you. */ chase?: number;
   /** Coins for giants and bosses this stage. */
   bonus: number;
   /** An Airship still to come, once you're this near the flag. */
@@ -233,7 +233,7 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
     if (b.healIn <= 0) { b.healIn = v.healEverySec; b.hearts = Math.max(b.hearts, Math.min(b.maxHearts, b.hearts + 1)); }
   }
   const street: StreetCtx = {
-    pos: ctx.pos, heading: ctx.heading, speed: ctx.speed, crushTier: v.crushTier, ab: ctx.abilities, body: size,
+    pos: ctx.pos, heading: ctx.heading, speed: ctx.speed, crushTier: v.crushTier, ab: ctx.abilities, body: size, chase: b.chase,
     safe: () => f.invulnSec > 0,
     hurtYou: () => { f.invulnSec = HIT_INVULN_SEC; hurt(b, ctx.pos, false); },
     killed: (m, drops) => { b.zaps += 1; if (m.golden || (drops && MONSTERS[m.kind].tier >= 2)) maybeDrop(b, m.pos, m.golden); },

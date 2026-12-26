@@ -3,6 +3,7 @@ import { QUESTS } from '../../../src/game/quests';
 import { startRun, stepRun, isOver } from '../../../src/game/run';
 import { addEnemy, newField, stepEnemies } from '../../../src/game/enemies';
 import { createFog } from '../../../src/game/fog';
+import { SKY_HP_MOST } from '../../../src/game/quests/heat';
 import { SHOOTER_HP } from '../../../src/game/breakthrough';
 import { SKY_FIRST_UPGRADE_SEC, SKY_RIDES, craftOf, pickUp, tierDef } from '../../../src/game/arsenal';
 import { loadSettings, defaultSave, loadSave, recordSurvival, SAVE_KEY, SETTINGS_KEY } from '../../../src/game/save';
@@ -56,7 +57,7 @@ describe('Flight Survival', () => {
     for (let n = 3; n >= 0; n--) { s = hit(s); expect(s.quest.counters.hearts).toBe(n); }
     expect(s.quest.over).toBe('defeated');
   });
-  it('enemies get tougher with your aircraft; there are no flights to pick up, and no Minelayers', () => {
+  it('enemies get tougher with your aircraft and with time (up to a point); there are no flights to pick up, and no Minelayers', () => {
     for (const tier of [0, 3]) {
       const s = fresh(), q = s.quest, a = q.arsenal!, f = q.enemies!; for (let i = 0; i < tier; i++) pickUp(a, 'upgrade');
       q.counters.sec = 600; a.giantAt = a.airshipAt = 1e9;
@@ -64,7 +65,7 @@ describe('Flight Survival', () => {
       for (let i = 0; i < 150; i++) {
         f.enemies = []; f.invulnSec = 1e9; q.counters.spawnIn = 0; q.counters.moveIn = 0; a.monsters = [];
         QUESTS.sky.tick!(q, 1 / 60, env, { pos: s.vehicle.pos, heading: 0, fire: false, speed: 9, crashed: false });
-        for (const e of f.enemies) { kinds.add(e.kind); expect(e.hp).toBe(SHOOTER_HP[e.kind] + tier); }
+        for (const e of f.enemies) { kinds.add(e.kind); expect(e.hp).toBe(SHOOTER_HP[e.kind] + tier + SKY_HP_MOST); }
         expect(a.items.some(it => ['fly', 'jet', 'ufo'].includes(it.kind))).toBe(false);
       }
       expect(kinds.size).toBeGreaterThan(5); expect(kinds.has('minelayer')).toBe(false);
