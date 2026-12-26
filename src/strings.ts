@@ -23,7 +23,7 @@ export const STRINGS = {
   honkHint: 'Arrows / WASD point where to go · Space = beep (boops sleepy cats, but don’t scare the ducks!) · V = switch view · M = sound · B = music',
   readMore: 'Did you know?',
   close: 'Close',
-  tagline: 'Deliver food around real cities',
+  tagline: 'Deliver, race and battle in your own town',
   continueIn: (city: string) => `Continue in ${city}`,
   chooseCity: 'Choose a city',
   cityExplored: (pct: number, visited: boolean) => (pct > 0 ? `${pct}% explored` : visited ? 'Visited' : 'Not visited yet'),

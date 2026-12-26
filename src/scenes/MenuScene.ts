@@ -68,7 +68,7 @@ export class MenuScene extends Phaser.Scene {
     const name = this.add.text(cx, y, STRINGS.title, { fontFamily: FONT, fontSize: '52px', color: '#ff7a1a', fontStyle: 'bold' }).setOrigin(0.5, 0).setStroke('#7a3200', 6);
     // (On one line, however narrow the phone.)
     const fits = Math.min(1, (W - 24) / name.width); name.setScale(fits).setY(y + (name.height * (1 - fits)) / 2);
-    y += 66; text(cx, y, STRINGS.tagline, 17, '#5d4037', false).setOrigin(0.5, 0);
+    y += 66; text(cx, y, STRINGS.tagline, W < 345 ? 13 : W < 430 ? 15 : 17, '#5d4037', false).setOrigin(0.5, 0);
     y += 30; text(cx, y, STRINGS.progress(save.level, save.coins), 14, '#6d6d6d', false).setOrigin(0.5, 0);
     y += 44;
 
