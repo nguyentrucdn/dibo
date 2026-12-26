@@ -90,11 +90,31 @@ describe('houses and their street', () => {
       const r = one('a', 0), w = (more: object) => asWide([{ ...r, ...more }])[0].widthM;
       expect(w({})).toBeGreaterThanOrEqual(11.5); expect(w({ lanes: 6 })).toBeGreaterThanOrEqual(21); expect(w({ lanes: 1 })).toBe(10); expect(w({ lanes: undefined })).toBe(10); expect(r.widthM).toBe(10);
     });
-    it('a small street narrows to fit between its real houses; big roads, streets with room and houses built over a street change nothing', () => {
-      const street = (id: string, cls: 'minor' | 'major' | 'alley', widthM: number): MapData['roads'][number] => ({ id, cls, pts: [{ x: 0, y: 0 }, { x: 100, y: 0 }], widthM, roundabout: false }), w = (r: MapData['roads'][number], ...houses: Area[]) => betweenHouses([r], houses)[0].widthM;
-      const s = street('s', 'minor', 7), close = w(s, box('h', 40, 2.6, 10, 10)); expect(close).toBeLessThanOrEqual(5.2); expect(close).toBeGreaterThan(4); expect(s.widthM).toBe(7);
-      expect(w(s, box('h', 40, 5, 10, 10))).toBe(7); expect(w(s, box('h', 40, -5, 10, 10))).toBe(7); expect(w(s, box('h', 40, 1.7, 10, 10))).toBe(4);
-      expect(w(street('m', 'major', 10), box('h', 40, 3, 10, 10))).toBe(10); expect(w({ ...s, lanes: 2 }, box('h', 40, 2.6, 10, 10))).toBeLessThan(6);
+    describe('streets run between the real houses, not through them', () => {
+      type R = MapData['roads'][number];
+      const street = (cls: R['cls'], widthM: number, more: Partial<R> = {}): R => ({ id: 's', cls, pts: [{ x: 0, y: 0 }, { x: 100, y: 0 }], widthM, roundabout: false, ...more });
+      /** How far any house stands onto the asphalt (m). */
+      const over = (roads: R[], houses: Area[]) => { let most = 0; for (const r of roads) for (let i = 0; i + 1 < r.pts.length; i++) { const a = r.pts[i], b = r.pts[i + 1], m = Math.hypot(b.x - a.x, b.y - a.y); for (let k = 0; k <= m; k += 0.5) for (let o = -r.widthM / 2; o <= r.widthM / 2; o += 0.1) { const p = { x: a.x + ((b.x - a.x) * k - (b.y - a.y) * o) / m, y: a.y + ((b.y - a.y) * k + (b.x - a.x) * o) / m }; if (houses.some(h => insideRing(h.ring, p))) most = Math.max(most, r.widthM / 2 - Math.abs(o)); } } return most; };
+      const at = (r: R, x: number) => { const i = r.pts.findIndex((p, k) => k + 1 < r.pts.length && p.x <= x && r.pts[k + 1].x >= x), a = r.pts[i], b = r.pts[i + 1]; return a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x); };
+      it('a house on one side: the street moves over and stays as wide', () => {
+        for (const y of [2.6, 1, -0.5]) { const h = [box('h', 40, y, 10, 10)], s = street('minor', 7), [r] = betweenHouses([s], h); expect(over([s], h)).toBeGreaterThan(0.5); expect(over([r], h), `${y}`).toBeLessThan(0.15); expect(r.widthM).toBeGreaterThan(5.5); expect(at(r, 45)).toBeLessThan(-0.5); expect(s.pts).toHaveLength(2); expect(s.widthM).toBe(7); }
+      });
+      it('its ends stay where they join other streets, and it bends gently', () => {
+        const [r] = betweenHouses([street('minor', 7)], [box('h', 40, 1, 10, 10)]); expect(r.pts[0]).toEqual({ x: 0, y: 0 }); expect(r.pts[r.pts.length - 1]).toEqual({ x: 100, y: 0 });
+        for (let x = 1; x < 98; x += 2) expect(Math.abs(at(r, x + 1) - at(r, x))).toBeLessThan(0.6);
+      });
+      it('houses on both sides: it narrows to fit, but never to nothing', () => {
+        const h = [box('a', 40, 2.4, 10, 10), box('b', 40, -13.4, 10, 10)], [r] = betweenHouses([street('minor', 7)], h); expect(r.widthM).toBeLessThanOrEqual(5.6); expect(r.widthM).toBeGreaterThan(4.5); expect(over([r], h)).toBeLessThan(0.15);
+        expect(betweenHouses([street('minor', 7)], [box('a', 40, 1, 10, 10), box('b', 40, -11, 10, 10)])[0].widthM).toBe(3.2);
+      });
+      it('main roads as well', () => { const h = [box('h', 40, 3, 10, 10)], [r] = betweenHouses([street('major', 10)], h); expect(over([r], h)).toBeLessThan(0.15); expect(r.widthM).toBeGreaterThan(7.5); });
+      it('nothing changes with room enough, under a house built over the street, or on a bridge', () => {
+        for (const [r, ...h] of [[street('minor', 7), box('h', 40, 5, 10, 10), box('i', 40, -15, 10, 10)], [street('minor', 7), box('h', 40, -10, 10, 20)], [street('minor', 7, { bridge: true }), box('h', 40, 1, 10, 10)]] as [R, ...Area[]][]) expect(betweenHouses([r], h)[0]).toEqual(r);
+      });
+      it('two streets that meet still meet when their corner moves', () => {
+        const a = street('minor', 7, { pts: [{ x: 0, y: 0 }, { x: 45, y: 0 }] }), b = street('minor', 7, { id: 'b', pts: [{ x: 45, y: 0 }, { x: 100, y: 0 }] }), h = [box('h', 40, 1, 10, 10)], [p, q] = betweenHouses([a, b], h);
+        expect(p.pts[p.pts.length - 1]).toEqual(q.pts[0]); expect(over([p, q], h)).toBeLessThan(0.3);
+      });
     });
     it('what lies between the halves of an avenue is a green strip, however the roads run; different streets have none', () => {
       const ms = mediansOf(avenue, rect), at = (p: Vec2) => ms.some(m => insideRing(m.ring, p));
