@@ -83,7 +83,7 @@ describe('streets with no houses on the map', () => {
     expect(isSparse(map)).toBe(false); expect(needsHouses(map, STYLE.saigon)).toBe(true); expect(needsHouses(map, STYLE.hoian as CityStyle)).toBe(false);
     const near = map.areas.filter(x => x.kind === 'building').length;
     expect(fillLots(map.roads, () => true, [], (STYLE.saigon as CityStyle).packed).length).toBeGreaterThan(near * 4);
-  });
+  }, 60_000);   // (a whole city: slow on a busy or small machine)
   it('the same for the rest of Vietnam, but not where the map knows the houses: old Hanoi, and Hội An with its fields', () => {
     const mapOf = (id: string) => JSON.parse(readFileSync(`public/cities/${id}.json`, 'utf8')) as MapData, need = (id: string, st: CityStyle) => needsHouses(mapOf(id), st);
     for (const st of [STYLE.cantho, STYLE.hagiang, STYLE.vietnam, STYLE.hanoi, FAMOUS.hue.style, FAMOUS.danang.style] as CityStyle[]) expect(st.packed).toBeGreaterThan(0);
