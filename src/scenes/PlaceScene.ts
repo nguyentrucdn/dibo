@@ -1,14 +1,12 @@
 import Phaser from 'phaser';
 import { raidFits } from '../game/raid/layout';
 import { addRecentPlace, loadSave, loadSettings, writeSave, type SavedPlace } from '../game/save';
-import { homeAt, setHome } from '../game/home';
-import { placeId, searchPlaces } from '../map/places';
 import { STRINGS } from '../strings';
 import { beginCity } from './beginCity';
 import { safeStorage } from './context';
 import { css, domBar, el } from './dom';
-import { canLocate, locate as findMe } from './locate';
 import { loadPlace } from './loadPlace';
+import { placeItem, placeSearch } from './placeSearch';
 
 /** "Anywhere": search (Nominatim) or geolocate, download that square from Overpass, check it's playable, play. */
 export class PlaceScene extends Phaser.Scene {
@@ -32,67 +30,24 @@ export class PlaceScene extends Phaser.Scene {
     if (data?.place) { this.showLoading(panel, data.place); return; }
 
     panel.append(el('h1', css.h1, STRINGS.pickTitle), el('p', css.p, STRINGS.pickIntro));
-    const form = el('form', css.row);
-    const input = el('input', css.input);
-    input.placeholder = STRINGS.searchPlaceholder;
-    input.enterKeyHint = 'search';
-    const go = el('button', css.btn, STRINGS.search);
-    go.type = 'submit';
-    form.append(input, go);
-    const locate = el('button', css.ghost, STRINGS.useMyLocation);
-    const status = el('div', css.status);
-    const results = el('div', '');
-    panel.append(form, locate, status, results);
+    const search = placeSearch(p => this.toQuest(p), () => this.root === root);
+    panel.append(...search.parts);
 
     const recent = loadSave(safeStorage()).places ?? [];
     if (recent.length) {
       panel.append(el('div', css.h2, STRINGS.recentPlaces));
-      for (const p of recent) panel.append(this.item(p.name, '', () => this.toQuest(p)));
+      for (const p of recent) panel.append(placeItem(p.name, '', () => this.toQuest(p)));
     }
     const back = el('button', css.back, STRINGS.back);
     back.onclick = () => { if (!this.busy) this.scene.start('cities'); };
     panel.append(back);
 
-    form.onsubmit = async e => {
-      e.preventDefault();
-      const q = input.value.trim();
-      if (!q || this.busy) return;
-      status.textContent = STRINGS.searching;
-      results.replaceChildren();
-      try {
-        const hits = await searchPlaces(q);
-        status.textContent = hits.length ? '' : STRINGS.noResults;
-        for (const h of hits) results.append(this.item(h.name, h.detail, () =>
-          this.toQuest({ id: placeId(h.lat, h.lon), name: h.name, lat: h.lat, lon: h.lon })));
-      } catch {
-        status.textContent = STRINGS.searchFailed;
-      }
-    };
-    locate.onclick = () => {
-      if (this.busy) return;
-      if (!canLocate()) { status.textContent = STRINGS.locateFailed; return; }
-      status.textContent = STRINGS.locating;
-      findMe().then(({ lat, lon }) => {
-        if (this.root !== root) return;
-        const storage = safeStorage(), save = loadSave(storage), home = homeAt(lat, lon, save.places);
-        writeSave(storage, setHome(storage, save, home));
-        this.toQuest(home);
-      }, () => { status.textContent = STRINGS.locateFailed; });
-    };
-
-    input.focus();
+    search.focus();
   }
 
   /** The game was chosen before the place: download it and play. */
   private toQuest(place: SavedPlace) {
     if (!this.busy) this.scene.restart({ place });
-  }
-
-  private item(title: string, detail: string, onClick: () => void) {
-    const b = el('button', css.item, title);
-    if (detail) b.append(el('span', css.small, detail));
-    b.onclick = onClick;
-    return b;
   }
 
   /** Loading screen for a chosen place: its name, progress, Back; on failure, Try again / Pick another place. */

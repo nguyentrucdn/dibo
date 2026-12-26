@@ -24,7 +24,7 @@ A casual browser game: deliver food, race and fight cartoon monsters on the real
 - **Street race**: race through the gates and beat your best time.
 - **Runaway pup**: follow the woofs and catch three pups.
 
-**Play with friends**: create a game (in 3D or 2D) and send the invite link or code. In the lobby each player can still switch their own view.
+**Play with friends**: pick a game (in 3D or 2D), then a location (search for any town, use your own, or a built-in city), and send the invite link or code. In the lobby each player can still switch their own view.
 - *Defend together* and *Defenders vs attackers*: 2–8 players
 - *Destroy the HQ*: 2–4 players, all on the same team
 
