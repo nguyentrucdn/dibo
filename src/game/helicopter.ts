@@ -2,7 +2,7 @@ import type { Vec2 } from '../map/types';
 import { deflecting, hitDecoy, noteStopped, type Abilities, type Decoy } from './abilities';
 import type { Enemy } from './enemies';
 import { pushFx, type Fx } from './fx';
-import { HULL, across, hullAt, type Hull } from './hull';
+import { across, hullAt, type Hull } from './hull';
 import { NEW } from './newEnemies';
 
 /** What a Helicopter is doing. `a`–`b`: the strip on the ground it will fire along (`dir`); it never moves once shown. */
@@ -64,7 +64,7 @@ export function stepHelicopter(e: Enemy, dt: number, c: HeliCtx): void {
     if (h.burstIn <= 0) { h.burstIn = BURST_SEC; pushFx(c.fx, { k: 'fire', kind: 'helicopter', pos: { ...mid }, dir: h.dir }); }
     const hits = (body: Hull) => {
       const parts = [body.a, { x: (body.a.x + body.b.x) / 2, y: (body.a.y + body.b.y) / 2 }, body.b];
-      return parts.some(p => { const s = along(p); return s >= from - N.halfW - HULL.r && s <= h.firedM + HULL.r && Math.abs((p.y - h.a.y) * cos - (p.x - h.a.x) * sin) <= N.halfW + HULL.r; });
+      return parts.some(p => { const s = along(p); return s >= from - N.halfW - body.r && s <= h.firedM + body.r && Math.abs((p.y - h.a.y) * cos - (p.x - h.a.x) * sin) <= N.halfW + body.r; });
     };
     if (hits(c.hull)) {
       if (!deflecting(c.ab)) c.touch();

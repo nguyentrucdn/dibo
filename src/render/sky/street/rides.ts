@@ -1,18 +1,14 @@
 import * as THREE from 'three';
 import { SHOTS_AT } from '../../../game/battle/battle';
-import { SCIFI_TIERS, TIERS, type Arsenal } from '../../../game/arsenal';
-import type { VehicleId } from '../../../game/vehicles';
+import { rideOf, type Ride } from '../../../game/ride';
 import { LIE, box, loft, melt, rod, tint } from '../shapes';
 import { CARS, GLOSS, carOf, hull } from './folk';
 
-/** What you fight in, at street level. Everything faces +x and stands on the ground. Metres, about as long as what can be hit. */
-export type Ride = VehicleId | 'ifv' | 'mbt' | 'hoverbike' | 'mech' | 'hovertank';
+/** What you fight in, at street level. Everything faces +x and stands on the ground. Drawn at RIDE_K of the measures here (metres). */
+export { rideOf, type Ride };
 export const RIDES: Ride[] = ['scooter', 'sports', 'taxi', 'ambulance', 'icecream', 'truck', 'tank', 'ifv', 'mbt', 'hoverbike', 'mech', 'hovertank'];
-/** Your scooter in a battle, times life size. */
-export const BATTLE_SCOOTER_K = 1.75;
-const SCIFI: Partial<Record<string, Ride>> = { car: 'hoverbike', ifv: 'mech', mbt: 'hovertank' };
-/** The ride on Survival's ladder (under a Gunship: what it would come down as). */
-export function rideOf(a: Pick<Arsenal, 'tier' | 'scifi'>): Ride { const id = TIERS[a.tier]; if (id === 'gunship') return 'mbt'; if (a.scifi[a.tier] && SCIFI_TIERS[id]) return SCIFI[id]!; return id === 'car' ? 'sports' : id; }
+/** So that each looks right beside the traffic, the people and the parked scooters, which are life size. */
+export const RIDE_K: Record<Ride, number> = { scooter: 1, sports: 0.74, taxi: 0.76, ambulance: 0.84, icecream: 0.84, truck: 0.82, tank: 0.82, ifv: 0.84, mbt: 0.84, hoverbike: 0.62, mech: 0.76, hovertank: 0.8 };
 
 type G = THREE.BufferGeometry;
 type Def = {
@@ -85,7 +81,7 @@ export const DEF: Record<Ride, Def> = {
 /** Several barrels side by side for a gun that fires several at once. */
 export const barrels = (level: number, gap: number): number[] => { const n = SHOTS_AT[Math.max(1, Math.min(4, Math.round(level)))] ?? 1; return n === 1 ? [gap > 2 ? gap / 2 : 0] : n === 2 ? [-gap / 2, gap / 2] : [-gap / (gap > 2 ? 2 : 1), 0, gap / (gap > 2 ? 2 : 1)]; };
 /** Where shots leave a ride: ahead and up (m). */
-export const muzzleOf = (r: Ride): [number, number] => { const d = DEF[r], k = r === 'scooter' ? BATTLE_SCOOTER_K : 1; return [(d.gun.at[0] + d.gun.len) * k, (d.gun.at[1] + (d.floats ?? 0)) * k]; };
+export const muzzleOf = (r: Ride): [number, number] => { const d = DEF[r], k = RIDE_K[r]; return [(d.gun.at[0] + d.gun.len) * k, (d.gun.at[1] + (d.floats ?? 0)) * k]; };
 
 type Made = { body: G; top?: G; wheel?: G; barrel: G };
 const made = new Map<Ride, Made>();
@@ -107,18 +103,18 @@ export class Ride3D {
     add(m.body); if (d.wheels) for (const [x, z] of d.wheels.at) this.wheels.push(add(m.wheel!, x, d.wheels.r, z)); if (d.top) this.top = add(m.top!, d.top.at[0], d.top.at[1]); for (let i = 0; i < 3; i++) this.guns.push(add(m.barrel, d.gun.at[0], d.gun.at[1]));
     if (d.legs) for (const s of [1, -1]) { const a = THIGH(), b = SHIN(); this.own.push(a, b); this.legs.push({ thigh: add(a, 0, d.legs.hip[0], s * d.legs.hip[1]), shin: add(b, 0, 0, s * d.legs.hip[1]) }); }
     for (const [x, y, z, r, c] of d.lamps ?? []) { const flat = y === 0, g = flat ? new THREE.CircleGeometry(r, 24).rotateX(LIE) : new THREE.SphereGeometry(r, 12, 8), mat = new THREE.MeshBasicMaterial({ color: c, toneMapped: false, transparent: true }), o = new THREE.Mesh(g, mat); this.own.push(g); o.position.set(x, flat ? -0.05 : y, z); this.inner.add(o); this.lamps.push({ o, m: mat }); }
-    this.inner.scale.setScalar(k === 'scooter' ? BATTLE_SCOOTER_K : 1);
+    this.inner.scale.setScalar(RIDE_K[k]);
   }
   mirror(sky: THREE.Texture | null, k = 0.8): this { this.paint.envMap = sky; this.paint.envMapIntensity = k; return this; }
   pose(p: RidePose): void {
-    const k = this.kind; if (!k) return; const d = DEF[k]; this.inner.position.y = d.floats ? d.floats + Math.sin(p.t * 3.1) * 0.08 : 0; this.inner.rotation.x = p.roll ?? 0;
-    if (d.wheels) for (const w of this.wheels) w.rotation.z = -p.rolled / d.wheels.r;
+    const k = this.kind; if (!k) return; const d = DEF[k], K = RIDE_K[k], rolled = p.rolled / K; this.inner.position.y = d.floats ? d.floats * K + Math.sin(p.t * 3.1) * 0.08 : 0; this.inner.rotation.x = p.roll ?? 0;
+    if (d.wheels) for (const w of this.wheels) w.rotation.z = -rolled / d.wheels.r;
     const at = barrels(p.gun, d.gun.gap); this.guns.forEach((g, i) => { g.visible = i < at.length; g.position.set(d.gun.at[0] - p.kick * 0.4, d.gun.at[1], at[i] ?? 0); }); if (this.top) this.top.position.x = d.top!.at[0] - p.kick * 0.08;
     this.lamps.forEach((l, i) => { l.m.opacity = d.blink ? (Math.floor(p.t * 5) % 2 === i % 2 ? 1 : 0.2) : 0.75 + 0.25 * Math.sin(p.t * 14 + i); });
     if (d.legs) {
       // Its feet stay in step with the way it has come.
-      let low = 0; this.legs.forEach((l, i) => { const w = p.rolled * 0.9 + i * Math.PI, a = Math.sin(w) * 0.55, b = -Math.max(0, Math.cos(w)) * 0.75; l.thigh.rotation.z = a; l.shin.position.set(Math.sin(a) * d.legs!.thigh, d.legs!.hip[0] - Math.cos(a) * d.legs!.thigh, l.shin.position.z); l.shin.rotation.z = a * 0.25 + b * 0.6; low = Math.min(low, l.shin.position.y - Math.cos(l.shin.rotation.z) * d.legs!.shin); });
-      this.inner.position.y -= low;
+      let low = 0; this.legs.forEach((l, i) => { const w = rolled * 0.9 + i * Math.PI, a = Math.sin(w) * 0.55, b = -Math.max(0, Math.cos(w)) * 0.75; l.thigh.rotation.z = a; l.shin.position.set(Math.sin(a) * d.legs!.thigh, d.legs!.hip[0] - Math.cos(a) * d.legs!.thigh, l.shin.position.z); l.shin.rotation.z = a * 0.25 + b * 0.6; low = Math.min(low, l.shin.position.y - Math.cos(l.shin.rotation.z) * d.legs!.shin); });
+      this.inner.position.y -= low * K;
     }
     const f = p.faint ?? 1; this.paint.transparent = f < 1; this.paint.opacity = f; this.paint.depthWrite = f > 0.5;
   }

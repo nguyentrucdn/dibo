@@ -2,14 +2,15 @@ import type { Vec2 } from '../map/types';
 
 /**
  * A vehicle's body for hits: a capsule along its heading (a segment a–b, widened by r), about the size it is drawn
- * (~12 m long, ~6 m wide on screen; a little smaller, so near misses stay misses).
+ * on the flat map (~12 m long, ~6 m wide on screen; a little smaller, so near misses stay misses). In 3D: see `bodyOf`.
  */
 export type Hull = { a: Vec2; b: Vec2; r: number };
-export const HULL = { halfLen: 3, r: 1.1 };
+export type BodySize = { halfLen: number; r: number };
+export const HULL: BodySize = { halfLen: 3, r: 1.1 };
 
-export function hullAt(pos: Vec2, heading: number): Hull {
-  const dx = Math.cos(heading) * HULL.halfLen, dy = Math.sin(heading) * HULL.halfLen;
-  return { a: { x: pos.x - dx, y: pos.y - dy }, b: { x: pos.x + dx, y: pos.y + dy }, r: HULL.r };
+export function hullAt(pos: Vec2, heading: number, size: BodySize = HULL): Hull {
+  const dx = Math.cos(heading) * size.halfLen, dy = Math.sin(heading) * size.halfLen;
+  return { a: { x: pos.x - dx, y: pos.y - dy }, b: { x: pos.x + dx, y: pos.y + dy }, r: size.r };
 }
 
 /** Just a point (the old rule: things hit within their own radius of it). */

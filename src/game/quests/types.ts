@@ -112,7 +112,7 @@ export type QuestState = {
 };
 
 /** `carry`: Breakthrough's vehicle and upgrades, brought in from the last stage. `skill`: the chosen skill for the fighting quests. */
-export type QuestEnv = { map: MapData; index: SpatialIndex; featured: ReadonlySet<string>; level: number; /** Destroy the HQ's own level. */ raidLevel?: number; carry?: Carry; skill?: SkillId };
+export type QuestEnv = { map: MapData; index: SpatialIndex; featured: ReadonlySet<string>; level: number; /** Destroy the HQ's own level. */ raidLevel?: number; carry?: Carry; skill?: SkillId; /** Hits count on a body as big as it's drawn in 3D (not the flat map's bigger one). */ trueSize?: boolean };
 export type ArriveEffect = { resetMood?: boolean; newChaosWindowSec?: number };
 export type QuestResult = { success: boolean; stars: 0 | 1 | 2 | 3; coins: number; lines: string[]; factPoiId?: string; chain?: number };
 

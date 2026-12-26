@@ -1,3 +1,4 @@
+import type { BodySize } from '../hull';
 import type { Vec2 } from '../../map/types';
 import type { FightState, MonsterKind } from '../quests/types';
 
@@ -17,6 +18,8 @@ export type BattlePlayer = {
   skillCooldownSec: number; skillSec: number; stunSec: number; stuckSec: number;
   /** Host only: where a frog player's leap lands (worked out at take-off, so a lagging pose can't move it). */
   leapTo?: Vec2;
+  /** Its body for hits, if not the usual. */
+  body?: BodySize;
 };
 
 /** What a player sends each step: where they are, which way they face, and whether they fire. */

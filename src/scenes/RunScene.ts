@@ -344,6 +344,8 @@ export class RunScene extends Phaser.Scene {
     this.applyView(loadSettings(ctx.storage).view);
     this.street = null; this.making = false; this.popups3d = null; this.hud.threats = []; this.hud.marks = [];
     if (in3d(this.state.quest.kind, matchLook(mctx?.flat, loadSettings(ctx.storage))) && has3d()) this.startStreet();
+    // In 3D a hit counts on what you see. With friends: for all of them alike, as the room was made.
+    this.env.trueSize = mctx ? !mctx.flatRoom : this.making;
     this.others = this.match ? new PlayerSprites(this) : null;
     // The round can end from the network at any moment: note it, and finish on the next frame.
     this.match?.whenOver(e => { this.matchEnd = e; });
@@ -403,6 +405,7 @@ export class RunScene extends Phaser.Scene {
   }
   /** 3D is too much here: on with the flat map, from where you are. */
   private goFlat() {
+    if (!getMatch()) this.env.trueSize = false;
     this.street?.dispose(); this.street = null; gaveUp3d(); this.hud.setMiniMap(false); this.hud.threats = []; this.hud.marks = []; this.popups3d = null; this.cameras.main.setVisible(true);
     const W = this.scale.width, H = this.scale.height; this.cameras.main.setViewport(0, 0, W, H).setZoom(zoomFor(W, H)); this.scooter.setScale(VEHICLE_SCALE);
     for (const l of this.labels) l.text.setVisible(true);

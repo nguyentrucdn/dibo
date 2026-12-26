@@ -1,4 +1,5 @@
-import { distToHull, HULL, hullAt, monsterTouches } from '../hull';
+import { distToHull, HULL, hullAt, monsterTouches, type BodySize } from '../hull';
+import { BODY } from '../ride';
 import { ABILITY, chasesDecoy, dashTouch, dashing, deflecting, hitDecoy, noteStopped, throwBack, touchDecoy, type Abilities } from '../abilities';
 
 import { nearestRoadPoint, surfaceAt } from '../../map/spatial';
@@ -591,7 +592,7 @@ function flyHop(b: Battle, m: Monster, dt: number, env: QuestEnv, ab?: Abilities
  * `x` reaches tank `p` within `reach` m — measured from its body (reach to the side is unchanged; the nose and
  * tail reach further, as drawn).
  */
-export const bodyWithin = (p: { pos: Vec2; heading: number }, x: Vec2, reach: number) => distToHull(x, hullAt(p.pos, p.heading)) <= Math.max(0.5, reach - HULL.r);
+export const bodyWithin = (p: { pos: Vec2; heading: number; body?: BodySize }, x: Vec2, reach: number) => distToHull(x, hullAt(p.pos, p.heading, p.body)) <= Math.max(0.5, reach - HULL.r);
 
 /** Within this of the wall, Deflect never throws a monster any closer to the castle. */
 const SHOVE_CARE_M = 25;
@@ -605,11 +606,11 @@ function shove(b: Battle, env: QuestEnv, ab: Abilities, m: Monster, from: Vec2) 
 
 /** Solo: what a dash or Deflect does to the monsters touching the tank (true: they can't hurt it), and the decoy's bumps. */
 function abilityTouches(b: Battle, env: QuestEnv, ab: Abilities): boolean {
-  const me = b.players[0], touches = (m: Monster, pos: Vec2, heading: number) => !airborne(m) && monsterTouches(m.pos, MONSTERS[m.kind].size, hullAt(pos, heading));
+  const me = b.players[0], touches = (m: Monster, pos: Vec2, heading: number, size?: BodySize) => !airborne(m) && monsterTouches(m.pos, MONSTERS[m.kind].size, hullAt(pos, heading, size));
   const { decoy } = ab, bumping = decoy ? b.monsters.filter(m => touches(m, decoy.pos, decoy.heading)) : [], bug = bumping.find(m => m.kind === 'boomBug');
   if (bug) explode(b, bug, b.players[0].id, ab); else if (bumping.length) touchDecoy(ab);
   if (!dashing(ab) && !deflecting(ab)) return false;
-  for (const m of b.monsters.filter(x => touches(x, me.pos, me.heading))) {
+  for (const m of b.monsters.filter(x => touches(x, me.pos, me.heading, me.body))) {
     if (!dashing(ab)) { shove(b, env, ab, m, me.pos); continue; }
     if (!b.monsters.includes(m) || !dashTouch(ab, `m${m.id}`)) continue;
     m.hp -= ABILITY.dash.damage; m.brew = undefined;   // however tough it is
@@ -623,7 +624,7 @@ function touchTanks(b: Battle, env: QuestEnv, ab?: Abilities) {
   if (ab && abilityTouches(b, env, ab)) return;
   for (const p of activeDefenders(b)) {
     // Anywhere on the tank's body, like a shot.
-    const body = hullAt(p.pos, p.heading);
+    const body = hullAt(p.pos, p.heading, p.body);
     const all = b.monsters.filter(m => !airborne(m) && !m.harmlessSec && m.kind !== 'mole' && m.kind !== 'witch' && monsterTouches(m.pos, MONSTERS[m.kind].size, body));
     const bug = all.find(m => m.kind === 'boomBug');
     if (bug) { explode(b, bug, b.players[0].id, ab); if (b.over !== false) return; continue; }
@@ -707,6 +708,7 @@ function tickWaves(b: Battle, dt: number, env: QuestEnv) {
 export function stepBattle(b: Battle, dt: number, env: QuestEnv, inputs: Record<string, PlayerInput>, ab?: Abilities): void {
   if (b.over !== false) return;
   applyInputs(b, inputs);
+  for (const p of b.players) if (env.trueSize) p.body = BODY.tank; else delete p.body;
   const wereLeaping = new Set(b.players.filter(leaping));
   tickTimers(b, dt, env);
   landFrogs(b, wereLeaping);

@@ -12,6 +12,7 @@ import { FLIGHT, FLY_KINDS, UFO_ODDS, stepFlight, type FlyKind } from '../flight
 import { stepCraft } from '../ufo';
 import { pushFx } from '../fx';
 import { distToHull, hullAt } from '../hull';
+import { bodyOf } from '../ride';
 import { shieldOf } from '../newEnemies';
 import { createRng } from '../rng';
 import { stepStreetMonsters } from '../streetMonsters';
@@ -75,7 +76,7 @@ export function shootOn(q: QuestState, dt: number, env: QuestEnv, ctx: TickCtx):
 /** The monsters after you. */
 export function monstersOn(q: QuestState, dt: number, env: QuestEnv, ctx: TickCtx): boolean {
   const c = q.counters, a = q.arsenal!;
-  stepStreetMonsters(a, dt, env, streetCtx(a, q.enemies!, youIn(q, ctx)));
+  stepStreetMonsters(a, dt, env, { ...streetCtx(a, q.enemies!, youIn(q, ctx)), body: bodyOf(q, env) });
   c.hearts = a.hearts;
   if (a.hearts <= 0) { q.over = 'defeated'; return false; }
   return true;
@@ -101,13 +102,13 @@ export function driveOn(q: QuestState, dt: number, env: QuestEnv, ctx: TickCtx):
   // A dash hurts the shooters it runs into; shots Deflect sent back reach theirs.
   const ab = q.abilities;
   if (ab && dashing(ab)) {
-    const hull = hullAt(ctx.pos, ctx.heading);
+    const hull = hullAt(ctx.pos, ctx.heading, bodyOf(q, env));
     for (const e of [...f.enemies]) if (dashReaches(e, hull) && dashTouch(ab, `e${e.id}`)) damageShooter(a, f, e, ABILITY.dash.damage);
   }
   if (ab) for (const e of stepBounces(ab, f, dt)) if (f.enemies.includes(e)) damageShooter(a, f, e, ABILITY.deflect.damage);
   // The MBT drives over shooters it touches at speed.
   if (crushTier(a) >= 1 && Math.abs(ctx.speed) > CRUSH_SPEED) {
-    const hull = hullAt(ctx.pos, ctx.heading);
+    const hull = hullAt(ctx.pos, ctx.heading, bodyOf(q, env));
     for (const e of f.enemies.filter(x => distToHull(x.pos, hull) <= CRUSH_REACH_M && !isBig(x) && !isBuilding(x) && !flies(x) && !shieldOf(f, x))) killShooter(a, f, e);
   }
   offerScifi(a, env);

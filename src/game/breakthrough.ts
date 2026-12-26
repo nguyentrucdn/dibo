@@ -1,4 +1,5 @@
-import { hullAt } from './hull';
+import { HULL, hullAt } from './hull';
+import { BODY } from './ride';
 import { ABILITY, dashReaches, dashTouch, dashing, stepBounces, type Abilities } from './abilities';
 import { pushFx, type Fx } from './fx';
 import type { MapData, Vec2 } from '../map/types';
@@ -223,7 +224,7 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
   const solid = (p: Vec2) => { const t = surfaceAt(env.index, p); return t === 'building' || t === 'water'; };
   if (ctx.shot) hurt(b, ctx.pos, true);
   // Your vehicle's body: monsters touching any of it hurt, like a shot.
-  const body = hullAt(ctx.pos, ctx.heading);
+  const size = env.trueSize ? BODY[b.vehicle] : HULL, body = hullAt(ctx.pos, ctx.heading, size);
   b.poofs = b.poofs.map(p => ({ ...p, ttl: p.ttl - dt })).filter(p => p.ttl > 0);
   // The ambulance patches itself up.
   if (v.healEverySec > 0) {
@@ -232,7 +233,7 @@ export function stepBreakthrough(b: BreakState, f: EnemyField, dt: number, env: 
     if (b.healIn <= 0) { b.healIn = v.healEverySec; b.hearts = Math.max(b.hearts, Math.min(b.maxHearts, b.hearts + 1)); }
   }
   const street: StreetCtx = {
-    pos: ctx.pos, heading: ctx.heading, speed: ctx.speed, crushTier: v.crushTier, ab: ctx.abilities,
+    pos: ctx.pos, heading: ctx.heading, speed: ctx.speed, crushTier: v.crushTier, ab: ctx.abilities, body: size,
     safe: () => f.invulnSec > 0,
     hurtYou: () => { f.invulnSec = HIT_INVULN_SEC; hurt(b, ctx.pos, false); },
     killed: (m, drops) => { b.zaps += 1; if (m.golden || (drops && MONSTERS[m.kind].tier >= 2)) maybeDrop(b, m.pos, m.golden); },

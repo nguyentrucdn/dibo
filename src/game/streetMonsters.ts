@@ -4,7 +4,7 @@ import { ABILITY, chasesDecoy, dashTouch, dashing, deflecting, noteStopped, thro
 import { LAND_R, MONSTERS, MONSTER_HIT_R, STUCK_SEC, WEB_EVERY_SEC, WEB_HIT_R, WEB_RANGE_M, bodyWithin, flyOn, flyWebs, spit, takeOff, webCaught } from './battle/battle';
 import type { Web } from './battle/types';
 import { pushFx, type Fx } from './fx';
-import { HULL, distToHull, hullAt, monsterTouches } from './hull';
+import { HULL, distToHull, hullAt, monsterTouches, type BodySize } from './hull';
 import { armourStops, chainBlast, mourn, outOfReach, splitInto, stepBrew, stepFuse, stepMole, stunned, turnBeetle } from './monsterTricks';
 import { NEW } from './newEnemies';
 import { bumped, isSkyKind, isStone, risesAgain, tailAt } from './skyMonsters';
@@ -26,6 +26,8 @@ export type StreetCtx = {
   ab?: Abilities;
   /** You're flying: they take off too. */
   air?: boolean;
+  /** Your body for hits, if not the usual. */
+  body?: BodySize;
   /** Webs don't hold your ride. */
   skims?: boolean;
   /** Still in the moment of safety after a hit. */
@@ -66,9 +68,9 @@ function explode(s: Street, first: StreetMonster, c: StreetCtx) {
   const { bugs, hurt } = chainBlast(first, s.monsters), { ab } = c;
   for (const m of bugs) { pop(s, m); pushFx(s.fx, { k: 'bugBlast', pos: { ...m.pos } }); if (m !== first) c.killed(m, true); }
   for (const { m, n } of hurt) hurtStreetMonster(s, m, n, c);
-  const reaches = (at: Vec2, heading: number) => bugs.some(m => distToHull(m.pos, hullAt(at, heading)) <= NEW.boomBug.blastM - HULL.r);
+  const reaches = (at: Vec2, heading: number, size?: BodySize) => bugs.some(m => distToHull(m.pos, hullAt(at, heading, size)) <= NEW.boomBug.blastM - HULL.r);
   if (ab?.decoy && reaches(ab.decoy.pos, ab.decoy.heading)) touchDecoy(ab);
-  if (!reaches(c.pos, c.heading) || dashing(ab) || c.safe()) return;
+  if (!reaches(c.pos, c.heading, c.body) || dashing(ab) || c.safe()) return;
   if (deflecting(ab)) { noteStopped(ab!, first.pos); return; }
   c.hurtYou();
 }
@@ -138,7 +140,7 @@ export const monsterAt = (s: Street, p: Vec2): StreetMonster | undefined =>
 
 /** One step: monsters wake when you come close, then chase you (bats fly straight); touching one hurts, unless you drive over it. */
 export function stepStreetMonsters(s: Street, dt: number, env: QuestEnv, c: StreetCtx): void {
-  const g = roadGraph(env.map), { ab } = c, body = hullAt(c.pos, c.heading);
+  const g = roadGraph(env.map), { ab } = c, body = hullAt(c.pos, c.heading, c.body);
   s.stuckSec = Math.max(0, s.stuckSec - dt);
   s.webs = flyWebs(s.webs, dt, env, w => webCaught(w, !c.skims && bodyWithin(c, w, WEB_HIT_R) ? c : undefined, ab, () => { s.stuckSec = STUCK_SEC; }), c.air);
   for (const m of [...s.monsters]) {

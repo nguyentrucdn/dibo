@@ -126,11 +126,11 @@ export class StreetView extends Stage {
     this.wobble = v.wobbleSec;
   }
   private you(run: RunState, dt: number) {
-    const v = run.vehicle, k = 1.12, taxi = run.quest.kind === 'taxi', fast = Math.min(1, Math.abs(v.speed) / 8), rate = dt > 0 ? wrap(v.heading - this.lastH) / dt : 0;
+    const v = run.vehicle, taxi = run.quest.kind === 'taxi', fast = Math.min(1, Math.abs(v.speed) / 8), rate = dt > 0 ? wrap(v.heading - this.lastH) / dt : 0;
     this.lastH = v.heading; this.lean += (Math.max(-1, Math.min(1, rate * 0.45)) - this.lean) * Math.min(1, dt * 8); this.rolled += v.speed * dt;
     this.knock(run); const heading = v.heading + (v.wobbleSec > 0 ? Math.sin(v.wobbleSec * 40) * 0.12 : 0);
     if (taxi) { this.folk.car(1, TAXI, v.pos.x, 0.1, v.pos.y, heading, this.rolled); this.dark(v.pos.x, v.pos.y, v.heading, 5.8, 2.8); return; }
-    this.folk.scooter(0xc62f2b, COURIER, v.pos.x, 0.1 + Math.sin(this.t * 31) * 0.005 * fast, v.pos.y, heading, { roll: this.lean * 0.5 * fast, turn: -this.lean * 0.45, rolled: this.rolled / k, k, box: true });
+    this.folk.scooter(0xc62f2b, COURIER, v.pos.x, 0.1 + Math.sin(this.t * 31) * 0.005 * fast, v.pos.y, heading, { roll: this.lean * 0.5 * fast, turn: -this.lean * 0.45, rolled: this.rolled, box: true });
     this.dark(v.pos.x, v.pos.y, v.heading, 3, 1.4);
   }
 

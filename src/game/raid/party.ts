@@ -8,6 +8,7 @@ import { HIT_INVULN_SEC, START_GRACE_SEC, newField, stepEnemies, type EnemyField
 import { newFlight } from '../flight';
 import { pushFx, type Fx } from '../fx';
 import { hullAt } from '../hull';
+import { bodyOf } from '../ride';
 import { driveOn, flightDisc, monstersOn, placeFallen, shootOn, streetSupplies } from '../quests/arsenalRun';
 import { mainNetwork, nearestMainNode, nearestNode, roadGraph } from '../quests/roadGraph';
 import type { QuestEnv, QuestState, TickCtx } from '../quests/types';
@@ -130,7 +131,7 @@ export function stepParty(p: RaidParty, dt: number, env: QuestEnv, inputs: Recor
     const f = p.field, parts = { enemies: share(f.enemies, up, e => e.pos), bullets: share(f.bullets, up, b => b.pos), melons: share(f.melons, up, m => m.to), rockets: share(f.rockets, up, r => r.pos), mines: share(f.mines, up, m => m.pos) };
     const next: Pick<EnemyField, 'enemies' | 'bullets' | 'melons' | 'rockets' | 'mines' | 'mineBlasts'> = { enemies: [], bullets: [], melons: [], rockets: [], mines: [], mineBlasts: [] };
     const body = (x: PartyPlayer): Body => ({
-      me: x.pos, hull: hullAt(x.pos, x.heading), ab: x.q.abilities,
+      me: x.pos, hull: hullAt(x.pos, x.heading, bodyOf(x.q, env)), ab: x.q.abilities,
       touch: () => {
         const own = x.q.enemies!, ab = x.q.abilities;
         if (dashing(ab) || own.graceSec > 0) return;
@@ -144,7 +145,7 @@ export function stepParty(p: RaidParty, dt: number, env: QuestEnv, inputs: Recor
       own.enemies = parts.enemies[i]; own.bullets = parts.bullets[i]; own.melons = parts.melons[i]; own.rockets = parts.rockets[i]; own.mines = parts.mines[i]; own.mineBlasts = [];
       own.nextId = f.nextId; own.seed = f.seed;
       const vel = { x: Math.cos(x.heading) * x.speed, y: Math.sin(x.heading) * x.speed };
-      if (stepEnemies(own, dt, x.pos, vel, solid, hullAt(x.pos, x.heading), x.q.abilities, g, aloft(x.q.arsenal!), up.filter(y => y !== x).map(body)).hit) shot.add(x);
+      if (stepEnemies(own, dt, x.pos, vel, solid, hullAt(x.pos, x.heading, bodyOf(x.q, env)), x.q.abilities, g, aloft(x.q.arsenal!), up.filter(y => y !== x).map(body)).hit) shot.add(x);
       f.nextId = own.nextId; f.seed = own.seed;
       for (const k of ['enemies', 'bullets', 'melons', 'rockets', 'mines', 'mineBlasts'] as const) (next[k] as unknown[]).push(...own[k]);
     });

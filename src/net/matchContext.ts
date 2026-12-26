@@ -18,6 +18,8 @@ export type MatchCtx = {
   place?: SavedPlace;
   /** Draw it in 2D (or not), whatever my own battles are played in. */
   flat?: boolean;
+  /** The room was made as a 2D game: its rules go by the flat map's sizes, however each of us sees it. */
+  flatRoom?: boolean;
 };
 
 let match: MatchCtx | null = null;
