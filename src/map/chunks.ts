@@ -25,7 +25,7 @@ export type ChunkGrid = { x0: number; y0: number; cw: number; ch: number; nx: nu
 export const DRAW_PAD_M = 8;
 /** One square: roads, areas and places cut exactly to the cell (for the road graph and the game), plus `draw`, a
  * copy cut a little wider, for its tile only. */
-export type ChunkPart = Pick<MapData, 'roads' | 'areas' | 'pois'> & { draw: Pick<MapData, 'roads' | 'areas'> };
+export type ChunkPart = Pick<MapData, 'roads' | 'areas' | 'pois'> & { draw: Pick<MapData, 'roads' | 'areas' | 'trees'> };
 
 export function chunkGrid(map: MapData): ChunkGrid {
   const w = map.bounds.w + 2 * MAP_MARGIN_M, h = map.bounds.h + 2 * MAP_MARGIN_M;
@@ -78,7 +78,7 @@ export function parseChunk(json: unknown, map: MapData, cx: number, cy: number, 
   const m = parseOverpass(json, bbox, { center: map.center, clip: rect, idSuffix });
   const pad = { x0: rect.x0 - DRAW_PAD_M, y0: rect.y0 - DRAW_PAD_M, x1: rect.x1 + DRAW_PAD_M, y1: rect.y1 + DRAW_PAD_M };
   const d = parseOverpass(json, bbox, { center: map.center, clip: pad, idSuffix });
-  return { roads: m.roads, areas: m.areas, pois: m.pois, draw: { roads: d.roads, areas: d.areas } };
+  return { roads: m.roads, areas: m.areas, pois: m.pois, draw: { roads: d.roads, areas: d.areas, ...(d.trees ? { trees: d.trees } : {}) } };
 }
 
 /**

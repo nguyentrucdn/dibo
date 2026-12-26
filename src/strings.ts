@@ -4,6 +4,8 @@ export const points = (n: number) => n.toLocaleString('en-US');
 export const STRINGS = {
   title: 'Dibo',
   osmCredit: '© OpenStreetMap contributors',
+  /** Where houses from Overture Maps stand as well. */
+  overtureCredit: '© OpenStreetMap contributors, Overture Maps, Google, Microsoft',
   pickupAt: (name: string) => `Pick up at ${name}`,
   deliverTo: (name: string) => `Deliver to ${name}`,
   delivered: 'Delivered!',

@@ -1,12 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { alongStreet, driveAlong, facing, fillLots, isSparse, inTown, lanesOf, needsHouses, squaresOf } from '../../src/render/sky/cityMesh';
+import { alongStreet, driveAlong, facing, squaresOf } from '../../src/render/sky/cityMesh';
 import { FLY_M, TALLEST_M, buildingMeshes, heightOf } from '../../src/render/sky/houses';
 import { sceneryOf } from '../../src/render/sky/scenery';
-import { asWide, betweenHouses, clearOf, mediansOf, roadsAt } from '../../src/render/sky/avenues';
+import { asWide, betweenHouses, mediansOf, roadsAt } from '../../src/render/sky/avenues';
 import { decksOf, onDeck, railsOf } from '../../src/render/sky/bridges';
-import { STYLE, type CityStyle } from '../../src/render/sky/cityStyle';
-import { FAMOUS } from '../../src/render/sky/famous';
-import { readFileSync } from 'node:fs';
+import { STYLE } from '../../src/render/sky/cityStyle';
 import { insideRing } from '../../src/render/mapStyle';
 import type { Area, MapData, Vec2 } from '../../src/map/types';
 
@@ -55,75 +53,6 @@ describe('the 3D city', () => {
   });
 });
 
-describe('streets with no houses on the map', () => {
-  const road = (pts: Vec2[], cls: 'minor' | 'alley' = 'minor') => ({ id: 'r', cls, pts, widthM: 6, roundabout: false });
-  it('get a row on both sides, facing the street, off the road and never on top of each other', () => {
-    const lots = fillLots([road([{ x: 0, y: 0 }, { x: 200, y: 0 }]), road([{ x: 100, y: -80 }, { x: 100, y: 80 }])], p => Math.abs(p.y) > 3.5 && Math.abs(p.x - 100) > 3.5, []);
-    expect(lots.length).toBeGreaterThan(40);
-    for (const l of lots) for (const p of l.ring) { expect(Math.abs(p.y)).toBeGreaterThan(3.4); expect(Math.abs(p.x - 100)).toBeGreaterThan(3.4); }
-    const mid = (a: Area) => ({ x: a.ring.reduce((s, p) => s + p.x, 0) / 4, y: a.ring.reduce((s, p) => s + p.y, 0) / 4 });
-    const c = lots.map(mid); c.forEach((a, i) => c.slice(i + 1).forEach(b => expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(4.2)));
-    expect(c.filter(p => p.y > 0).length).toBeGreaterThan(12); expect(c.filter(p => p.y < 0).length).toBeGreaterThan(12);
-    expect(fillLots([road([{ x: 0, y: 0 }, { x: 200, y: 0 }])], () => true, [])).toEqual(fillLots([road([{ x: 0, y: 0 }, { x: 200, y: 0 }])], () => true, []));
-  });
-  it('in a crowded town the land behind is built on too: more rows, none on a street or on another house', () => {
-    const roads = [road([{ x: 0, y: 0 }, { x: 200, y: 0 }]), road([{ x: 100, y: -80 }, { x: 125, y: 80 }]), road([{ x: 0, y: 60 }, { x: 200, y: 75 }], 'alley')];
-    const off = (p: Vec2) => roads.every(r => { const [a, b] = r.pts, l = Math.hypot(b.x - a.x, b.y - a.y); return Math.abs((p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x)) / l > 3.4; });
-    const one = fillLots(roads, off, []), many = fillLots(roads, off, [], 3);
-    expect(many.length).toBeGreaterThan(one.length * 1.8); expect(many.slice(0, one.length)).toEqual(one); expect(fillLots(roads, off, [], 3)).toEqual(many);
-    expect(many.flatMap(l => l.ring).filter(p => !off(p))).toEqual([]);
-    // A house behind overlaps no other (tried at points all over it).
-    const within = (p: Vec2, r: Vec2[]) => { const s = r.map((a, i) => { const b = r[(i + 1) % 4]; return Math.sign((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)); }); return s.every(v => v === s[0]); };
-    const spots = (r: Vec2[]) => [0.02, 0.35, 0.65, 0.98].flatMap(u => [0.02, 0.35, 0.65, 0.98].map(v => ({ x: r[0].x + (r[1].x - r[0].x) * u + (r[3].x - r[0].x) * v, y: r[0].y + (r[1].y - r[0].y) * u + (r[3].y - r[0].y) * v })));
-    const clash = many.slice(one.length).filter(a => many.some(b => b !== a && (spots(a.ring).some(p => within(p, b.ring)) || spots(b.ring).some(p => within(p, a.ring)))));
-    expect(clash.map(a => a.id)).toEqual([]);
-  });
-  it('Hồ Chí Minh City’s map has its big buildings but few of its houses: they are added all the same, by the thousand', () => {
-    const map = JSON.parse(readFileSync('public/cities/saigon-district-1.json', 'utf8')) as MapData;
-    expect(isSparse(map)).toBe(false); expect(needsHouses(map, STYLE.saigon)).toBe(true); expect(needsHouses(map, STYLE.hoian as CityStyle)).toBe(false);
-    const near = map.areas.filter(x => x.kind === 'building').length;
-    expect(fillLots(map.roads, () => true, [], (STYLE.saigon as CityStyle).packed).length).toBeGreaterThan(near * 4);
-  }, 60_000);   // (a whole city: slow on a busy or small machine)
-  it('the same for the rest of Vietnam, but not where the map knows the houses: old Hanoi, and Hội An with its fields', () => {
-    const mapOf = (id: string) => JSON.parse(readFileSync(`public/cities/${id}.json`, 'utf8')) as MapData, need = (id: string, st: CityStyle) => needsHouses(mapOf(id), st);
-    for (const st of [STYLE.cantho, STYLE.hagiang, STYLE.vietnam, STYLE.hanoi, FAMOUS.hue.style, FAMOUS.danang.style] as CityStyle[]) expect(st.packed).toBeGreaterThan(0);
-    expect(need('can-tho-ninh-kieu', STYLE.cantho)).toBe(true); expect(need('ha-giang-town', STYLE.hagiang)).toBe(true);
-    expect(need('hanoi-old-quarter', STYLE.hanoi)).toBe(false); expect(need('hoi-an-ancient-town', STYLE.hoian)).toBe(false);
-  });
-  it('no house stands on the island of a roundabout, whether it is one ring on the map or several arcs', () => {
-    const at = (k: number) => ({ x: Math.cos((k / 24) * 2 * Math.PI) * 32, y: Math.sin((k / 24) * 2 * Math.PI) * 32 }), arc = (from: number, to: number) => ({ ...road(Array.from({ length: to - from + 1 }, (_, i) => at(from + i))), roundabout: true });
-    const arms = [road([{ x: 32, y: 0 }, { x: 150, y: 0 }]), road([{ x: -150, y: 10 }, { x: -30, y: 10 }])], off = (p: Vec2) => Math.abs(Math.hypot(p.x, p.y) - 32) > 3.4 && !(Math.abs(p.x) > 30 && (Math.abs(p.y) < 3.4 || Math.abs(p.y - 10) < 3.4));
-    for (const ring of [[arc(0, 24)], [arc(0, 7), arc(7, 13), arc(13, 24)]]) {
-      const lots = fillLots([...ring, ...arms], off, [], 3);
-      expect(lots.length).toBeGreaterThan(20); expect(lots.filter(l => l.ring.some(p => Math.hypot(p.x, p.y) < 32)).map(l => l.id)).toEqual([]);
-    }
-  });
-  it('crowded countries with patchy maps get rows behind their streets, well-mapped ones and spread-out cities do not', () => {
-    const rows = (st: CityStyle) => st.packed ?? 0;
-    for (const id of ['nepal', 'india', 'southeastAsia', 'eastAsia', 'desert', 'africa', 'latin'] as const) expect(rows(STYLE[id]), id).toBeGreaterThan(1);
-    for (const id of ['france', 'mediterranean', 'japan', 'britain', 'centralEurope', 'nordic', 'northAmerica', 'australia'] as const) expect(rows(STYLE[id]), id).toBe(0);
-    expect(rows(FAMOUS.fez.style)).toBeGreaterThan(1); expect(rows(FAMOUS.jaipur.style)).toBeGreaterThan(1); expect(rows(FAMOUS.dubai.style)).toBe(0);
-    // Only Vietnam's are taken for patchy while a quarter is built on: elsewhere that is a city with real squares (Bangkok, Cusco, Marrakesh).
-    const third = { bounds: { w: 100, h: 100 }, areas: [box('a', 0, 0, 100, 30)] };
-    for (const st of [FAMOUS.bangkok.style, FAMOUS.cusco.style, FAMOUS.marrakesh.style]) expect(needsHouses(third, st)).toBe(false); expect(needsHouses(third, STYLE.saigon)).toBe(true);
-  });
-  it('rows behind only in a town, not along a lone road through the country', () => {
-    const rect = { x0: 0, y0: 0, x1: 250, y1: 250 }, lone = [road([{ x: -900, y: 100 }, { x: 900, y: 100 }])], town = [50, 120, 200].flatMap(k => [road([{ x: 0, y: k }, { x: 250, y: k }]), road([{ x: k, y: 0 }, { x: k, y: 250 }])]);
-    expect(inTown({ rect, roads: lone })).toBe(false); expect(inTown({ rect, roads: town })).toBe(true);
-  });
-  it('an old town of footpaths, which the map leaves out, is filled along lanes of its own', () => {
-    const rect = { x0: 500, y0: -250, x1: 750, y1: 0 }, lanes = lanesOf(rect), inside = (p: Vec2) => p.x > rect.x0 && p.x < rect.x1 && p.y > rect.y0 && p.y < rect.y1;
-    expect(lanesOf(rect)).toEqual(lanes); expect(inTown({ rect, roads: lanes })).toBe(true);
-    const lots = fillLots(lanes, inside, [], 1), m2 = lots.reduce((s, l) => s + Math.hypot(l.ring[1].x - l.ring[0].x, l.ring[1].y - l.ring[0].y) * Math.hypot(l.ring[3].x - l.ring[0].x, l.ring[3].y - l.ring[0].y), 0);
-    expect(m2 / 62500).toBeGreaterThan(0.3); expect(FAMOUS.fez.style.medina).toBeDefined(); expect(FAMOUS.marrakesh.style.medina).toBeUndefined();
-  });
-  it('but nothing where there is no room, and only where the map really is short of houses', () => {
-    expect(fillLots([road([{ x: 0, y: 0 }, { x: 200, y: 0 }])], () => false, [])).toEqual([]);
-    const full = Array.from({ length: 40 }, (_, i) => box(`f${i}`, (i % 8) * 12 - 45, Math.floor(i / 8) * 18 - 45, 9, 15)), bounds = { w: 100, h: 100 };
-    expect(isSparse({ areas: full, bounds })).toBe(false); expect(isSparse({ areas: full.slice(0, 5), bounds })).toBe(true);
-  });
-});
-
 describe('houses and their street', () => {
   const road = { id: 'r', cls: 'minor' as const, pts: [{ x: -50, y: 0 }, { x: 50, y: 0 }], widthM: 6, roundabout: false };
   it('only the wall that looks onto a street close by is a front', () => {
@@ -135,6 +64,15 @@ describe('houses and their street', () => {
     const list = Array.from({ length: 30 }, (_, i) => box(`t${i}`, i * 5 - 75, 6, 4.8, 15)), m = buildingMeshes(list, fan, STYLE.saigon, { street: (_mid, n) => n.y < -0.9 });
     const sign = m.shops[1]; expect(sign.index.length).toBeGreaterThan(30); for (let k = 2; k < sign.normal.length; k += 3) expect(sign.normal[k]).toBeLessThan(-0.9);
     const side = m.walls[m.walls.length - 1]; expect(side.index.length).toBeGreaterThan(100); for (let k = 0; k < side.normal.length; k += 3) expect(Math.abs(side.normal[k])).toBeGreaterThan(0.9);
+  });
+  it('real trees stand where the map has them, and none is made up next to them', () => {
+    const rect = { x0: -50, y0: -50, x1: 200, y1: 200 }, trees = [{ x: 20, y: 9 }, { x: 30, y: 1, kind: 'palm' as const }, { x: 40, y: 9, kind: 'needle' as const }, { x: 400, y: 9 }], map = { roads: [road], areas: [], trees };
+    const sq = { ...squaresOf(map, rect)[0], areas: [] }; expect(sq.trees).toHaveLength(3); expect(squaresOf({ roads: [], areas: [] }, rect)[0].trees).toBeUndefined();
+    const all = { clear: () => true, open: () => true }, got = sceneryOf(sq, STYLE.hoian, all).trees, near = (p: Vec2, t: Vec2) => Math.hypot(p.x - t.x, p.y - t.y), half = road.widthM / 2;
+    expect(got.some(t => near(t, trees[0]) < 0.01)).toBe(true); expect(got.find(t => near(t, trees[2]) < 0.01)!.kind).toMatch(/pine|fir|cypress/i);
+    const palm = got.find(t => Math.abs(t.x - 30) < 5)!; expect(['palm', 'areca']).toContain(palm.kind); expect(Math.abs(palm.y)).toBeGreaterThan(half);   // (moved off the roadway)
+    expect(got.filter(t => t.x > 10 && t.x < 50 && Math.abs(t.y) < 20)).toHaveLength(3); expect(got.length).toBeGreaterThan(3);
+    expect(sceneryOf(sq, STYLE.hoian, { ...all, clear: p => near(p, trees[0]) > 1 }).trees.some(t => near(t, trees[0]) < 1)).toBe(false);
   });
   it('trees and street things: always the same, off the houses, and boats only on water', () => {
     const house = box('h', 0, 4, 40, 20), lake: Area = { id: 'w', kind: 'water', ring: box('w', 60, 60, 120, 120).ring }, sq = { key: 'a', rect: { x0: -50, y0: -50, x1: 200, y1: 200 }, buildings: [house], areas: [lake], roads: [road] };
@@ -164,11 +102,6 @@ describe('houses and their street', () => {
       for (const y of [-60, -45, -15, 15, 45, 60]) expect(at({ x: 125, y })).toBe(false);
       expect(mediansOf(asWide([one('a', 0), one('b', 30, 'Khác')]), rect)).toEqual([]); expect(mediansOf(asWide([one('a', 0), one('b', 200)]), rect)).toEqual([]);
       const two = one('a', 0); delete two.oneway; expect(mediansOf(asWide([two, { ...two, id: 'b', pts: two.pts.map(p => ({ ...p, y: 30 })) }]), rect)).toEqual([]);
-    });
-    it('no made-up house stands in an avenue or on any road, even one slipping between its corners', () => {
-      const lane: MapData['roads'][number] = { id: 'l', cls: 'alley', pts: [{ x: -50, y: 66 }, { x: 300, y: 70 }], widthM: 4, roundabout: false }, roads = [...avenue, lane], ms = mediansOf(roads, rect), on = roadsAt(roads);
-      const lots = fillLots(roads, () => true, [], 3, clearOf(roads, ms)); expect(lots.length).toBeGreaterThan(20);
-      for (const l of lots) { l.ring.forEach((p, i) => { const e = l.ring[(i + 1) % 4]; for (let k = 0; k <= 1; k += 0.05) expect(on({ x: p.x + (e.x - p.x) * k, y: p.y + (e.y - p.y) * k })).toBe(false); }); expect(l.ring.some(p => Math.abs(p.y) < 45)).toBe(false); }
     });
     it('nothing stands on another road; no stalls, scooters or poles in the green strip', () => {
       const ms = mediansOf(avenue, rect), sq = { key: 'a', rect, buildings: [], areas: ms, roads: avenue }, on = roadsAt(avenue);

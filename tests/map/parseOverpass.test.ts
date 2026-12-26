@@ -23,8 +23,14 @@ describe('parseOverpass', () => {
     const at = [[0, 0], [0, 0.0002], [0.0002, 0.0002], [0.0002, 0]], node = at.map(([lat, lon], i) => ({ type: 'node', id: i + 1, lat, lon }));
     const of = (tags: Record<string, string>) => parseOverpass({ elements: [...node, { type: 'way', id: 9, nodes: [1, 2, 3, 4, 1], tags: { building: 'yes', ...tags } }] }, { south: -0.001, west: -0.001, north: 0.001, east: 0.001 }).areas[0];
     expect(of({ 'building:levels': '5', 'roof:shape': 'hipped', 'building:colour': '#aabbcc' })).toMatchObject({ floors: 5, roof: 'hip', paint: '#aabbcc' });
-    expect(of({ height: '16 m' }).floors).toBe(5);
+    expect(of({ height: '16 m' })).toMatchObject({ floors: 5, tallM: 16 }); expect(of({ height: '61.5', 'building:levels': '20' })).toMatchObject({ floors: 20, tallM: 61.5 });
     expect(Object.keys(of({ 'building:levels': 'lots', 'roof:shape': 'odd', 'building:colour': 'red' })).sort()).toEqual(['id', 'kind', 'ring']);
+  });
+  it('keeps the trees it knows, single ones and rows, each once, with what sort they are', () => {
+    const n = (id: number, lat: number, lon: number, tags?: Record<string, string>) => ({ type: 'node', id, lat, lon, ...(tags ? { tags } : {}) }), box = { south: -0.002, west: -0.002, north: 0.002, east: 0.002 };
+    const m = parseOverpass({ elements: [n(1, 0, 0, { natural: 'tree' }), n(2, 0.0005, 0, { natural: 'tree', genus: 'Phoenix' }), n(3, 0.001, 0, { natural: 'tree', leaf_type: 'needleleaved' }), n(4, 0.02, 0, { natural: 'tree' }), n(5, -0.001, 0), n(6, -0.001, 0.0004), { type: 'way', id: 7, nodes: [5, 6], tags: { natural: 'tree_row' } }] }, box);
+    expect(m.trees!.slice(0, 3).map(t => t.kind)).toEqual([undefined, 'palm', 'needle']); expect(m.trees!.length).toBeGreaterThanOrEqual(3 + 5); expect(m.trees!.length).toBeLessThan(3 + 9); expect(m.trees!.every(t => Math.abs(t.y) < 300)).toBe(true);
+    expect('trees' in parseOverpass({ elements: [] }, box)).toBe(false);
   });
   it('marks bridges, and leaves other roads as they were', () => {
     const node = [0, 0.0005].map((lon, i) => ({ type: 'node', id: i + 1, lat: 0, lon })), of = (tags: Record<string, string>) => parseOverpass({ elements: [...node, { type: 'way', id: 9, nodes: [1, 2], tags: { highway: 'primary', ...tags } }] }, { south: -0.001, west: -0.001, north: 0.001, east: 0.001 }).roads[0];

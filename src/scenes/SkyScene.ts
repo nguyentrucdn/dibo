@@ -79,6 +79,7 @@ export class SkyScene extends Phaser.Scene {
     this.scene.launch('hud');
     this.hud = this.scene.get('hud') as HudScene;
     this.hud.mates = []; this.hud.wait = null;
+    this.hud.mapBy = getCtx().map.houses?.length ? STRINGS.overtureCredit : STRINGS.osmCredit;
     this.hud.setStage(null); this.hud.setView('follow'); this.hud.setViewButton(false);
     this.hud.setNotice(STRINGS.skyLoading);
 
@@ -148,7 +149,7 @@ export class SkyScene extends Phaser.Scene {
     const l = this.loader!;
     l.update(pos);
     // Houses from the exact cut, so none stands twice where squares meet; the ground from the wider one, so it has no seams.
-    for (const { key, rect, part } of l.takeApplied()) view.add(squaresOf({ roads: part.draw.roads, areas: [...part.areas.filter(a => a.kind === 'building'), ...part.draw.areas.filter(a => a.kind !== 'building')] }, rect, `${key}:`));
+    for (const { key, rect, part } of l.takeApplied()) view.add(squaresOf({ roads: part.draw.roads, trees: part.draw.trees, pois: part.pois, areas: [...part.areas.filter(a => a.kind === 'building'), ...part.draw.areas.filter(a => a.kind !== 'building')] }, rect, `${key}:`));
     view.grow(pos);
     const at = l.edgeStatus(pos, heading);
     this.hud.setNotice(at === 'loading' ? STRINGS.mapLoading : at === 'retrying' ? STRINGS.mapRetrying : null);

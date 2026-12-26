@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import type { LatLon, MapData, Vec2 } from '../../map/types';
 import { pointInRing } from '../../map/spatial';
 import { drawGround } from '../drawMap';
-import { asWide, betweenHouses, clearOf, isMedian, mediansOf, roadsAt } from './avenues';
+import { asWide, betweenHouses, mediansOf, roadsAt } from './avenues';
 import { picture } from './bits';
 import { decksOf, onDeck, railings } from './bridges';
-import { alongStreet, driveAlong, facing, fillLots, inTown, lanesOf, type Square } from './cityMesh';
-import { around, type CityStyle } from './cityStyle';
+import { alongStreet, driveAlong, facing, type Square } from './cityMesh';
+import { type CityStyle } from './cityStyle';
 import { silkLantern, type Garden } from './street/garden';
 import { ground } from './street/ground';
 import { fronts } from './street/shops';
@@ -28,15 +28,14 @@ const gap = (r: Square['rect'], p: Vec2) => Math.hypot(Math.max(r.x0 - p.x, 0, p
 
 /** Somebody about their business: `at` metres along a street and back. */
 export type Mover = { key: string; pts: Vec2[]; len: number; at: number; speed: number; color: number; lane: number; kind: 'car' | 'bike' | 'walk'; /** On a one-way road nobody comes the other way. */ one?: boolean };
-export type Place = { /** Bare ground: no house, street, water or park. */ open: (p: Vec2) => boolean; /** The map has too few houses. */ sparse: boolean; /** Where the old town is. */ old?: (p: Vec2) => boolean; center: LatLon; /** What stands on its horizon, and where. */ sights: [Landmark, number, number][] };
+export type Place = { /** Bare ground: no house, street, water or park. */ open: (p: Vec2) => boolean; /** Where the old town is. */ old?: (p: Vec2) => boolean; center: LatLon; /** What stands on its horizon, and where. */ sights: [Landmark, number, number][] };
 /** What street level adds: shopfronts, paving, leaves. `solid`: inside a house. */
-export type StreetLevel = { solid: (p: Vec2) => boolean; viet: boolean; garden: Garden; /** How much finer small pictures are drawn. */ detail: number };
+export type StreetLevel = { solid: (p: Vec2) => boolean; viet: boolean; garden: Garden; /** How much finer small pictures are drawn. */ detail: number; /** Buildings as tall as they are (nobody flies or fights here). */ tall?: boolean };
 
 /** The city in 3D, square by square around you: ground, houses, trees and what stands about. Who moves in it is in `cars`; the views draw them. */
 export class City {
   private squares: Square[] = [];
   private drawn = new Map<string, THREE.Group>();
-  private filled = new Set<string>();
   private look: CityLook;
   cars: Mover[] = [];
   /** Street level: what is drawn only close by, people standing about, and parked scooters. */
@@ -60,7 +59,7 @@ export class City {
   private m4 = new THREE.Matrix4(); private q = new THREE.Quaternion(); private v = new THREE.Vector3(); private s = new THREE.Vector3();
   constructor(private scene: THREE.Scene, private style: CityStyle, private place: Place, private sky: Light, private time: { value: number }, private street: StreetLevel | null = null) {
     // (Street level has its own balconies and awnings.)
-    if (street) { const bare = <T extends object>(x: T): T => ({ ...x, balconies: 0, canopy: 0 }); this.style = { ...bare(style), houses: style.houses?.map(bare) }; }
+    if (street) { const bare = <T extends object>(x: T): T => ({ ...x, balconies: 0, canopy: 0 }); this.style = { ...bare(style), houses: style.houses?.map(bare), ...(street.tall ? { tallest: 300 } : {}) }; }
     this.look = cityLook(sky, this.style); this.leafMat = leafLook(time);
     if (sky.lit) { this.silk.emissive.set(0xffffff); this.silk.emissiveIntensity = 0.45; this.silk.onBeforeCompile = s => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance *= diffuseColor.rgb * 1.6;'); }; }
   }
@@ -84,17 +83,8 @@ export class City {
   grow(pos: Vec2, all = false) {
     for (const s of this.squares) if (this.drawn.has(s.key) && gap(s.rect, pos) > DROP_M) this.drop(s.key);
     const near = this.squares.filter(s => !this.drawn.has(s.key) && gap(s.rect, pos) < SEE_M).sort((a, b) => gap(a.rect, pos) - gap(b.rect, pos));
-    // (Placing made-up houses and drawing them each take a while: one a frame.)
-    if (all) for (const s of near) this.build(s); else if (near.length && !this.fill(near[0])) this.build(near[0]);
+    if (all) for (const s of near) this.build(s); else if (near.length) this.build(near[0]);
     for (const p of this.greens.values()) { const m = gap(p.rect, pos), close = m < FINE_M && !this.light; p.fine.visible = close; p.far.visible = !close; p.small.visible = m < (this.light ? 50 : SMALL_M); }
-  }
-
-  /** Houses where the map has none, once for each square: coming back finds the same ones. Whether there was anything to do. */
-  private fill(s: Square): boolean {
-    const all = this.lay(s); if (!this.place.sparse || this.filled.has(s.key)) return false;
-    const { medina, packed } = this.style, q = s.rect, old = medina && around(medina, this.place.center)({ x: (q.x0 + q.x1) / 2, y: (q.y0 + q.y1) / 2 }), built = s.roads.filter(r => !r.bridge), roads = old ? [...built, ...lanesOf(q)] : built;
-    this.filled.add(s.key); s.buildings = [...s.buildings, ...fillLots(roads, p => p.x > q.x0 && p.x < q.x1 && p.y > q.y0 && p.y < q.y1 && this.place.open(p), [], inTown({ rect: q, roads }) ? packed : 0, clearOf(all, s.areas.filter(isMedian)))];
-    return true;
   }
 
   private build(s: Square) {
@@ -110,7 +100,7 @@ export class City {
     g.add(floor);
     if (this.street) { const decks = decksOf(s); g.add(streets(s.roads, decks)); const { x0, y0, x1, y1 } = s.rect; for (const b of ground(s.roads, p => p.x >= x0 && p.x < x1 && p.y >= y0 && p.y < y1, this.street.solid, this.street.garden, onDeck(decks))) { g.add(b.group); this.blocks.push({ ...b, idle: [], key: s.key }); } }
     const rails = railings(s, this.propMat); if (rails) g.add(rails);
-    this.fill(s); s.buildings = makeRoom(s.buildings, this.rooms);
+    s.buildings = makeRoom(s.buildings, this.rooms);
     if (this.street) this.blocks.push(...fronts(s, this.style, this.street.viet, this.place.old).map(b => { g.add(b.group); this.cuts(b.group); return { ...b, key: s.key }; }));
     const { walls, shops, roofs, greens } = buildingMeshes(s.buildings, ring => THREE.ShapeUtils.triangulateShape(ring.map(p => new THREE.Vector2(p.x, p.y)), []), this.style, { street: facing(s.roads), old: this.place.old });
     const mesh = (m: Mesh, mat: THREE.Material) => {

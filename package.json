@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "vitest run",
-    "build-city": "tsx scripts/build-city.ts"
+    "build-city": "tsx scripts/build-city.ts",
+    "add-houses": "tsx scripts/add-houses.ts"
   },
   "dependencies": {
     "peerjs": "^1.5.5",

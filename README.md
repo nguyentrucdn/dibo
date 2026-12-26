@@ -1,6 +1,6 @@
 # Dibo
 
-A casual browser game: deliver food, race and fight cartoon monsters on the real streets of real cities. It works on computers and phones. You see the city in 3D from behind your vehicle; on a device that is too slow for that, the game switches to a flat map by itself.
+A casual browser game: deliver food, race and fight cartoon monsters on the real streets of real cities. It works on computers and phones. You see the city in 3D from behind your vehicle; on a device that is too slow for that, the game switches to a flat map by itself. Streets, houses, shop names, building heights and many trees come from OpenStreetMap, and more houses, seen from the air, from Overture Maps; no house is made up.
 
 **Play: https://nguyentrucdn.github.io/dibo/**
 
@@ -95,4 +95,4 @@ Built with [Phaser](https://phaser.io), [three.js](https://threejs.org) (everyth
 
 ## Credits
 
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL). More houses from [Overture Maps](https://overturemaps.org) (ODbL): Google Open Buildings (CC BY 4.0) and Microsoft building footprints.

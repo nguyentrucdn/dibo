@@ -61,7 +61,7 @@ describe('what each place’s houses look like', () => {
   });
   it('Đà Lạt: small pale houses close together under grey, slate and faded tile roofs; no half-timbered chalets', () => {
     const st: CityStyle = STYLE.dalat, avg = (s: CityStyle) => Array.from({ length: 200 }, (_, i) => heightOf(box(`b${i}`, 6, 12), s)).reduce((a, b) => a + b) / 200;
-    expect(st.faces.filter(f => f.wall === 'timber')).toEqual([]); expect(st.packed).toBeGreaterThan(1); expect(avg(st)).toBeLessThan(avg(STYLE.hanoi) - 1.5);
+    expect(st.faces.filter(f => f.wall === 'timber')).toEqual([]); expect(avg(st)).toBeLessThan(avg(STYLE.hanoi) - 1.5);
     const light = (hex: string) => [1, 3, 5].reduce((s, i) => s + parseInt(hex.slice(i, i + 2), 16), 0) / 3, walls = [st.walls, ...(st.houses ?? []).map(h => h.walls ?? [])].flat();
     expect(walls.filter(w => light(w) < 195)).toEqual([]);
     // Bright red roofs are the exception.
@@ -70,7 +70,7 @@ describe('what each place’s houses look like', () => {
   });
   it('Hồ Chí Minh City: mostly narrow pale houses with flat roofs, low tin-roofed ones in the alleys, few big yellow blocks', () => {
     const st: CityStyle = STYLE.saigon, ids = Array.from({ length: 300 }, (_, i) => i), small = ids.map(i => houseOf(box(`b${i}`, 5, 13), st)), big = ids.map(i => houseOf(box(`b${i}`, 40, 30), st));
-    expect(st.packed).toBeGreaterThan(1); expect(st.ground).toBeDefined();
+    expect(st.ground).toBeDefined();
     const low = small.filter(h => h.floors[1] <= 1).length; expect(low).toBeGreaterThan(45); expect(low).toBeLessThan(140);
     expect(big.filter(h => h.cover === 'tiles').length).toBeLessThan(60);
   });
@@ -116,6 +116,12 @@ describe('what each place’s houses look like', () => {
   it('what the map knows of a building counts: its floors (up to where you fly) and its roof', () => {
     const b = box('x', 10, 14), at = (floors: number) => heightOf({ ...b, floors }, STYLE.hoian);
     expect(at(1)).toBeLessThan(4.1); expect(at(4)).toBeGreaterThan(at(2) + 6); expect(at(60)).toBeLessThanOrEqual(TALLEST_M); expect(at(60)).toBeGreaterThan(15);
+    // Where nothing flies, towers are as tall as they are; a pitched roof is part of the height the map gives.
+    const real: CityStyle = { ...STYLE.plain, tallest: 300 }, of = (more: Partial<Area>, st = real, w = 40) => heightOf({ ...box('t', w, w), ...more }, st);
+    expect(of({ floors: 40 })).toBeGreaterThan(120); expect(of({ tallM: 68, floors: 30 })).toBeCloseTo(68, 0); expect(of({ tallM: 900 })).toBeLessThanOrEqual(300); expect(of({ tallM: 68 }, STYLE.plain)).toBeLessThanOrEqual(TALLEST_M);
+    const gabled: CityStyle = { ...real, kinds: [['gable', 1]], houses: undefined }, top = (st: CityStyle) => Math.max(...[...buildingMeshes([{ ...b, tallM: 14 }], fan, st).walls, ...buildingMeshes([{ ...b, tallM: 14 }], fan, st).roofs].flatMap(m => m.pos.filter((_, i) => i % 3 === 1)));
+    expect(top(gabled)).toBeGreaterThan(12); expect(top(gabled)).toBeLessThan(16.5);
+    const tower = buildingMeshes([{ ...box('t', 12, 14), floors: 30, roof: 'gable' }], fan, real); for (const m of [...tower.walls, ...tower.roofs]) for (let i = 1; i < m.pos.length; i += 3) expect(m.pos[i]).toBeGreaterThan(-0.5);
     const slopes = (roof: Area['roof']) => buildingMeshes([{ ...b, roof }], fan, FAMOUS.paris.style).roofs.some(m => m.normal.some((v, i) => i % 3 === 1 && v > 0.1 && v < 0.99));
     expect(slopes('flat')).toBe(false); expect(slopes('hip')).toBe(true);
   });

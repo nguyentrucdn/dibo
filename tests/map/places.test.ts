@@ -39,6 +39,7 @@ describe('picking any place', () => {
     const q = overpassQuery({ south: 1, west: 2, north: 3, east: 4 });
     expect(q).toContain('way[highway](1,2,3,4)');
     expect(q).toContain('way[building](1,2,3,4)');
+    expect(q).toContain('node[natural=tree](1,2,3,4)'); expect(q).toContain('way[natural=tree_row](1,2,3,4)');
     expect(q).toContain('[out:json]');
   });
 });

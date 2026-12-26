@@ -336,6 +336,7 @@ export class RunScene extends Phaser.Scene {
 
     this.scene.launch('hud');
     this.hud = this.scene.get('hud') as HudScene;
+    this.hud.mapBy = ctx.map.houses?.length ? STRINGS.overtureCredit : STRINGS.osmCredit;
     this.hud.mates = []; this.hud.wait = null;
     const raidLevel = this.state.quest.raid?.level ?? 1;
     this.hud.setStage(raidLevel > 1 ? `💥 ${STRINGS.raidLevel(raidLevel)} · ${STRINGS.hqName[hqAt(raidLevel)]}` : bt ? `🚩 ${STRINGS.btStage(bt.stage)} · ${ctx.city.name.split(' · ')[0]}` : null);
@@ -434,7 +435,7 @@ export class RunScene extends Phaser.Scene {
     for (const a of e.loader.takeApplied()) {
       e.tiles.add(a.key, a.rect, a.part);
       // (Houses from the exact cut, so none stands twice where squares meet; the ground from the wider one, so it has no seams.)
-      this.street?.add(squaresOf({ roads: a.part.draw.roads, areas: [...a.part.areas.filter(x => x.kind === 'building'), ...a.part.draw.areas.filter(x => x.kind !== 'building')] }, a.rect, `${a.key}:`));
+      this.street?.add(squaresOf({ roads: a.part.draw.roads, trees: a.part.draw.trees, pois: a.part.pois, areas: [...a.part.areas.filter(x => x.kind === 'building'), ...a.part.draw.areas.filter(x => x.kind !== 'building')] }, a.rect, `${a.key}:`));
     }
     const added = e.tiles.step(pos);
     if (added.length) this.labels = [...this.labels.filter(l => l.text.active), ...added];

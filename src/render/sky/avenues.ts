@@ -1,5 +1,4 @@
 import type { Area, Road, Vec2 } from '../../map/types';
-import { insideRing } from '../mapStyle';
 import type { Rect } from './cityMesh';
 
 /** Wide roads in 3D. The map draws a big avenue as several one-way roads side by side; what lies between them is a green strip, not building land. */
@@ -69,13 +68,3 @@ export function mediansOf(roads: Road[], q: Rect): Area[] {
   return out;
 }
 export const isMedian = (a: Area) => a.id.startsWith('median');
-
-/** Whether a made-up house may stand here: not in an avenue, and no road runs into it anywhere along its walls. */
-export function clearOf(roads: Road[], medians: Area[]): (ring: Vec2[]) => boolean {
-  const on = roadsAt(roads);
-  return ring => {
-    const mid = { x: ring.reduce((s, p) => s + p.x, 0) / ring.length, y: ring.reduce((s, p) => s + p.y, 0) / ring.length };
-    if ([mid, ...ring].some(p => medians.some(m => insideRing(m.ring, p)))) return false;
-    return ring.every((p, i) => { const e = ring[(i + 1) % ring.length], n = Math.ceil(Math.hypot(e.x - p.x, e.y - p.y) / 1.5); for (let k = 0; k < n; k++) if (on({ x: p.x + ((e.x - p.x) * k) / n, y: p.y + ((e.y - p.y) * k) / n }, 0.8)) return false; return true; });
-  };
-}

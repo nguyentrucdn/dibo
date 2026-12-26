@@ -51,6 +51,7 @@ export function overpassQuery(b: BBox): string {
   way[highway](${s});
   way[building](${s});
   way[natural=water](${s}); way[leisure~"^(park|garden)$"](${s});
+  node[natural=tree](${s}); way[natural=tree_row](${s});
   relation[type=multipolygon][natural=water](${s}); relation[type=multipolygon][leisure=park](${s});
   nwr[name][~"^(shop|amenity|tourism|historic)$"~"."](${s});
 );

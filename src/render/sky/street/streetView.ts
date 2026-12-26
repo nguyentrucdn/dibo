@@ -54,7 +54,7 @@ export class StreetView extends Stage {
   view = 0;
 
   constructor(host: HTMLElement, heading: number, hour: Hour, style: CityStyle, place: Place, private level: { /** Inside a house. */ solid: (p: Vec2) => boolean; viet: boolean }, private quality: Quality = 'full', /** A battle; `rooms`: where the big things stand. */ fight?: { rooms: Room[] }) {
-    const time = { value: 0 }; super(host, hour, style, place, SHADE_M, { ...level, garden: new Garden(time), detail: quality === 'light' ? 2 : 4 }); this.breeze = time;
+    const time = { value: 0 }; super(host, hour, style, place, SHADE_M, { ...level, garden: new Garden(time), detail: quality === 'light' ? 2 : 4, tall: !fight }); this.breeze = time;
     this.smoke = new Puffs(fight ? 760 : 260, false); this.sparks = new Puffs(fight ? 1100 : 500, true); this.shooters = new Shooters(this.smoke, this.sparks); this.games = new Games(this.smoke);
     if (fight) { this.gl.localClippingEnabled = true; this.city.rooms = fight.rooms; this.city.battle = true; this.battle = new Battle({ folk: this.folk, smoke: this.smoke, sparks: this.sparks, dark: (...a) => this.dark(...a), sky: this.mirror?.texture ?? null, roof: p => this.city.roofAt(p), solid: level.solid }); this.shooters.battle = this.battle; this.shooters.throughHouses(); this.scene.add(this.battle.root); }
     this.light = quality === 'light';

@@ -178,6 +178,8 @@ export class HudScene extends Phaser.Scene {
   private mini = false;
   /** Seen from behind you in 3D (`V` then switches how high up). */
   private in3d = false;
+  /** Whose map it is. */
+  mapBy: string = STRINGS.osmCredit;
   setMiniMap(on: boolean, in3d = on) { this.mini = on; this.in3d = in3d; }
   private drawMiniFrame() {
     if (!this.mini) return;
@@ -433,11 +435,14 @@ export class HudScene extends Phaser.Scene {
     else this.badge.setOrigin(0, 0).setPosition(besideX, 20);
     this.task.setPosition(W / 2, under && badge ? 84 : 54).setWordWrapWidth(W - 40).setText(task);
     this.chipTop = narrow ? this.task.y + this.task.height + 6 : 54;
+    if (this.credit.text !== this.mapBy) this.credit.setText(this.mapBy);
     this.credit.setPosition(W - 6, H - 4);
-    this.hint.setPosition(6, H - 4).setWordWrapWidth(W - 190);
+    // The keys never cover whose map it is: beside it, or (small windows) over it.
+    const beside = W - this.credit.width - 24, over = beside < 420;
+    this.hint.setPosition(6, over ? H - 7 - this.credit.height : H - 4).setWordWrapWidth(over ? W - 20 : beside);
     // Current street, GPS-style, just above the bottom bar.
     if (street && this.street.text !== street) this.street.setText(street);
-    this.street.setVisible(!!street).setPosition(W / 2, H - (this.hint.visible ? this.hint.height + 14 : 24));
+    this.street.setVisible(!!street).setPosition(W / 2, H - (this.hint.visible ? H - this.hint.y + this.hint.height + 10 : 24));
   }
 
   /** Goal arrows orbiting the scooter: one per active stop (batch shows its drop numbers). */

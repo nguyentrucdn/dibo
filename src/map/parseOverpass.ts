@@ -1,6 +1,6 @@
 import { makeProjection } from './project';
 import { MAP_MARGIN_M } from './spatial';
-import type { Area, AreaKind, BBox, LatLon, MapData, PoiKind, Road, RoadClass, Vec2 } from './types';
+import type { Area, AreaKind, BBox, LatLon, MapData, MapTree, PoiKind, Road, RoadClass, Vec2 } from './types';
 
 type Tags = Record<string, string>;
 type OsmNode = { type: 'node'; id: number; lat: number; lon: number; tags?: Tags };
@@ -27,8 +27,16 @@ const ROOF: Record<string, Area['roof']> = { flat: 'flat', gabled: 'gable', 'cro
 function looks(t: Tags): Partial<Area> {
   const n = Number.parseFloat(t['building:levels'] ?? ''), m = Number.parseFloat(t.height ?? ''), hex = (c?: string) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c : undefined);
   const floors = n > 0 ? Math.max(1, Math.round(n)) : m > 0 ? Math.max(1, Math.round(m / 3.2)) : undefined, roof = ROOF[t['roof:shape']], paint = hex(t['building:colour']), roofPaint = hex(t['roof:colour']);
-  return { ...(floors && Number.isFinite(floors) ? { floors: Math.min(200, floors) } : {}), ...(roof ? { roof } : {}), ...(paint ? { paint } : {}), ...(roofPaint ? { roofPaint } : {}) };
+  return { ...(floors && Number.isFinite(floors) ? { floors: Math.min(200, floors) } : {}), ...(m > 2 && m < 900 ? { tallM: Math.round(m * 10) / 10 } : {}), ...(roof ? { roof } : {}), ...(paint ? { paint } : {}), ...(roofPaint ? { roofPaint } : {}) };
 }
+
+/** Trees in a row stand about this far apart (m). */
+const ROW_M = 8;
+const treeKind = (t: Tags): Pick<MapTree, 'kind'> => {
+  const name = `${t.genus ?? ''} ${t.species ?? ''} ${t.taxon ?? ''} ${t['genus:en'] ?? ''} ${t['species:en'] ?? ''}`.toLowerCase();
+  if (/palm|phoenix|washingtonia|cocos|roystonea|trachycarpus|areca|arecaceae/.test(`${name} ${t.leaf_type ?? ''} ${t.type ?? ''}`)) return { kind: 'palm' };
+  return t.leaf_type === 'needleleaved' || /pinus|picea|abies|cedrus|cupress|\bpine\b/.test(name) ? { kind: 'needle' } : {};
+};
 
 function poiKind(t: Tags): PoiKind | null {
   if (t.amenity === 'marketplace') return 'market';
@@ -218,9 +226,18 @@ export function parseOverpass(json: unknown, bbox: BBox, opts: ParseOpts = {}): 
     }
   }
 
+  const trees: MapTree[] = [];
+  for (const n of nodes.values()) if (n.tags?.natural === 'tree') trees.push({ ...proj.toLocal(n.lat, n.lon), ...treeKind(n.tags) });
+  for (const w of ways.values()) if (w.tags?.natural === 'tree_row') {
+    const pts = toPts(w.nodes) ?? [], kind = treeKind(w.tags), one = new Set(w.nodes.filter(id => nodes.get(id)?.tags?.natural === 'tree')); if (one.size) continue;   // (its trees are on the map one by one)
+    for (let i = 0; i + 1 < pts.length; i++) { const a = pts[i], b = pts[i + 1], k = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / ROW_M)); for (let j = i ? 1 : 0; j <= k; j++) trees.push({ x: a.x + ((b.x - a.x) * j) / k, y: a.y + ((b.y - a.y) * j) / k, ...kind }); }
+  }
+
   // Roads end where the map stops being drawn (areas may reach a little further; nobody can drive there).
   const R = MAP_MARGIN_M;
-  out.roads = clipRoads(out.roads, opts.clip ?? { x0: sw.x - R, y0: ne.y - R, x1: ne.x + R, y1: sw.y + R });
+  const edge = opts.clip ?? { x0: sw.x - R, y0: ne.y - R, x1: ne.x + R, y1: sw.y + R };
+  out.roads = clipRoads(out.roads, edge);
+  const here = trees.filter(t => t.x >= edge.x0 && t.x < edge.x1 && t.y >= edge.y0 && t.y < edge.y1); if (here.length) out.trees = here;
   if (opts.clip) {
     const c = opts.clip;
     out.pois = out.pois.filter(p => p.pos.x >= c.x0 && p.pos.x < c.x1 && p.pos.y >= c.y0 && p.pos.y < c.y1);

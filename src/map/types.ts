@@ -8,10 +8,13 @@ export type Road = { id: string; cls: RoadClass; pts: Vec2[]; widthM: number; ro
 
 export type AreaKind = 'building' | 'water' | 'park';
 /** ring: polygon vertices, not repeating the first point at the end. */
-export type Area = { id: string; kind: AreaKind; ring: Vec2[]; /** What the map knows of a building; mostly nothing. */ floors?: number; roof?: 'flat' | 'gable' | 'hip' | 'mansard'; paint?: string; roofPaint?: string; /** 3D only: cut down to a low wall, where a castle or headquarters stands. */ low?: true };
+export type Area = { id: string; kind: AreaKind; ring: Vec2[]; /** What the map knows of a building; mostly nothing. */ floors?: number; /** How high it is with its roof (m). */ tallM?: number; roof?: 'flat' | 'gable' | 'hip' | 'mansard'; paint?: string; roofPaint?: string; /** 3D only: cut down to a low wall, where a castle or headquarters stands. */ low?: true };
 
 export type PoiKind = 'shop' | 'food' | 'market' | 'landmark' | 'other';
 export type Poi = { id: string; name: string; kind: PoiKind; pos: Vec2; tags: Record<string, string> };
+
+/** A tree the map knows; `kind` when it says so. */
+export type MapTree = Vec2 & { kind?: 'palm' | 'needle' };
 
 export type MapData = {
   center: LatLon;
@@ -19,4 +22,8 @@ export type MapData = {
   roads: Road[];
   areas: Area[];
   pois: Poi[];
+  /** 3D only: real trees. */
+  trees?: MapTree[];
+  /** 3D only: houses OpenStreetMap doesn't have, from Overture Maps; each x, y, x, y, … They don't stand in your way. */
+  houses?: number[][];
 };

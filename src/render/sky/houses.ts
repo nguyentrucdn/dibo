@@ -49,9 +49,15 @@ export function heightOf(a: Area, st: CityStyle, old = true): number {
   if (a.low) return 1.1;
   const m2 = Math.abs(area2(a.ring)) / 2, [lo, hi] = houseOf(a, st, old).floors;
   if (m2 < 14) return 3.2;
-  if (a.floors) return Math.min(TALLEST_M - hash(`${a.id}h`) * 2.5, SHOP_M + (a.floors - 1) * FLOOR_M + hash(`${a.id}h`) * 0.6);
+  const most = st.tallest ?? TALLEST_M, near = hash(`${a.id}h`) * 2.5;
+  if (a.tallM) {
+    // The map's height is that of the whole house; a sloping roof takes the top of it.
+    const { kinds } = houseOf(a, st, old), all = kinds.reduce((s, k) => s + k[1], 0), peak = m2 < PEAK_MAX_M2 && (a.roof ? a.roof !== 'flat' : (kinds.find(k => k[0] === 'flat')?.[1] ?? 0) < all / 2);
+    return Math.max(3.2, Math.min(most - (st.tallest ? 0 : near), a.tallM - (peak ? Math.min(3.5, a.tallM * 0.3) : 0)));
+  }
+  if (a.floors) return Math.min(most - near, SHOP_M + (a.floors - 1) * FLOOR_M + hash(`${a.id}h`) * 0.6);
   const floors = lo + Math.floor(hash(a.id) * (hi - lo + 1)) + (m2 > 350 ? 1 : 0);
-  return Math.min(TALLEST_M, SHOP_M + floors * FLOOR_M + hash(`${a.id}h`) * 1.2);
+  return Math.min(most, SHOP_M + floors * FLOOR_M + hash(`${a.id}h`) * 1.2);
 }
 
 // ── Pieces ──────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -162,7 +168,7 @@ export function buildingMeshes(list: Area[], triangulate: (ring: Vec2[]) => numb
     if (kind === 'gable' || kind === 'stepped' || kind === 'rows') {
       // Ridges along the longest side; or (`rows`) along the street, one roof behind the other all the way back.
       const u = kind === 'rows' ? main?.u ?? { x: -longest.u.y, y: longest.u.x } : longest.u, off = (p: Vec2) => -p.x * u.y + p.y * u.x, all = ring.map(off), lo = Math.min(...all), hi = Math.max(...all);
-      const n = kind === 'rows' ? Math.max(1, Math.round((hi - lo) / 7.5)) : 1, half = (hi - lo) / n / 2, rise = Math.min(PEAK_M, TOP_M - h, half * t.pitch), eave = kind === 'stepped' ? 0 : Math.min(t.eave ?? 0.4, half * 0.4);
+      const n = kind === 'rows' ? Math.max(1, Math.round((hi - lo) / 7.5)) : 1, half = (hi - lo) / n / 2, rise = Math.min(PEAK_M, Math.max(st.tallest ? PEAK_M : 0, TOP_M - h), half * t.pitch), eave = kind === 'stepped' ? 0 : Math.min(t.eave ?? 0.4, half * 0.4);
       /** Height above the wall's top; past the edge it goes on down. */
       const lift = (x: number) => { const k = (x - lo) / half; return rise * (k < 0 ? k : k > 2 * n ? 2 * n - k : 1 - Math.abs((k % 2) - 1)); };
       const cuts = (p: Vec2, q: Vec2): Vec2[] => { const A = off(p), B = off(q), at: number[] = [0]; for (let k = 1; k < 2 * n; k++) { const s = (lo + half * k - A) / (B - A); if (s > 0.01 && s < 0.99) at.push(s); } return [...at.sort((x, y) => x - y), 1].map(s => ({ x: p.x + (q.x - p.x) * s, y: p.y + (q.y - p.y) * s })); };
@@ -197,7 +203,7 @@ export function buildingMeshes(list: Area[], triangulate: (ring: Vec2[]) => numb
       edges.forEach((e, i) => put(e, e.p, e.q, i, h, h));
       // One slope up from each wall: to a ridge (or a point on a square house), or (a mansard) steeply to a smaller roof with a flat top.
       const u = longest.u, along = (p: Vec2) => (p.x - mid.x) * u.x + (p.y - mid.y) * u.y, L = Math.max(...ring.map(p => Math.abs(along(p)))), W = Math.max(...ring.map(p => Math.abs(-(p.x - mid.x) * u.y + (p.y - mid.y) * u.x))), span = Math.sqrt(m2), man = kind === 'mansard', k = 1 - Math.min(0.3, 2.4 / span), E = Math.max(0, L - W);
-      const rise = man ? 2.7 : Math.min(PEAK_M, TOP_M - h, W * t.pitch), eave = man ? 0 : Math.min(t.eave ?? 0.4, W * 0.4), foot = grown(edges, eave), y = h - (eave * rise) / (W || 1) + 0.1, top = h + rise;
+      const rise = man ? 2.7 : Math.min(PEAK_M, Math.max(st.tallest ? PEAK_M : 0, TOP_M - h), W * t.pitch), eave = man ? 0 : Math.min(t.eave ?? 0.4, W * 0.4), foot = grown(edges, eave), y = h - (eave * rise) / (W || 1) + 0.1, top = h + rise;
       const up = ring.map(p => { if (man) return { x: mid.x + (p.x - mid.x) * k, y: mid.y + (p.y - mid.y) * k }; const s = Math.max(-E, Math.min(E, along(p))); return { x: mid.x + u.x * s, y: mid.y + u.y * s }; });
       edges.forEach((e, i) => {
         const j = (i + 1) % edges.length, p = foot[i], q = foot[j], out = Math.max(0.1, Math.abs(e.u.x * (up[i].y - p.y) - e.u.y * (up[i].x - p.x))), l = Math.hypot(out, top - y);

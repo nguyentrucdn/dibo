@@ -35,16 +35,25 @@ export function sceneryOf(sq: Square, st: CityStyle, { clear: free, open, light 
   const kindAt = (p: Vec2): TreeKind => { let x = r(p, 'k') * all; for (const [k, w] of st.trees) if ((x -= w) < 0) return k; return st.trees[0][0]; };
   const slim = st.trees.map(t => t[0]).filter(k => ['areca', 'palm', 'cypress', 'pine'].includes(k)), roomy = (p: Vec2, m: number) => [[m, 0], [-m, 0], [0, m], [0, -m]].every(([x, y]) => clear({ x: p.x + x, y: p.y + y }));
   const streets = sq.roads.filter(x => x.cls !== 'alley'), add = (kind: Prop, p: Vec2, dir: number, size = 1, more: Partial<Stand> = {}) => { out.stands.push({ kind, x: p.x, y: p.y, dir, size, ...more }); };
+  // Real trees, where the map knows them: moved off a roadway drawn wider than it is, and small where a house is close.
+  const real = new Set<string>(), REAL_M = 30, cellsOf = (p: Vec2) => [Math.floor(p.x / REAL_M), Math.floor(p.y / REAL_M)], known = (p: Vec2) => { const [i, j] = cellsOf(p); for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) if (real.has(`${i + a},${j + b}`)) return true; return false; };
+  const palms = st.trees.map(t => t[0]).filter(k => k === 'palm' || k === 'areca'), needles = st.trees.map(t => t[0]).filter(k => k === 'pine' || k === 'fir' || k === 'stonePine' || k === 'cypress');
+  const beside = (p: Vec2): Vec2 | null => { if (!on(p)) return p; for (const m of [1, 2, 3, 4]) for (let i = 0; i < 12; i++) { const q = { x: p.x + Math.cos(i * 0.5236) * m, y: p.y + Math.sin(i * 0.5236) * m }; if (!on(q, 0.3)) return q; } return null; };
+  for (const t of (sq.trees ?? []).slice(0, light ? 120 : 400)) {
+    const p = beside(t); if (!p || !clear(p)) continue; real.add(cellsOf(p).join());
+    const kind = t.kind === 'palm' ? (palms.length ? pick(palms, r(t, 'k')) : 'palm') : t.kind === 'needle' ? (needles.length ? pick(needles, r(t, 'k')) : 'pine') : kindAt(t);
+    out.trees.push({ x: Math.abs(p.x - t.x) < 0.01 ? t.x : p.x, y: p.y, kind, size: (roomy(p, 2.6) ? 0.75 : 0.5) + r(t, 's') * 0.25 });
+  }
   // Parks: trees, bushes and benches.
   for (const a of sq.areas) if (a.kind === 'park') for (const p of treesIn(a.ring, a.id).filter(p => mine(p) && !deck(p) && !on(p, 1.2)).slice(0, 160)) {
     if (r(p, 'b') < 0.22) add(r(p, 'f') < 0.5 ? 'flowers' : 'bush', p, r(p, 'd') * 6, 1.2 + r(p, 's') * 0.8);
-    else out.trees.push({ x: p.x, y: p.y, kind: kindAt(p), size: 0.45 + p.r * 0.22 });
+    else if (!known(p)) out.trees.push({ x: p.x, y: p.y, kind: kindAt(p), size: 0.45 + p.r * 0.22 });
     if (!isMedian(a) && r(p, 'e') < 0.12) add('bench', { x: p.x + 2.4, y: p.y + 1 }, r(p, 'd') * 6);
   }
   for (const road of streets) {
     const half = road.widthM / 2;
     for (const p of spots(road.pts, 16, half + 2.2)) {
-      if (!mine(p) || !clear(p)) continue;
+      if (!mine(p) || !clear(p) || known(p)) continue;
       // Between houses a tree is young or slender.
       const wide = roomy(p, 2.6); if (!wide && !roomy(p, 0.9)) continue;
       const kind = wide || !slim.length ? kindAt(p) : pick(slim, r(p, 'k')); out.trees.push({ x: p.x, y: p.y, kind, size: (wide ? 0.75 : slim.length ? 0.62 : 0.5) + r(p, 's') * 0.25 });
@@ -74,7 +83,7 @@ export function sceneryOf(sq: Square, st: CityStyle, { clear: free, open, light 
   for (let i = 0; i < tries; i++) {
     const p = { x: x0 + hash(`${sq.key}x${i}`) * (x1 - x0), y: y0 + hash(`${sq.key}y${i}`) * (y1 - y0) };
     if (!open(p) || !clear(p)) continue;
-    const k = r(p, 'g'); if (k < 0.45) { if (roomy(p, 2.2)) out.trees.push({ ...p, kind: kindAt(p), size: 0.6 + r(p, 's') * 0.5 }); } else add(k < 0.72 ? 'bush' : 'flowers', p, k * 40, 1 + r(p, 's') * 0.9);
+    const k = r(p, 'g'); if (k < 0.45) { if (roomy(p, 2.2) && !known(p)) out.trees.push({ ...p, kind: kindAt(p), size: 0.6 + r(p, 's') * 0.5 }); } else add(k < 0.72 ? 'bush' : 'flowers', p, k * 40, 1 + r(p, 's') * 0.9);
   }
   // On the water, well away from the shore.
   if (st.boats) for (const a of sq.areas) if (a.kind === 'water') {
