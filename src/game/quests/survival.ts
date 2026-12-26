@@ -15,6 +15,7 @@ import { STRINGS } from '../../strings';
 import { fightOn, flightDisc, leavings, monsterRng, pick, placeItem, streetSpot, streetSupplies } from './arsenalRun';
 import { dist, takeRng } from './common';
 import { survivalKinds, survivalMachines, survivalMonsters } from './survivalKinds';
+import { heatOf } from './heat';
 import { nearestNode, roadGraph, type RoadGraph } from './roadGraph';
 import { MONSTERS } from '../battle/battle';
 import { fmtTime } from './race';
@@ -32,10 +33,12 @@ export { survivalKinds, survivalMachines, survivalMonsters } from './survivalKin
 /** Bonus coins for a new high score in a city. */
 export const SURVIVAL_BEST_COINS = 25;
 export const SURVIVAL_HEARTS = 3, START_SHOOTERS = 3, MAX_SHOOTERS = 20;
-/** It gets harder gently: over the first four minutes, the time between arrivals shrinks. */
+/** It gets harder gently: over the first four minutes, the time between arrivals shrinks; and see heat.ts. */
 const EASE_SEC = 240;
 const shrink = (from: number, to: number) => (sec: number) => from + (to - from) * Math.min(1, sec / EASE_SEC);
-export const spawnEvery = shrink(16, 10), monsterEvery = shrink(14, 8);
+export const spawnEvery = shrink(16, 7), monsterEvery = shrink(14, 5);
+/** Flight Survival's own, which its aircraft and SKY_RUSH_SEC then speed up. */
+export const skySpawnEvery = shrink(16, 10), skyMonsterEvery = shrink(14, 8);
 /** New kinds unlock at two thirds of the pace of Destroy the HQ, which shares the lists. */
 export const unlockSec = (sec: number) => sec / 1.5;
 /** Flight Survival: how much faster everything comes, by your aircraft: a fast one covers more ground, and can always get away. */
@@ -59,7 +62,7 @@ const SKY_SHARE = 0.65;
 /** Those are worth several street ones, so they come this much less often. */
 const SKY_MONSTERS_EVERY = 1.5;
 
-function spawnMonster(a: Arsenal, g: RoadGraph, at: Vec2, sec: number) {
+function spawnMonster(a: Arsenal, g: RoadGraph, at: Vec2, sec: number, hp = 0) {
   // In Flight Survival the sky's own come more and more often.
   const rng = monsterRng(a), street: MonsterKind[] = survivalMonsters(unlockSec(sec)), own: MonsterKind[] = a.sky ? skyKinds(sec) : [], room = (l: MonsterKind[]) => l.filter(k => roomForMonster(a.monsters, k, at) && roomInSky(a.monsters, k));
   const sky = room(own), kinds = sky.length && rng() < SKY_SHARE ? sky : room(street).length ? room(street) : sky;
@@ -68,7 +71,7 @@ function spawnMonster(a: Arsenal, g: RoadGraph, at: Vec2, sec: number) {
   if (!pos) return;
   for (let i = 0; i < (kind === 'wasp' ? SKY.wasp.swarm : 1); i++) {
     const id = a.nextId++;
-    a.monsters.push({ id, kind, pos: { x: pos.x + i * 5, y: pos.y + (i % 2) * 5 }, hp: MONSTERS[kind].hp, next: -1, awake: true, frozenSec: 0, ...(goldenAt(kind, id, pos) ? { golden: true as const } : {}) });
+    a.monsters.push({ id, kind, pos: { x: pos.x + i * 5, y: pos.y + (i % 2) * 5 }, hp: MONSTERS[kind].hp + hp, next: -1, awake: true, frozenSec: 0, ...(goldenAt(kind, id, pos) ? { golden: true as const } : {}) });
   }
 }
 
@@ -90,13 +93,13 @@ function bigOnes(a: Arsenal, f: EnemyField, map: Parameters<typeof roadsideSpot>
 }
 
 /** A new shooter near `at`, of a kind unlocked by now. */
-function spawn(f: EnemyField, seed: number, at: Vec2, sec: number, map: Parameters<typeof roadsideSpot>[0], minM: number, maxM: number, a: Arsenal) {
+function spawn(f: EnemyField, seed: number, at: Vec2, sec: number, map: Parameters<typeof roadsideSpot>[0], minM: number, maxM: number, a: Arsenal, hp = 0) {
   const rng = createRng(seed);
   const spot = roadsideSpot(map, rng, at, minM, maxM) ?? roadsideSpot(map, rng, at, 30, 300);
   if (spot) {
     // Its mines are for the streets: no use against someone who never lands.
     const all = survivalMachines(unlockSec(sec)).filter(k => !a.sky || k !== 'minelayer'), kind = pick(all, rng());
-    const e = addEnemy(f, roomFor(f, kind, spot) ? kind : pick(survivalKinds(unlockSec(sec)), rng()), spot); e.hp = SHOOTER_HP[e.kind] + a.tier;
+    const e = addEnemy(f, roomFor(f, kind, spot) ? kind : pick(survivalKinds(unlockSec(sec)), rng()), spot); e.hp = SHOOTER_HP[e.kind] + a.tier + hp;
   }
 }
 
@@ -142,6 +145,9 @@ export const survival: QuestDef = {
   tick(q, dt, env, ctx) {
     const c = q.counters, f = q.enemies!, a = q.arsenal!;
     c.sec += dt;
+    // (Flight Survival has a pace of its own.)
+    const heat = a.sky ? undefined : heatOf(c.sec, env.trueSize);
+    if (heat) { f.heat = { fast: heat.fast, rate: heat.rate }; f.leads = heat.leads; a.chase = heat.chase; }
     if (!fightOn(q, dt, env, ctx)) return;
     if (c.high > 0 && !c.passed && survivalScore(q) > c.high) { c.passed = 1; a.banner = { text: STRINGS.newHighScore, sec: BANNER_SEC }; }
     flightDisc(a, env.map, ctx.pos);
@@ -151,11 +157,11 @@ export const survival: QuestDef = {
     const pace = (f.enemies.some(isBig) ? dt / 2 : dt) * (a.sky ? SKY_PACE[a.tier] * (1 + c.sec / SKY_RUSH_SEC) : 1);
     c.spawnIn -= pace;
     if (c.spawnIn <= 0) {
-      c.spawnIn = spawnEvery(c.sec);
-      if (f.enemies.length < MAX_SHOOTERS + CAP_PER_TIER * a.tier) spawn(f, takeRng(q)() * 2 ** 31, ctx.pos, c.sec, env.map, SPAWN_MIN_M, SPAWN_MAX_M, a);
+      c.spawnIn = (a.sky ? skySpawnEvery : spawnEvery)(c.sec);
+      if (f.enemies.length < MAX_SHOOTERS + CAP_PER_TIER * a.tier) spawn(f, takeRng(q)() * 2 ** 31, ctx.pos, c.sec, env.map, SPAWN_MIN_M, SPAWN_MAX_M, a, heat?.hp);
     }
     a.monsterIn -= pace;
-    if (a.monsterIn <= 0) { a.monsterIn += monsterEvery(c.sec) * (a.sky ? SKY_MONSTERS_EVERY : 1); spawnMonster(a, roadGraph(env.map), ctx.pos, c.sec); }
+    if (a.monsterIn <= 0) { a.monsterIn += a.sky ? skyMonsterEvery(c.sec) * SKY_MONSTERS_EVERY : monsterEvery(c.sec); spawnMonster(a, roadGraph(env.map), ctx.pos, c.sec, heat && Math.floor(heat.hp / 2)); }
     streetSupplies(a, dt, env.map, ctx.pos);
     // Shooters you've left far behind move up ahead of you (checked twice a second: finding a spot scans the streets).
     c.moveIn = (c.moveIn ?? 0) - dt;

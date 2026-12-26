@@ -107,7 +107,7 @@ export type Arsenal = {
   /** What happened, for effects and sound only. */
   fx: Fx[];
   /** Monsters in the streets, spiders' webs and how long one still holds you, seconds to the next monster, and their own random numbers. */
-  monsters: StreetMonster[]; webs: Web[]; stuckSec: number; monsterIn: number; monsterSeed: number;
+  monsters: StreetMonster[]; /** Survival, as it goes on: how many times faster they chase you. */ chase?: number; webs: Web[]; stuckSec: number; monsterIn: number; monsterSeed: number;
   /** Coins for giants and bosses; what fell, waiting for its items to be put on a street; when the next ones come (s into the run) and how many Airships have come. */
   bonus: number; fallen: { pos: Vec2; items: number; boss: boolean; /** Weapon discs on top. */ arms?: number; /** For how many players there's a disc that swaps your ride for the sci-fi one. */ swaps?: number }[]; giantAt: number; airshipAt: number; airships: number; /** Which boss came first. */ firstBoss: number;
   /** An upgrade or drop-back message; a new object each time, cleared after BANNER_SEC. */

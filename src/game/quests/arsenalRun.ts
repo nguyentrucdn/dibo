@@ -76,7 +76,7 @@ export function shootOn(q: QuestState, dt: number, env: QuestEnv, ctx: TickCtx):
 /** The monsters after you. */
 export function monstersOn(q: QuestState, dt: number, env: QuestEnv, ctx: TickCtx): boolean {
   const c = q.counters, a = q.arsenal!;
-  stepStreetMonsters(a, dt, env, { ...streetCtx(a, q.enemies!, youIn(q, ctx)), body: bodyOf(q, env) });
+  stepStreetMonsters(a, dt, env, { ...streetCtx(a, q.enemies!, youIn(q, ctx)), body: bodyOf(q, env), chase: a.chase });
   c.hearts = a.hearts;
   if (a.hearts <= 0) { q.over = 'defeated'; return false; }
   return true;

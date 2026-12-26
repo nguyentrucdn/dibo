@@ -45,10 +45,10 @@ describe('Survival', () => {
     expect(s.quest.over).toBe('defeated');
   });
 
-  it('shooters come slowly at first (every 16 s), then faster, down to every 10 s after four minutes; new kinds unlock with time', () => {
+  it('shooters come slowly at first (every 16 s), then faster, down to every 7 s after four minutes; new kinds unlock with time', () => {
     expect(MAX_SHOOTERS).toBe(20);
-    expect([0, 120, 240, 900].map(spawnEvery)).toEqual([16, 13, 10, 10]);
-    expect([0, 240, 900].map(monsterEvery)).toEqual([14, 8, 8]);
+    expect([0, 120, 240, 900].map(spawnEvery)).toEqual([16, 11.5, 7, 7]);
+    expect([0, 240, 900].map(monsterEvery)).toEqual([14, 5, 5]);
     // Survival unlocks kinds at two thirds of the pace of Destroy the HQ, which shares the lists.
     expect(unlockSec(90)).toBe(60);
     expect(survivalKinds(0)).toEqual(['turret', 'catapult']);

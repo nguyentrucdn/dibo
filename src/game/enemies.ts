@@ -85,7 +85,7 @@ export type Bullet = { kind: BulletKind; pos: Vec2; vel: Vec2; r: number; leftM:
 export type Melon = { from: Vec2; to: Vec2; leftSec: number };
 /** `graceSec`: nobody fires until it runs out (a run's first seconds, so you can get going). */
 /** `fx`: what happened, for effects and sound only. */
-export type EnemyField = { enemies: Enemy[]; bullets: Bullet[]; melons: Melon[]; /** Rockets in flight (solo fights only). */ rockets: Rocket[]; /** Mines on the streets, and where some have just gone off (solo fights only). */ mines: Mine[]; mineBlasts: Vec2[]; invulnSec: number; hits: number; nextId: number; seed: number; graceSec: number; fx: Fx[]; keepSec?: number; /** You glide over mines without setting them off. */ overMines?: boolean; /** Turrets aim at where you will be, not where you are (Flight Survival: a plane outruns the rest). */ leads?: boolean };
+export type EnemyField = { /** Survival, as it goes on: how many times faster shots fly and machines fire. */ heat?: { fast: number; rate: number }; enemies: Enemy[]; bullets: Bullet[]; melons: Melon[]; /** Rockets in flight (solo fights only). */ rockets: Rocket[]; /** Mines on the streets, and where some have just gone off (solo fights only). */ mines: Mine[]; mineBlasts: Vec2[]; invulnSec: number; hits: number; nextId: number; seed: number; graceSec: number; fx: Fx[]; keepSec?: number; /** You glide over mines without setting them off. */ overMines?: boolean; /** Turrets aim at where you will be, not where you are (Flight Survival: a plane outruns the rest). */ leads?: boolean };
 export const START_GRACE_SEC = 3;
 
 export const newField = (seed: number, graceSec = 0): EnemyField => ({ enemies: [], bullets: [], melons: [], rockets: [], mines: [], mineBlasts: [], invulnSec: 0, hits: 0, nextId: 1, seed: seed >>> 0 || 1, graceSec, fx: [] });
@@ -111,12 +111,12 @@ function distToSeg(p: Vec2, a: Vec2, b: Vec2): number {
   return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
 }
 const shoot = (f: EnemyField, kind: BulletKind, from: Vec2, dir: number, spec: { speed: number; r: number }, leftM: number) =>
-  f.bullets.push({ kind, pos: { ...from }, vel: { x: Math.cos(dir) * spec.speed, y: Math.sin(dir) * spec.speed }, r: spec.r, leftM, flownM: 0 });
+  f.bullets.push({ kind, pos: { ...from }, vel: { x: Math.cos(dir) * spec.speed * (f.heat?.fast ?? 1), y: Math.sin(dir) * spec.speed * (f.heat?.fast ?? 1) }, r: spec.r, leftM, flownM: 0 });
 
-/** Where a bolt from `a` meets someone at `p` going at `vel` (worked out in a few rounds; at most 2 s ahead). */
-function ahead(a: Vec2, p: Vec2, vel: Vec2): Vec2 {
+/** Where a shot at `speed` from `a` meets someone at `p` going at `vel` (worked out in a few rounds; at most 2 s ahead). */
+function ahead(a: Vec2, p: Vec2, vel: Vec2, speed: number): Vec2 {
   let q = p;
-  for (let i = 0; i < 5; i++) { const t = Math.min(2, dist(a, q) / BOLT.speed); q = { x: p.x + vel.x * t, y: p.y + vel.y * t }; }
+  for (let i = 0; i < 5; i++) { const t = Math.min(2, dist(a, q) / speed); q = { x: p.x + vel.x * t, y: p.y + vel.y * t }; }
   return q;
 }
 
@@ -147,6 +147,7 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
   const rammers = f.enemies.filter(e => e.kind === 'rammer' && !e.idle);
   const awake = rammers.length <= 2 ? rammers : rammers.map(e => ({ e, d: dist(e.pos, player) })).sort((a, b) => a.d - b.d).slice(0, 2).map(x => x.e);
   const heli = nearestOf(f, 'helicopter', player), layer = nearestOf(f, 'minelayer', player);
+  const hot = f.heat?.fast ?? 1, rate = f.heat?.rate ?? 1;
   for (const e of [...f.enemies]) {
     softenBig(e, dt);
     if (e.idle) continue;
@@ -170,7 +171,7 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
       if (inRange || !isShut(e)) stepHatch(e, dt, target, () => { f.melons.push({ from: { ...e.pos }, to: { x: target.x + vel.x * lead, y: target.y + vel.y * lead }, leftSec: MELON_SEC }); pushFx(f.fx, { k: 'fire', kind: e.kind, pos: { ...e.pos }, dir: toward(e.pos, target) }); });
       continue;
     }
-    e.cd = Math.max(0, e.cd - (e.tower ? dt * BIG.hq.towerPace : dt));
+    e.cd = Math.max(0, e.cd - (e.tower ? dt * BIG.hq.towerPace : e.kind === 'rocketTruck' ? dt : dt * rate));
     // Its last moments before firing are the warning, so they only run while you're in range.
     if (e.kind === 'rocketTruck' && !inRange) e.cd = Math.max(e.cd, NEW.rocketTruck.windSec);
     const ready = e.cd === 0 && inRange;
@@ -183,7 +184,7 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
         else { for (let k = 0; k < BIG.giant.fan; k++) shoot(f, 'bolt', e.pos, e.wind.dir + (k - (BIG.giant.fan - 1) / 2) * BIG.giant.fanStep, BOLT, spec.rangeM + 15); fired(e.wind.dir); }
         e.wind = undefined; e.cd = spec.everySec;
       }
-    } else if (e.kind === 'turret' && ready) { const d = toward(e.pos, f.leads && !fooled ? ahead(e.pos, target, vel) : target); shoot(f, 'bolt', e.pos, d, BOLT, spec.rangeM + 15); fired(d); e.cd = spec.everySec; }
+    } else if (e.kind === 'turret' && ready) { const d = toward(e.pos, f.leads && !fooled ? ahead(e.pos, target, vel, BOLT.speed * hot) : target); shoot(f, 'bolt', e.pos, d, BOLT, spec.rangeM + 15); fired(d); e.cd = spec.everySec; }
     if ((e.kind === 'catapult' || e.kind === 'outpost') && ready) {
       const to = { x: target.x + vel.x * lead, y: target.y + vel.y * lead }, a = toward(e.pos, to) + Math.PI / 2;
       f.melons.push({ from: { ...e.pos }, to, leftSec: MELON_SEC });
@@ -205,15 +206,16 @@ export function stepEnemies(f: EnemyField, dt: number, player: Vec2, vel: Vec2, 
       }
     }
     if (e.kind === 'sniper') {
+      const sight = () => toward(e.pos, f.leads && !fooled ? ahead(e.pos, target, vel, SNIPE.speed * hot) : target);
       if (e.aim) {
         e.aim.leftSec -= dt;
-        if (e.aim.leftSec > AIM_LOCK_SEC) e.aim.dir = toward(e.pos, target);
+        if (e.aim.leftSec > AIM_LOCK_SEC) e.aim.dir = sight();
         if (e.aim.leftSec <= 0) { shoot(f, 'snipe', e.pos, e.aim.dir, SNIPE, spec.rangeM + 20); fired(e.aim.dir); e.aim = undefined; e.cd = spec.everySec;
           // A giant shoots twice.
           e.again = !!e.giant && !e.again;
-          if (e.again) e.aim = { dir: toward(e.pos, target), leftSec: BIG.giant.windSec };
+          if (e.again) e.aim = { dir: sight(), leftSec: BIG.giant.windSec };
         }
-      } else if (ready) e.aim = { dir: toward(e.pos, target), leftSec: AIM_SEC };
+      } else if (ready) e.aim = { dir: sight(), leftSec: AIM_SEC };
     }
     if (e.kind === 'rocketTruck' && ready) {
       const d = toward(e.pos, target);

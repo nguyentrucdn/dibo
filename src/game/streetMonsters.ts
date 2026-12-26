@@ -28,6 +28,8 @@ export type StreetCtx = {
   air?: boolean;
   /** Your body for hits, if not the usual. */
   body?: BodySize;
+  /** How many times faster than usual they come after you. */
+  chase?: number;
   /** Webs don't hold your ride. */
   skims?: boolean;
   /** Still in the moment of safety after a hit. */
@@ -125,7 +127,7 @@ function wing(g: RoadGraph, m: StreetMonster, goal: Vec2, step: number, c: Stree
 function digs(s: Street, m: StreetMonster, dt: number, env: QuestEnv, c: StreetCtx, bait: Vec2 | null) {
   const N = NEW.mole, lead = Math.max(-N.leadM, Math.min(N.leadM, c.speed * N.leadSec));
   const aim = bait ?? { x: c.pos.x + Math.cos(c.heading) * lead, y: c.pos.y + Math.sin(c.heading) * lead };
-  const was = m.dig?.state, out = stepMole(m, dt, aim, MONSTERS.mole.speed * CHASE_MUL * (m.frozenSec > 0 ? 0.5 : 1), p => !!c.air || !solidAt(env, p));
+  const was = m.dig?.state, out = stepMole(m, dt, aim, MONSTERS.mole.speed * CHASE_MUL * (c.chase ?? 1) * (m.frozenSec > 0 ? 0.5 : 1), p => !!c.air || !solidAt(env, p));
   if (m.dig!.state === 'rise' && was !== 'rise') pushFx(s.fx, { k: 'rumble', pos: { ...m.pos } });
   if (!out) return;
   pushFx(s.fx, { k: 'burstOut', pos: { ...m.pos } });
@@ -168,7 +170,7 @@ export function stepStreetMonsters(s: Street, dt: number, env: QuestEnv, c: Stre
         if (m.cd === 0 && dist(goal, m.pos) <= WEB_RANGE_M) { spit(s, m.pos, Math.atan2(goal.y - m.pos.y, goal.x - m.pos.x)); m.cd = WEB_EVERY_SEC; }
       }
     } else if (m.hop) continue;   // caught in mid-air
-    const speed = MONSTERS[m.kind].speed * CHASE_MUL * (m.frozenSec > 0 ? 0.5 : 1);
+    const speed = MONSTERS[m.kind].speed * CHASE_MUL * (c.chase ?? 1) * (m.frozenSec > 0 ? 0.5 : 1);
     if (m.stunSec > 0) { /* an EMP has it: it stays where it is */ }
     else if (m.kind === 'mole' || m.brew) { /* dazed, or stirring its pot */ }
     else if (isSkyKind(m.kind)) { /* it steers itself: stepSkyMonsters */ }
