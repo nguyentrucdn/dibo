@@ -146,7 +146,11 @@ export function addRecentPlace(s: SaveData, place: SavedPlace): SaveData {
 /** Preferences live apart from progress, so New game doesn't reset them. */
 export type QuestChoice = QuestKind | 'surprise';
 /** `name` is the player name for games with friends (1–12 characters, trimmed); unset until first asked. `sound`: false = muted (unset = on). `music`: false = no background music (unset = on). `skill`: the last one picked for a fighting game. */
-export type Settings = { view: 'map' | 'follow'; quest: QuestChoice; name?: string; sound?: boolean; music?: boolean; skill?: SkillId; /** Battles on the flat map instead of in 3D. */ flatBattles?: true; /** Enemies whose tip you've had. */ met?: string[]; /** Your own town (to about 100 m), and whether you've been asked for it. */ home?: SavedPlace; askedHome?: true };
+export type Settings = { view: 'map' | 'follow'; quest: QuestChoice; name?: string; sound?: boolean; music?: boolean; skill?: SkillId; /** Battles on the flat map instead of in 3D. */ flatBattles?: true; /** Enemies whose tip you've had. */ met?: string[]; /** Your own town (to about 100 m), and whether you've been asked for it. */ home?: SavedPlace; askedHome?: true; /** The view angle you picked in 3D. */ cams?: Partial<Record<CamUse, CamId>> };
+/** The view angles in 3D, from low to high, then from your own seat; and what you pick one for. */
+export const CAM_IDS = ['low', 'behind', 'high', 'above', 'driver'] as const, CAM_USES = ['drive', 'battle', 'sky'] as const;
+export type CamId = (typeof CAM_IDS)[number];
+export type CamUse = (typeof CAM_USES)[number];
 export const NAME_MAX = 12;
 
 /** A usable player name (trimmed, 1–12 characters), or undefined. */
@@ -172,7 +176,8 @@ export function loadSettings(storage: Storage): Settings {
     const raw: unknown = JSON.parse(storage.getItem(SETTINGS_KEY) ?? 'null');
     if (raw && typeof raw === 'object') v = raw as Record<string, unknown>;
   } catch { /* defaults */ }
-  const name = cleanName(v.name), met = Array.isArray(v.met) ? [...new Set(v.met.filter(isTipKind))] : [], home = cleanPlace(v.home);
+  const name = cleanName(v.name), met = Array.isArray(v.met) ? [...new Set(v.met.filter(isTipKind))] : [], home = cleanPlace(v.home), had = v.cams as Record<string, unknown> | null | undefined;
+  const cams = Object.fromEntries(CAM_USES.filter(u => (CAM_IDS as readonly unknown[]).includes(had?.[u])).map(u => [u, had![u] as CamId]));
   return {
     view: v.view === 'follow' ? 'follow' : 'map',
     quest: typeof v.quest === 'string' && QUEST_CHOICES.includes(v.quest) ? (v.quest as QuestChoice) : 'classic',
@@ -184,6 +189,7 @@ export function loadSettings(storage: Storage): Settings {
     ...(met.length ? { met } : {}),
     ...(home ? { home } : {}),
     ...(v.askedHome === true ? { askedHome: true as const } : {}),
+    ...(Object.keys(cams).length ? { cams } : {}),
   };
 }
 

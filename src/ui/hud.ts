@@ -17,7 +17,7 @@ import { WEATHER, type WeatherKind } from '../game/weather';
 import { sfx } from '../audio/sfx';
 import { SHOT_LIVES } from '../game/enemies';
 import { music } from '../audio/music';
-import { loadSettings, writeSettings } from '../game/save';
+import { CAM_IDS, loadSettings, writeSettings, type CamId } from '../game/save';
 import { safeStorage } from '../scenes/context';
 
 const FONT = 'system-ui, -apple-system, sans-serif';
@@ -105,7 +105,11 @@ export class HudScene extends Phaser.Scene {
     this.input.keyboard?.on('keydown-ESC', () => this.events.emit('menu'));
     this.viewBtn = this.add.text(0, 14, STRINGS.viewButton('map'), { fontFamily: FONT, fontSize: '15px', color: '#333', fontStyle: 'bold', backgroundColor: '#ffffffd9', padding: { x: 10, y: 6 } })
       .setOrigin(1, 0).setInteractive({ useHandCursor: true });
-    this.viewBtn.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => { e.stopPropagation(); this.events.emit('view'); });
+    // On the flat map it switches; in 3D it opens the list of view angles.
+    this.viewBtn.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => { e.stopPropagation(); if (this.cam) this.showCams(!this.camsOpen); else this.events.emit('view'); });
+    this.camsOpen = false;
+    this.camBtns = CAM_IDS.map(id => this.add.text(0, 0, STRINGS.camName[id], { fontFamily: FONT, fontSize: '16px', fontStyle: 'bold', align: 'center', fixedWidth: 104, padding: { x: 10, y: 9 } }).setOrigin(1, 0).setDepth(20).setVisible(false).setInteractive({ useHandCursor: true })
+      .on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => { e.stopPropagation(); this.showCams(false); this.events.emit('cam', id); }));
     this.input.keyboard?.on('keydown-V', () => this.events.emit('view'));
     // Sound on/off (🔊/🔇, or M); remembered in settings.
     this.soundBtn = this.add.text(0, 14, '', { fontFamily: FONT, fontSize: '15px', color: '#333', fontStyle: 'bold', backgroundColor: '#ffffffd9', padding: { x: 10, y: 6 } })
@@ -137,7 +141,6 @@ export class HudScene extends Phaser.Scene {
     this.arsBanner = this.add.text(0, 0, '', { fontFamily: FONT, fontSize: '34px', color: '#ff7a1a', fontStyle: 'bold', align: 'center' })
       .setOrigin(0.5).setStroke('#7a3200', 7).setVisible(false);
     this.setView(this.pendingView);
-    this.setViewButton(this.viewOn);
     this.setNight(this.night);
     this.setStage(this.pendingStage);
     this.setNotice(this.pendingNotice);
@@ -176,11 +179,9 @@ export class HudScene extends Phaser.Scene {
   /** The mini-map's place on the screen while a run is in 3D (top left, under the package's mood), or null: the map fills the screen. */
   miniMap(): { x: number; y: number; size: number } { return this.scale.width < 520 ? { x: 12, y: 124, size: 104 } : { x: 12, y: 54, size: 150 }; }
   private mini = false;
-  /** Seen from behind you in 3D (`V` then switches how high up). */
-  private in3d = false;
   /** Whose map it is. */
   mapBy: string = STRINGS.osmCredit;
-  setMiniMap(on: boolean, in3d = on) { this.mini = on; this.in3d = in3d; }
+  setMiniMap(on: boolean) { this.mini = on; }
   private drawMiniFrame() {
     if (!this.mini) return;
     const { x, y, size } = this.miniMap(), g = this.mood; g.lineStyle(4, 0xffffff, 0.95).strokeRoundedRect(x - 1, y - 1, size + 2, size + 2, 10).lineStyle(1.5, 0x37474f, 0.6).strokeRoundedRect(x - 3, y - 3, size + 6, size + 6, 12);
@@ -289,9 +290,16 @@ export class HudScene extends Phaser.Scene {
     for (const [t, w] of [[this.timer, 5], [this.task, 4]] as const) t.setColor(on ? '#ffffff' : '#222').setStroke(on ? '#10183a' : '#fff', w);
   }
 
-  /** Flight Survival has only one view. May arrive before create(). */
-  setViewButton(on: boolean) { this.viewOn = on; if (this.viewBtn?.scene) this.viewBtn.setVisible(on); }
-  private viewOn = true;
+  /** The view angle in 3D (null: the flat map). May arrive before create(). */
+  setCam(cam: CamId | null) { this.cam = cam; if (!this.viewBtn?.scene) return; if (cam) this.showCams(this.camsOpen); else this.showCams(false); }
+  private cam: CamId | null = null;
+  private camBtns: Phaser.GameObjects.Text[] = [];
+  private camsOpen = false;
+  /** The list of view angles, under its button; yours is orange. */
+  private showCams(open: boolean) {
+    this.camsOpen = open;
+    this.camBtns.forEach((b, i) => { const on = CAM_IDS[i] === this.cam; b.setVisible(open).setColor(on ? '#fff' : '#333').setBackgroundColor(on ? '#ff7a1a' : '#fffffff2'); });
+  }
 
   /** Called by the run scene; may arrive before create() has built the button. */
   setView(view: 'map' | 'follow') {
@@ -414,16 +422,17 @@ export class HudScene extends Phaser.Scene {
     const narrow = W < 520;
     const menuLabel = narrow ? '☰' : `☰ ${STRINGS.menu}`;
     if (this.menuBtn.text !== menuLabel) this.menuBtn.setText(menuLabel);
-    const viewLabel = this.in3d ? STRINGS.viewSwitch : narrow ? STRINGS.viewShort(this.pendingView) : STRINGS.viewButton(this.pendingView);
+    const viewLabel = this.cam ? (narrow ? STRINGS.viewSwitch : `${STRINGS.viewSwitch}: ${STRINGS.camName[this.cam]}`) : narrow ? STRINGS.viewShort(this.pendingView) : STRINGS.viewButton(this.pendingView);
     if (this.viewBtn.text !== viewLabel) this.viewBtn.setText(viewLabel);
     this.menuBtn.setPosition(W - 12, 14);
     this.viewBtn.setPosition(this.menuBtn.x - this.menuBtn.width - 8, 14);
+    if (this.camsOpen) this.camBtns.forEach((b, i) => b.setPosition(Math.max(this.viewBtn.x, 116), 52 + i * (b.height + 3)));
     // Phones: no room beside the timer, so the sound button takes the free top-left corner (the radar sits lower there).
     if (narrow) {
       this.soundBtn.setOrigin(0, 0).setPosition(12, 14);
       this.musicBtn.setOrigin(0, 0).setPosition(12 + this.soundBtn.width + 6, 14);
     } else {
-      this.soundBtn.setOrigin(1, 0).setPosition(this.viewBtn.visible ? this.viewBtn.x - this.viewBtn.width - 8 : this.viewBtn.x, 14);
+      this.soundBtn.setOrigin(1, 0).setPosition(this.viewBtn.x - this.viewBtn.width - 8, 14);
       this.musicBtn.setOrigin(1, 0).setPosition(this.soundBtn.x - this.soundBtn.width - 8, 14);
     }
     // The badge sits beside the timer when it fits before the buttons; otherwise (phones, long badges) under it.

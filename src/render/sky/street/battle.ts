@@ -86,6 +86,8 @@ export class Battle {
     for (const [p, n] of [[this.rings, 5], [this.domes, 6], [this.beams, 6], [this.faint, 6], [this.tails, 6], [this.bars, 9]] as const) p.mesh.renderOrder = n; this.root.add(this.ink.root, this.glow.root);
   }
   private pools() { return [this.balls, this.beams, this.faint, this.solid, this.cones, this.tails, this.rings, this.domes, this.bars, this.chunks]; }
+  /** You look from your own seat: your vehicle isn't drawn. */
+  seat = false;
   /** How high you are (0 on the street). */
   get lift() { return this.meY; }
   /** Where a shooter's shots leave it. */
@@ -121,17 +123,17 @@ export class Battle {
     const to = f.craft || f.monster ? { x: 0, y: 0 } : nudge(f.pos, f.heading, host.solid), ease = Math.min(1, dt * 9); d.off.x += (to.x - d.off.x) * ease; d.off.y += (to.y - d.off.y) * ease;
     const x = f.pos.x + d.off.x, z = f.pos.y + d.off.y, dash = dashing(f.ab), jump = dash && f.ride === 'mech' && !f.craft ? Math.sin((1 - f.ab!.dashSec / ABILITY.dash.sec) * Math.PI) * 4.5 : 0, y = d.y = d.lift + jump, blink = f.safe && !dash && Math.floor(t * 10) % 2 === 0, heading = f.heading + (f.wobble > 0 ? Math.sin(f.wobble * 40) * 0.12 : 0), fly = d.lift > 0.5 && (f.craft || d.craft);
     if (f.me) this.meY = d.lift; if (d.name) { d.name.visible = true; d.name.position.set(x, y + (f.monster ? 7 : 6), z); const s = 1.5 + far(f.pos, this.mePos) * 0.03; d.name.scale.set(s * d.name.userData.wide, s, 1); }
-    d.ride.root.visible = false; if (d.craft) d.craft.root.visible = false;
-    if (f.monster) { this.monsterPlayer(f, d, dt, blink); return; }
+    const hid = blink || (f.me && this.seat); d.ride.root.visible = false; if (d.craft) d.craft.root.visible = false;
+    if (f.monster) { this.monsterPlayer(f, d, dt, hid); return; }
     const K = RIDE_K[f.ride], small = f.ride === 'scooter' || f.ride === 'hoverbike'; host.dark(x, z, heading, fly ? 7 : small ? 3 : 8 * K, fly ? 7 : small ? 1.4 : 4 * K);
     if (fly) {
       if (!d.craft) { d.craft = new Aircraft(); if (host.sky) d.craft.mirror(host.sky); this.root.add(d.craft.root); }
       if (f.craft) d.craft.show(f.craft); const c = d.craft, roll = dash && f.craft !== 'heli' ? (1 - f.ab!.dashSec / ABILITY.dash.sec) * Math.PI * 2 * (d.bank < 0 ? -1 : 1) : 0, push = 0.7 + Math.abs(f.speed) / 40 + (dash ? 1.6 : 0);
-      c.root.visible = !blink; c.root.position.set(x, y + Math.sin(t * 1.7) * 0.25, z); c.root.rotation.set(d.bank + roll, -heading, 0.03); c.root.scale.setScalar(1.25); c.pose({ bank: d.bank, push, missiles: f.arms?.missiles ?? 0, t, grab: !!f.arms?.grab });
+      c.root.visible = !hid; c.root.position.set(x, y + Math.sin(t * 1.7) * 0.25, z); c.root.rotation.set(d.bank + roll, -heading, 0.03); c.root.scale.setScalar(1.25); c.pose({ bank: d.bank, push, missiles: f.arms?.missiles ?? 0, t, grab: !!f.arms?.grab });
       if (c.look !== 'heli' && c.look !== 'racer') for (const [ex, ey, es] of c.engines) host.sparks.flash(x + (Math.cos(heading) * ex - Math.sin(heading) * es) * 1.25, y + ey * 1.25, z + (Math.sin(heading) * ex + Math.cos(heading) * es) * 1.25, 1.6 + push * 0.5, c.light, 0.6);
     } else {
-      const lean = small ? d.bank * 0.5 : -d.bank * 0.05; d.ride.show(f.ride); d.ride.root.visible = !blink || f.ride !== 'scooter'; d.ride.root.position.set(x, 0.08 + y, z); d.ride.root.rotation.y = -heading; d.ride.pose({ t, rolled: d.rolled, gun: f.gun, kick: d.kick, roll: lean, faint: blink ? 0.35 : 1 });
-      if (f.ride === 'scooter' && !blink) host.folk.scooter(f.me ? 0xc62f2b : 0x1565c0, COURIER, x, 0.08, z, heading, { roll: lean, turn: -d.bank * 0.3, rolled: d.rolled, box: f.me });
+      const lean = small ? d.bank * 0.5 : -d.bank * 0.05; d.ride.show(f.ride); d.ride.root.visible = !(f.me && this.seat) && (!blink || f.ride !== 'scooter'); d.ride.root.position.set(x, 0.08 + y, z); d.ride.root.rotation.y = -heading; d.ride.pose({ t, rolled: d.rolled, gun: f.gun, kick: d.kick, roll: lean, faint: blink ? 0.35 : 1 });
+      if (f.ride === 'scooter' && !hid) host.folk.scooter(f.me ? 0xc62f2b : 0x1565c0, COURIER, x, 0.08, z, heading, { roll: lean, turn: -d.bank * 0.3, rolled: d.rolled, box: f.me });
       if ((f.ride === 'tank' || f.ride === 'mbt' || f.ride === 'truck') && Math.abs(f.speed) > 4 && Math.random() < dt * 12 && !this.light) host.smoke.add({ x: x - Math.cos(heading) * 3.2 * K, y: 0.5, z: z - Math.sin(heading) * 3.2 * K, vy: 0.8, sec: 0.8, size: 1.2, grow: 2, color: 0xb9ad98, alpha: 0.4 });
     }
     // What it has round it.

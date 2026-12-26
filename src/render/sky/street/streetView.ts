@@ -11,6 +11,7 @@ import type { Mover, Place } from '../city';
 import { driveAlong } from '../cityMesh';
 import type { CityStyle } from '../cityStyle';
 import type { Hour } from '../look';
+import { AIR_CAMS, BATTLE_CAMS, DRIVE_CAMS, type Cam, type CamId } from '../../cams';
 import { Stage } from '../stage';
 import { Battle } from './battle';
 import type { World } from './battleWorld';
@@ -24,11 +25,6 @@ import { inRoom, type Room } from './rooms';
 import { Shooters } from './shooters';
 import { blob, finish } from './shops';
 
-/** Behind you, or higher up and farther back. */
-type Cam = { back: number; up: number; ahead: number; look: number };
-export const CAMS: Cam[] = [{ back: 8.6, up: 4.5, ahead: 15, look: 0.9 }, { back: 14, up: 9.5, ahead: 13, look: 0.5 }];
-/** Battles are seen from higher up and farther back, so that you can read the ground; and from the air. */
-export const BATTLE_CAMS: Cam[] = [{ back: 16, up: 10.5, ahead: 17, look: 0.4 }, { back: 25, up: 20, ahead: 15, look: 0 }], AIR_CAMS: Cam[] = [{ back: 21, up: 13, ahead: 34, look: 2 }, { back: 30, up: 24, ahead: 26, look: 0 }];
 /** Shadows round you (m); how near a block of shopfronts, its upper floors, people and parked scooters are drawn, for each quality. */
 const SHADE_M = 48, REACH: Record<Quality, { block: number; floors: number; people: number; ratio: number }> = { full: { block: 170, floors: 115, people: 60, ratio: 1.75 }, medium: { block: 120, floors: 70, people: 45, ratio: 1.4 }, light: { block: 80, floors: 40, people: 28, ratio: 1 } };
 const UP = new THREE.Vector3(0, 1, 0), wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a)), TAXI = 0xe8b32c;
@@ -50,8 +46,8 @@ export class StreetView extends Stage {
   private says: { text: string; sprite: THREE.Sprite } | null = null;
   private t = 0; private rolled = 0; private camH: number; private lastH: number; private camM = 7; private camUp = 4; private lean = 0; private cut = 0.8; private shake = 0; private wobble = 0;
   private m4 = new THREE.Matrix4(); private q = new THREE.Quaternion(); private v = new THREE.Vector3(); private s = new THREE.Vector3(); private w = new THREE.Vector3();
-  /** Which of CAMS. */
-  view = 0;
+  /** From where you look. */
+  view: CamId = 'behind';
 
   constructor(host: HTMLElement, heading: number, hour: Hour, style: CityStyle, place: Place, private level: { /** Inside a house. */ solid: (p: Vec2) => boolean; viet: boolean }, private quality: Quality = 'full', /** A battle; `rooms`: where the big things stand. */ fight?: { rooms: Room[] }) {
     const time = { value: 0 }; super(host, hour, style, place, SHADE_M, { ...level, garden: new Garden(time), detail: quality === 'light' ? 2 : 4, tall: !fight }); this.breeze = time;
@@ -80,13 +76,15 @@ export class StreetView extends Stage {
 
   /** The way the camera looks (for steering, and for which way the arrows point). */
   get heading() { return this.camH; }
+  /** Where you are on the screen (in the driver's seat: just below its middle). */
+  me(p: Vec2): { x: number; y: number } { return this.view === 'driver' ? { x: this.W / 2, y: this.H * 0.62 } : this.onScreen(p); }
   /** Where a spot on the street is on the screen. */
   onScreen(p: Vec2, y = 1 + this.lift): { x: number; y: number } { this.w.set(p.x, y, p.y).project(this.cam); return { x: ((this.w.x + 1) / 2) * this.W, y: ((1 - this.w.y) / 2) * this.H }; }
 
   /** `world`: in a battle, everything that fights. */
   frame(run: RunState, dt: number, realDt: number, world?: World) {
     this.t += dt; this.time.value = this.breeze.value = this.t; this.under = 0; this.folk.clear();
-    if (this.battle) { this.knock(run); if (world) this.battle.frame(world, this.t, dt, this.cam); } else { this.you(run, dt); this.stops(run); }
+    if (this.battle) { this.battle.seat = this.view === 'driver'; this.knock(run); if (world) this.battle.frame(world, this.t, dt, this.cam); } else { this.you(run, dt); this.stops(run); }
     this.trouble(run, dt); this.traffic(run.vehicle.pos, dt); this.sayings(run); this.shooters.frame(run.quest.enemies, run.vehicle.pos, this.t, dt);
     this.start ??= { ...run.vehicle.pos }; if (run.quest.race) this.games.race(run.quest.race, this.start, this.t); if (run.quest.pup) { this.games.pup(run.quest.pup, run.vehicle.pos, this.t, dt); if (Math.hypot(run.quest.pup.pos.x - run.vehicle.pos.x, run.quest.pup.pos.y - run.vehicle.pos.y) <= SEE_M) this.dark(run.quest.pup.pos.x, run.quest.pup.pos.y, 0, 2.8, 1.8); }
     this.camera(run, realDt); this.air(run);
@@ -129,6 +127,7 @@ export class StreetView extends Stage {
     const v = run.vehicle, taxi = run.quest.kind === 'taxi', fast = Math.min(1, Math.abs(v.speed) / 8), rate = dt > 0 ? wrap(v.heading - this.lastH) / dt : 0;
     this.lastH = v.heading; this.lean += (Math.max(-1, Math.min(1, rate * 0.45)) - this.lean) * Math.min(1, dt * 8); this.rolled += v.speed * dt;
     this.knock(run); const heading = v.heading + (v.wobbleSec > 0 ? Math.sin(v.wobbleSec * 40) * 0.12 : 0);
+    if (this.view === 'driver') return;
     if (taxi) { this.folk.car(1, TAXI, v.pos.x, 0.1, v.pos.y, heading, this.rolled); this.dark(v.pos.x, v.pos.y, v.heading, 5.8, 2.8); return; }
     this.folk.scooter(0xc62f2b, COURIER, v.pos.x, 0.1 + Math.sin(this.t * 31) * 0.005 * fast, v.pos.y, heading, { roll: this.lean * 0.5 * fast, turn: -this.lean * 0.45, rolled: this.rolled, box: true });
     this.dark(v.pos.x, v.pos.y, v.heading, 3, 1.4);
@@ -210,23 +209,23 @@ export class StreetView extends Stage {
 
   /** Behind you; closer when a house is in the way, and lower under eaves. */
   private camera(run: RunState, realDt: number) {
-    const v = run.vehicle, up = this.lift, k = Math.min(1, up / 12), low = (this.battle ? BATTLE_CAMS : CAMS)[this.view], sky = AIR_CAMS[this.view], mix = (a: number, b: number) => a + (b - a) * k, C: Cam = this.battle ? { back: mix(low.back, sky.back), up: mix(low.up, sky.up), ahead: mix(low.ahead, sky.ahead), look: mix(low.look, sky.look) } : low, solid = this.level.solid; this.camH += wrap(v.heading - this.camH) * (1 - Math.exp(-realDt * 4.5));
+    const v = run.vehicle, up = this.lift, k = Math.min(1, up / 12), low = (this.battle ? BATTLE_CAMS : DRIVE_CAMS)[this.view], seat = this.view === 'driver', sky = AIR_CAMS[this.view], mix = (a: number, b: number) => a + (b - a) * k, C: Cam = this.battle ? { back: mix(low.back, sky.back), up: mix(low.up, sky.up), ahead: mix(low.ahead, sky.ahead), look: mix(low.look, sky.look) } : low, solid = this.level.solid; this.camH += wrap(v.heading - this.camH) * (1 - Math.exp(-realDt * (seat ? 9 : 4.5)));
     const c = { x: Math.cos(this.camH), z: Math.sin(this.camH) }; let free = 2.2;
     // (With room at both sides, or a corner would stand between you and the camera.)
     const open = (m: number) => [0, -0.9, 0.9].every(o => !solid({ x: v.pos.x - c.x * m - c.z * o, y: v.pos.y - c.z * m + c.x * o }));
-    while (free < C.back && (C.up > 6 || open(free + 0.7))) free += 0.3;
-    const beside = (m: number) => { const x = v.pos.x - c.x * this.camM, y = v.pos.y - c.z * this.camM; return solid({ x: x - c.z * m, y: y + c.x * m }); }, tight = C.up < 6 && [-2.2, -1.2, 1.2, 2.2].some(beside);
+    if (C.back < free) free = C.back; else while (free < C.back && (C.up > 6 || open(free + 0.7))) free += 0.3;
+    const beside = (m: number) => { const x = v.pos.x - c.x * this.camM, y = v.pos.y - c.z * this.camM; return solid({ x: x - c.z * m, y: y + c.x * m }); }, tight = !seat && C.up < 6 && [-2.2, -1.2, 1.2, 2.2].some(beside);
     this.camUp += ((tight ? 2.35 : C.up) - this.camUp) * Math.min(1, realDt * 4); this.camM += (free - this.camM) * Math.min(1, realDt * (free < this.camM ? 14 : 3));
     this.shake = Math.max(0, this.shake - realDt * 1.2); const j = () => (this.calm ? 0 : (Math.random() - 0.5) * this.shake * 0.5);
     // The light comes along in whole steps, so that shadow edges don't shimmer.
     const step = (n: number) => Math.round(n / 4) * 4, sx = step(v.pos.x + c.x * 28), sz = step(v.pos.y + c.z * 28); this.sun.target.position.set(sx, 0, sz); this.sun.position.set(sx, 0, sz).addScaledVector(this.w.set(...this.light0.sunAt).normalize(), 330);
-    this.cam.position.set(v.pos.x - c.x * this.camM + j(), 0.1 + up + this.camUp * (0.55 + 0.45 * Math.min(1, this.camM / C.back)) + j(), v.pos.y - c.z * this.camM + j()); this.cam.up.set(0, 1, 0); this.cam.lookAt(v.pos.x + c.x * C.ahead, C.look, v.pos.y + c.z * C.ahead);
+    this.cam.position.set(v.pos.x - c.x * this.camM + j(), 0.1 + up + this.camUp * (seat ? 1 : 0.55 + 0.45 * Math.min(1, this.camM / C.back)) + j(), v.pos.y - c.z * this.camM + j()); this.cam.up.set(0, 1, 0); this.cam.lookAt(v.pos.x + c.x * C.ahead, C.look, v.pos.y + c.z * C.ahead);
     const fov = this.fov() + (this.calm ? 0 : Math.max(0, Math.abs(v.speed) - 8) * (this.battle ? 0.35 : 0.8)); if (Math.abs(fov - this.cam.fov) > 0.05) this.cam.fov = fov; 
     // When a house is in the way, whatever comes between the camera and you is cut away.
-    let blocked = up < 6 && this.camM < C.back * 0.85; if (up < 6) for (let m = 2; m < this.camM && !blocked; m += 1.5) blocked = !open(m);
+    let blocked = !seat && up < 6 && this.camM < C.back * 0.85; if (up < 6 && !seat) for (let m = 2; m < this.camM && !blocked; m += 1.5) blocked = !open(m);
     // (In a battle, from higher up, houses behind you go instead: the street round you stays whole.)
-    if (this.battle) { this.behind += ((blocked ? 0.8 : C.back + 12) - this.behind) * Math.min(1, realDt * 7); this.city.cut.normal.set(c.x, 0, c.z); this.city.cut.constant = -(v.pos.x * c.x + v.pos.y * c.z) + this.behind; blocked = false; }
-    this.cut += ((blocked ? Math.min(this.camM * 0.55, (this.cam.position.y - up) * 1.15) : 0.8) - this.cut) * Math.min(1, realDt * 6); this.cam.near = Math.max(0.25, this.cut); this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
+    if (this.battle) { this.behind += ((blocked ? 0.8 : C.back + Math.max(12, C.up)) - this.behind) * Math.min(1, realDt * 7); this.city.cut.normal.set(c.x, 0, c.z); this.city.cut.constant = -(v.pos.x * c.x + v.pos.y * c.z) + this.behind; blocked = false; }
+    this.cut += ((blocked ? Math.min(this.camM * 0.55, (this.cam.position.y - up) * 1.15) : seat ? 0.25 : 0.8) - this.cut) * Math.min(1, realDt * 6); this.cam.near = Math.max(0.25, this.cut); this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
     this.smoke.scale.value = this.sparks.scale.value = this.dotPx(); this.faraway(v.pos);
   }
   /** How far you see, and how bright it is, by the weather. (Rain and snow themselves fall in front of everything, drawn by the HUD.) */

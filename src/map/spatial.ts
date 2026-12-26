@@ -156,7 +156,7 @@ export function nearestDrivablePoint(idx: SpatialIndex, p: Vec2, maxDistM: numbe
 }
 
 /** The road under p (nearest segment whose width covers p) and that segment's unit direction. */
-export function roadAt(idx: SpatialIndex, p: Vec2): { road: Road; dir: Vec2 } | null {
+export function roadAt(idx: SpatialIndex, p: Vec2): { road: Road; dir: Vec2; /** The nearest point on its middle line. */ mid: Vec2 } | null {
   const c = idx.cells.get(key(Math.floor(p.x / idx.cellM), Math.floor(p.y / idx.cellM)));
   let best: Seg | null = null, bestD = Infinity;
   for (const s of c?.segs ?? []) {
@@ -165,7 +165,7 @@ export function roadAt(idx: SpatialIndex, p: Vec2): { road: Road; dir: Vec2 } | 
   }
   if (!best) return null;
   const len = dist(best.a, best.b) || 1;
-  return { road: idx.roads.get(best.roadId)!, dir: { x: (best.b.x - best.a.x) / len, y: (best.b.y - best.a.y) / len } };
+  return { road: idx.roads.get(best.roadId)!, dir: { x: (best.b.x - best.a.x) / len, y: (best.b.y - best.a.y) / len }, mid: closestOnSeg(p, best.a, best.b) };
 }
 
 const NAME_NEAR_M = 15;

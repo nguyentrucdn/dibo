@@ -1,3 +1,4 @@
+import type { CamId } from './game/save';
 /** 1234 → 1,234 */
 export const points = (n: number) => n.toLocaleString('en-US');
 
@@ -165,6 +166,7 @@ export const STRINGS = {
   tooFewRoads: 'Not enough streets here to drive. Try a town centre.',
   tooFewPlaces: 'Not enough shops or restaurants here for deliveries. Try a busier spot.',
   viewSwitch: 'View',
+  camName: { low: 'Low', behind: 'Behind', high: 'High', above: 'Above', driver: 'Driver' } as Record<CamId, string>,
   look2d: '2D',
   look3d: '3D',
   /** In the lobby of a game with friends: each player's own choice. */
@@ -253,7 +255,7 @@ export const STRINGS = {
   /** Shown the first time you meet each. */
   skyMonster: { wasp: '🐝 Wasps! They come in threes', jelly: '🪼 Jellyfish: keep away when it glows', eye: '👁️ Eye: turn when its beam goes bright', gargoyle: '🗿 Gargoyle: shoot it when it isn’t stone', phoenix: '🔥 Phoenix: dodge its dive, then break the egg', dragon: '🐉 Dragon: slip between the fireballs', serpent: '🐍 Serpent: hit it anywhere, mind the head' },
   skyTask: 'Stay in the air! Shoot what shoots at you',
-  skyHint: '← → turn · ↑ faster · hold Space to fire · X = missile / bomb (hold to switch) · Z = barrel roll · C = skill · M = sound · B = music',
+  skyHint: '← → turn · ↑ faster · hold Space to fire · X = missile / bomb (hold to switch) · Z = barrel roll · C = skill · V = view angle · M = sound · B = music',
   skyLoading: 'Getting the 3D city ready…',
   skyNo3d: 'This device can’t show 3D. Try Survival instead.',
   survivalTask: 'Survive! Dodge the shots',

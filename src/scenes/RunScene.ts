@@ -77,6 +77,7 @@ import type { StreetView } from '../render/sky/street/streetView';
 import type * as Worlds from '../render/sky/street/battleWorld';
 import { place3d } from './place3d';
 import { isBattle } from './menuModel';
+import { camOf, nextCam, withCam, type CamId } from '../render/cams';
 import { gaveUp3d, in3d, matchLook } from './look3d';
 import { marksOver, threatsTo } from './threats';
 
@@ -342,7 +343,7 @@ export class RunScene extends Phaser.Scene {
     const raidLevel = this.state.quest.raid?.level ?? 1;
     this.hud.setStage(raidLevel > 1 ? `💥 ${STRINGS.raidLevel(raidLevel)} · ${STRINGS.hqName[hqAt(raidLevel)]}` : bt ? `🚩 ${STRINGS.btStage(bt.stage)} · ${ctx.city.name.split(' · ')[0]}` : null);
     this.applyView(loadSettings(ctx.storage).view);
-    this.street = null; this.making = false; this.popups3d = null; this.hud.threats = []; this.hud.marks = [];
+    this.hud.setCam(null); this.street = null; this.making = false; this.popups3d = null; this.hud.threats = []; this.hud.marks = [];
     if (in3d(this.state.quest.kind, matchLook(mctx?.flat, loadSettings(ctx.storage))) && has3d()) this.startStreet();
     // In 3D a hit counts on what you see. With friends: for all of them alike, as the room was made.
     this.env.trueSize = mctx ? !mctx.flatRoom : this.making;
@@ -363,14 +364,15 @@ export class RunScene extends Phaser.Scene {
       this.scene.stop('hud');
       this.scene.start('menu');
     };
+    const pickCam = (cam: CamId) => { if (!this.street) return; this.street.view = cam; this.hud.setCam(cam); writeSettings(getCtx().storage, withCam(loadSettings(getCtx().storage), this.battling ? 'battle' : 'drive', cam)); };
     const toggleView = () => {
-      if (this.street) { this.street.view = 1 - this.street.view; return; }
+      if (this.street) { pickCam(nextCam(this.street.view)); return; }
       this.applyView(this.view === 'map' ? 'follow' : 'map');
       writeSettings(getCtx().storage, { ...loadSettings(getCtx().storage), view: this.view });
     };
     this.hud.events.on('menu', toMenu);
-    this.hud.events.on('view', toggleView);
-    this.events.once('shutdown', () => { this.hud.events.off('menu', toMenu); this.hud.events.off('view', toggleView); });
+    this.hud.events.on('view', toggleView); this.hud.events.on('cam', pickCam);
+    this.events.once('shutdown', () => { this.hud.events.off('menu', toMenu); this.hud.events.off('view', toggleView); this.hud.events.off('cam', pickCam); });
   }
 
   /** In a battle the picture is taken from higher up, and there is a radar instead of a mini-map. */
@@ -384,7 +386,7 @@ export class RunScene extends Phaser.Scene {
   /** Makes the 3D street behind the game; the run starts when it is there. If it can't be made, the run is flat. */
   private startStreet() {
     let gone = false; this.making = true; this.hud.setNotice(STRINGS.skyLoading); this.cameras.main.setVisible(false);
-    this.events.once('shutdown', () => { gone = true; this.street?.dispose(); this.street = null; this.hud.setMiniMap(false); this.hud.threats = []; this.hud.marks = []; this.hud.setNotice(null); });
+    this.events.once('shutdown', () => { gone = true; this.street?.dispose(); this.street = null; this.hud.setCam(null); this.hud.setMiniMap(false); this.hud.threats = []; this.hud.marks = []; this.hud.setNotice(null); });
     const nav = navigator as Navigator & { deviceMemory?: number };
     this.quality = new QualityGuard(firstQuality({ touch: matchMedia('(pointer: coarse)').matches, cores: nav.hardwareConcurrency, memoryGb: nav.deviceMemory }));
     Promise.all([import('../render/sky/street/streetView'), import('../render/sky/street/battleWorld'), import('../render/sky/street/machines')]).then(([{ StreetView }, worlds, { ROOM_M }]) => {
@@ -392,9 +394,9 @@ export class RunScene extends Phaser.Scene {
       this.worlds = worlds;
       const { style, place, level } = place3d(this.env), v = this.state.vehicle, b = worldBounds(this.env.map), q = this.quality.now;
       const view = new StreetView(this.game.canvas.parentElement!, v.heading, 'day', style, place, level, q === 'flat' ? 'light' : q, this.battling ? { rooms: this.rooms(k => ROOM_M[k]) } : undefined);
-      this.street = view; view.calm = this.fx.reduced; view.resize(this.scale.width, this.scale.height);
+      this.street = view; view.view = camOf(loadSettings(getCtx().storage), this.battling ? 'battle' : 'drive'); this.hud.setCam(view.view); view.calm = this.fx.reduced; view.resize(this.scale.width, this.scale.height);
       view.add(squaresOf(this.env.map, { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h })); view.grow(v.pos, true);
-      this.applyView('follow'); if (this.battling) { this.hud.setMiniMap(false, true); this.popups3d = new Popups(this.hud, this.fx); } else { this.placeMiniMap(); this.hud.setMiniMap(true); }
+      this.applyView('follow'); if (this.battling) { this.hud.setMiniMap(false); this.popups3d = new Popups(this.hud, this.fx); } else { this.placeMiniMap(); this.hud.setMiniMap(true); }
       for (const l of this.labels) l.text.setVisible(false);
     }).catch((e: unknown) => { console.error(e); if (!gone) this.goFlat(); })
       .finally(() => { if (gone) return; this.making = false; this.cameras.main.setVisible(!this.street || !this.battling); this.hud.setNotice(null); });
@@ -406,7 +408,7 @@ export class RunScene extends Phaser.Scene {
   /** 3D is too much here: on with the flat map, from where you are. */
   private goFlat() {
     if (!getMatch()) this.env.trueSize = false;
-    this.street?.dispose(); this.street = null; gaveUp3d(); this.hud.setMiniMap(false); this.hud.threats = []; this.hud.marks = []; this.popups3d = null; this.cameras.main.setVisible(true);
+    this.street?.dispose(); this.street = null; this.hud.setCam(null); gaveUp3d(); this.hud.setMiniMap(false); this.hud.threats = []; this.hud.marks = []; this.popups3d = null; this.cameras.main.setVisible(true);
     const W = this.scale.width, H = this.scale.height; this.cameras.main.setViewport(0, 0, W, H).setZoom(zoomFor(W, H)); this.scooter.setScale(VEHICLE_SCALE);
     for (const l of this.labels) l.text.setVisible(true);
     this.applyView(loadSettings(getCtx().storage).view);
@@ -522,7 +524,7 @@ export class RunScene extends Phaser.Scene {
     if (this.street) this.showStreet(dt, deltaMs / 1000);
     // (Asked again: the street may just have been given up.)
     const st = this.street, turn = st ? followRotation(st.heading) : this.camRot;
-    const screen = st ? st.onScreen(v.pos) : worldToScreen(v.pos, cam.midPoint, this.camRot, cam.zoom, this.scale.width, this.scale.height);
+    const screen = st ? st.me(v.pos) : worldToScreen(v.pos, cam.midPoint, this.camRot, cam.zoom, this.scale.width, this.scale.height);
     const arrows: HudArrow[] = goalArrows(this.state).map(a => ({ ...a, angle: a.angle + turn }));
     // A giant or boss out of sight (the Fortress is at the flag, which has its own arrow; so has the headquarters).
     const big = this.state.quest.enemies?.enemies.find(e => isBig(e) && !e.idle && e.kind !== 'fortress' && !isHq(e.kind));

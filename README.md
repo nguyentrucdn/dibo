@@ -38,7 +38,7 @@ You can play in one of the built-in cities, or choose **Anywhere** to search for
 |---|---|
 | Arrows or W A S D | Drive. Map view: press the direction you want to go. Follow view: up = go, down = brake, left/right = steer. |
 | Space | Beep |
-| V | Look from closer or from higher up (on the flat map: map view or follow view) |
+| V | In 3D: the next view angle (Low, Behind, High, Above, Driver); the View button lists them, and your choice is remembered. On the flat map: map view or follow view |
 | M | Sound on/off |
 | B | Music on/off |
 | Esc | Back to the menu |

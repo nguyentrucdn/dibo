@@ -11,7 +11,8 @@ import { QUESTS, type QuestEnv } from '../game/quests';
 import { SURVIVAL_BEST_COINS, survivalScore } from '../game/quests/survival';
 import type { SkyMonsterKind } from '../game/quests/types';
 import { isSkyKind } from '../game/skyMonsters';
-import { applyRun, recordSurvival, writeSave } from '../game/save';
+import { applyRun, loadSettings, recordSurvival, writeSave, writeSettings } from '../game/save';
+import { camOf, nextCam, withCam, type CamId } from '../render/cams';
 import { isOver, startRun, stepRun, type RunState } from '../game/run';
 import { loadedSpecial } from '../game/weaponData';
 import { ChunkLoader } from '../map/chunkLoader';
@@ -81,7 +82,8 @@ export class SkyScene extends Phaser.Scene {
     this.hud = this.scene.get('hud') as HudScene;
     this.hud.mates = []; this.hud.wait = null;
     this.hud.mapBy = getCtx().map.houses?.length ? STRINGS.overtureCredit : STRINGS.osmCredit;
-    this.hud.setStage(null); this.hud.setView('follow'); this.hud.setViewButton(false);
+    this.hud.setStage(null); this.hud.setView('follow'); const cam = () => camOf(loadSettings(getCtx().storage), 'sky'); this.hud.setCam(cam());
+    const pickCam = (c: CamId) => { if (this.view) this.view.view = c; this.hud.setCam(c); writeSettings(getCtx().storage, withCam(loadSettings(getCtx().storage), 'sky', c)); }, next = () => pickCam(nextCam(cam()));
     this.hud.setNotice(STRINGS.skyLoading);
 
     let gone = false;
@@ -96,10 +98,10 @@ export class SkyScene extends Phaser.Scene {
       writeSave(c.storage, c.save);
       this.scene.stop('hud'); this.scene.start('menu');
     };
-    this.hud.events.on('menu', toMenu);
+    this.hud.events.on('menu', toMenu); this.hud.events.on('cam', pickCam); this.hud.events.on('view', next);
     this.events.once('shutdown', () => {
       gone = true;
-      this.scale.off('resize', onResize); this.hud.events.off('menu', toMenu); this.hud.setViewButton(true); this.hud.setNight(false); this.hud.setNotice(null);
+      this.scale.off('resize', onResize); this.hud.events.off('menu', toMenu); this.hud.events.off('cam', pickCam); this.hud.events.off('view', next); this.hud.setCam(null); this.hud.setNight(false); this.hud.setNotice(null);
       this.loader?.dispose(); this.loader = null; this.view?.dispose(); this.view = null;
     });
 
@@ -108,7 +110,7 @@ export class SkyScene extends Phaser.Scene {
     import('../render/sky/skyView').then(({ SkyView }) => {
       if (gone) return;
       const { style, place } = place3d(this.env), view = new SkyView(this.game.canvas.parentElement!, this.state.vehicle.heading, k => ({ icon: ITEM_ICON[k], color: ITEM_COLOR[k] }), hour, style, place);
-      view.calm = calm;
+      view.calm = calm; view.view = cam();
       const b = worldBounds(ctx.map);
       view.add(squaresOf(ctx.map, { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h }));
       view.resize(this.scale.width, this.scale.height);

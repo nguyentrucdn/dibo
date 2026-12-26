@@ -156,3 +156,50 @@ describe('getting unstuck', () => {
     expect(v.pos.y).toBeGreaterThan(200);                     // it really got there
   });
 });
+
+describe('tight streets at an angle', () => {
+  // A straight 4 m lane between two rows of houses, turned by `rad`.
+  const lane = (rad: number) => {
+    const at = (x: number, y: number) => ({ x: x * Math.cos(rad) - y * Math.sin(rad), y: x * Math.sin(rad) + y * Math.cos(rad) });
+    const row = (id: string, y0: number, y1: number) => ({ id, kind: 'building' as const, ring: [at(-150, y0), at(150, y0), at(150, y1), at(-150, y1)] });
+    const m: MapData = { center: { lat: 0, lon: 0 }, bounds: { w: 600, h: 600 }, pois: [], areas: [row('l', 2.2, 12), row('r', -12, -2.2)],
+      roads: [{ id: 'r', cls: 'alley', widthM: 4, roundabout: false, pts: [at(-150, 0), at(150, 0)] }] };
+    return { index: createSpatialIndex(m), at };
+  };
+  const angles = [0, 0.3, Math.PI / 4, 1.1, Math.PI / 2, 2.5];
+
+  it.each(angles)('brushing a wall slides along it, never throws you back (street at %f rad)', rad => {
+    const { index, at } = lane(rad);
+    for (const off of [-0.7, -0.4, 0.4, 0.7]) {
+      let v: Vehicle = { pos: at(-100, 0), heading: rad + off, speed: 12, wobbleSec: 0 };
+      for (let t = 0; t < 90; t++) {
+        const r = stepVehicle(v, { throttle: 1, steer: 0 }, 1 / 60, index); v = r.v;
+        expect(r.bumped).toBe(false);
+        expect(surfaceAt(index, v.pos)).not.toBe('building');
+      }
+      expect(Math.hypot(v.pos.x - at(-100, 0).x, v.pos.y - at(-100, 0).y)).toBeGreaterThan(14);
+      expect(Math.abs(Math.sin(v.heading - rad))).toBeLessThan(0.15);   // and it points down the street again
+    }
+  });
+  it.each(angles)('straight into a wall is still a crash (street at %f rad)', rad => {
+    const { index } = lane(rad);
+    let v: Vehicle = { pos: { x: 0, y: 0 }, heading: rad + Math.PI / 2, speed: 10, wobbleSec: 0 }, bumped = false;
+    for (let t = 0; t < 30; t++) { const r = stepVehicle(v, { throttle: 1, steer: 0 }, 1 / 60, index); v = r.v; bumped ||= r.bumped; }
+    expect(bumped).toBe(true);
+  });
+  it.each(angles)('nose against a wall, just holding go brings you round and down the street (street at %f rad)', rad => {
+    const { index, at } = lane(rad);
+    for (const off of [-1.5, 1.5]) {
+      let v: Vehicle = { pos: at(0, 0), heading: rad + off, speed: 5, wobbleSec: 0 };
+      for (let t = 0; t < 240; t++) v = stepVehicle(v, { throttle: 1, steer: 0 }, 1 / 60, index).v;
+      expect(Math.hypot(v.pos.x, v.pos.y)).toBeGreaterThan(15);
+    }
+  });
+  it('hands off in a narrow street, you drift to its middle; in a wide one you keep your side', () => {
+    const { index, at } = lane(0.3);
+    let v: Vehicle = { pos: at(-100, 1.5), heading: 0.3, speed: 12, wobbleSec: 0 };
+    for (let t = 0; t < 120; t++) v = stepVehicle(v, { throttle: 1, steer: 0 }, 1 / 60, index).v;
+    expect(Math.abs(-v.pos.x * Math.sin(0.3) + v.pos.y * Math.cos(0.3))).toBeLessThan(0.5);
+    expect(drive(v0(20, 3, 0, 8), 2).v.pos.y).toBeCloseTo(3, 5);
+  });
+});

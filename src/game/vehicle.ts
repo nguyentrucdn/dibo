@@ -1,5 +1,5 @@
 import type { Vec2 } from '../map/types';
-import { insideWorld, roadAt, surfaceAt, type SpatialIndex } from '../map/spatial';
+import { insideWorld, nearestRoadPoint, roadAt, surfaceAt, type SpatialIndex } from '../map/spatial';
 
 export type Vehicle = { pos: Vec2; heading: number; speed: number; wobbleSec: number };
 export type DriveInput = { throttle: number; steer: number };
@@ -23,6 +23,12 @@ const TURN_FULL_AT = 2;             // m/s: full turn rate from walking pace up
 const PIVOT = 0.9;                  // share of the turn rate available when stopped: a scooter can be walked round
 const ASSIST_RATE = 1.6;            // rad/s pull toward the street's direction when not steering
 const ASSIST_MAX_ANGLE = 0.45;      // rad (~26°): steeper means the player is crossing, leave them be
+const NARROW_M = 6;                 // streets up to this wide also draw you to their middle when not steering
+const CENTRE_RAD = 0.12, CENTRE_MOST = 0.3;   // how far off the street's direction, per metre off its middle, and at most (rad)
+const SLIDE_RADS = [0.15, 0.3, 0.45, 0.6, 0.75, 0.9, 1.05, 1.2];   // a wall turns your way by the least of these that is free; steeper is a crash
+const SLIDE_LOOK_M = 1;             // free this far along, that is (three steps, when they are long): the last bit in front of a wall isn't a way out
+const SLIDE_TURN = 4;               // rad/s: and the vehicle comes round to follow it
+const NOSE_TURN = 12;               // rad/s, but only in the frames it touches the wall
 const SLIDE_KEEP = 0.97;            // speed kept per frame while scraping along a wall
 const MAX_DT = 0.05;
 const MAX_STEP_M = 1;
@@ -80,16 +86,22 @@ export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index:
     const r = roadAt(index, pos);
     if (r) {
       const along = Math.atan2(r.dir.y, r.dir.x);
-      let diff = wrap(along - heading);
-      if (Math.abs(diff) > Math.PI / 2) diff = wrap(diff + Math.PI);   // the street runs both ways
-      if (Math.abs(diff) < ASSIST_MAX_ANGLE) heading += clamp(diff, -ASSIST_RATE * dt, ASSIST_RATE * dt);
+      let diff = wrap(along - heading), way = 1;
+      if (Math.abs(diff) > Math.PI / 2) { diff = wrap(diff + Math.PI); way = -1; }   // the street runs both ways
+      const near = Math.abs(diff) < ASSIST_MAX_ANGLE;
+      if (near && speed > 0 && r.road.widthM <= NARROW_M) {
+        const right = ((pos.y - r.mid.y) * r.dir.x - (pos.x - r.mid.x) * r.dir.y) * way;   // m right of the middle, the way you're going
+        diff -= clamp(right * CENTRE_RAD, -CENTRE_MOST, CENTRE_MOST);
+      }
+      if (near) heading += clamp(diff, -ASSIST_RATE * dt, ASSIST_RATE * dt);
     }
   }
 
   // Move in sub-steps of ≤ 1 m so we can't tunnel through thin walls.
   const travel = speed * dt;
   const steps = Math.max(1, Math.ceil(Math.abs(travel) / MAX_STEP_M));
-  const dx = (Math.cos(heading) * travel) / steps, dy = (Math.sin(heading) * travel) / steps;
+  const step = Math.abs(travel) / steps;
+  let way = heading + (travel < 0 ? Math.PI : 0);   // the way it moves: turned along a wall it brushes
   let bumped = false, scraped = false;
   const solid = (s: string) => s === 'building' || (s === 'water' && !mods.hover);
   // The edge of the map stops everyone, flying or not: past it there's nothing drawn.
@@ -97,17 +109,26 @@ export function stepVehicle(v: Vehicle, input: DriveInput, dtSec: number, index:
   // If we're already inside something solid (bad spawn, map overlap), let the scooter drive out.
   const stuck = solid(surface) || !insideWorld(index, pos);
   for (let i = 0; i < steps; i++) {
-    const next = { x: pos.x + dx, y: pos.y + dy };
+    const next = { x: pos.x + Math.cos(way) * step, y: pos.y + Math.sin(way) * step };
     if (stuck || !blocked(next)) { pos.x = next.x; pos.y = next.y; continue; }
-    // Glancing hit: slide along the wall on whichever axis is free, as long as it carries real
-    // forward motion. Head-on hits (nothing useful to slide along) are a proper bump.
-    const step = Math.hypot(dx, dy);
-    const options = [{ x: pos.x + dx, y: pos.y }, { x: pos.x, y: pos.y + dy }]
-      .filter(q => Math.hypot(q.x - pos.x, q.y - pos.y) > step * 0.35 && !blocked(q))
-      .sort((a, b) => Math.hypot(b.x - pos.x, b.y - pos.y) - Math.hypot(a.x - pos.x, a.y - pos.y));
-    if (!options.length && cruise !== undefined) { heading += (steer < 0 ? -1 : 1) * EDGE_TURN * dt; break; }
-    if (!options.length) { bumped = true; break; }
-    pos.x = options[0].x; pos.y = options[0].y; scraped = true;
+    // Glancing hit: slide along the wall, whichever way it runs, and come round to follow it.
+    // Head-on hits (nothing useful to slide along) are a proper bump.
+    const by = SLIDE_RADS.flatMap(a => [a, -a]).find(a => [step * Math.cos(a), Math.max(SLIDE_LOOK_M, step * 3)].every(m => !blocked({ x: pos.x + Math.cos(way + a) * m, y: pos.y + Math.sin(way + a) * m })));
+    if (by === undefined && cruise !== undefined) { heading += (steer < 0 ? -1 : 1) * EDGE_TURN * dt; break; }
+    if (by === undefined) {
+      bumped = true;
+      // Nose against it and still pressing on: it comes round towards the street (or along it, if you're on it).
+      if (!dash && Math.abs(steer) < 0.1 && throttle > 0 && speed >= 0 && speed < WOBBLE_FROM && index.segs.length) {
+        const on = roadAt(index, pos), to = on ? null : nearestRoadPoint(index, pos).p;
+        let turn = wrap((on ? Math.atan2(on.dir.y, on.dir.x) : Math.atan2(to!.y - pos.y, to!.x - pos.x)) - heading);
+        if (on && Math.abs(turn) > Math.PI / 2) turn = wrap(turn + Math.PI);
+        heading += clamp(turn, -NOSE_TURN * dt, NOSE_TURN * dt);
+      }
+      break;
+    }
+    way += by; scraped = true;
+    pos.x += Math.cos(way) * step * Math.cos(by); pos.y += Math.sin(way) * step * Math.cos(by);
+    if (!dash) heading += clamp(by, (-SLIDE_TURN * dt) / steps, (SLIDE_TURN * dt) / steps);
   }
 
   return {

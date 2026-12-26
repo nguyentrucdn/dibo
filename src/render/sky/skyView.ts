@@ -27,12 +27,11 @@ import { bikeShape, carShape, walkerShape } from './nature';
 import type { CityStyle } from './cityStyle';
 import type { Hour } from './look';
 import { Stage } from './stage';
+import { SKY_CAMS, type CamId } from '../cams';
 import { PAINT, TOWER_M, machine, muzzleY, type Model } from './models';
 
 /** Shadows: this far round the point ahead of you. */
 const SHADE_M = 150;
-/** Camera: how far behind and above you, and the point ahead it looks at. */
-const CAM = { back: 24, up: 12.5, ahead: 60, down: 4 };
 const AIM_RAD = 0.16;
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
 /** How big each monster is drawn, times its size in the rules (3 if not here): the winged ones are mostly wings. */
@@ -80,6 +79,8 @@ export class SkyView extends Stage {
   /** How far a shot is from what it was meant for, worked out when it is first seen, so it climbs or dives to it. */
   private paths = new WeakMap<object, { y0: number; y1: number; m: number }>();
   private flown = new WeakMap<object, { last: Vec2; m: number }>();
+  /** From where you look. */
+  view: CamId = 'behind';
   private camH = 0; private bank = 0; private lastH = 0; private roll = 0; private shakeM = 0; private kick = 0; private t = 0; private dead = 0;
   private m4 = new THREE.Matrix4(); private q = new THREE.Quaternion(); private v = new THREE.Vector3(); private s = new THREE.Vector3(); private w = new THREE.Vector3();
 
@@ -189,7 +190,8 @@ export class SkyView extends Stage {
     this.me.position.set(v.pos.x, FLY_M + bob - this.dead * 14, v.pos.y);
     this.me.rotation.set(this.bank + this.roll + this.dead * 5, -v.heading, 0.03 - this.dead * 0.5);
     const safe = (run.quest.enemies?.invulnSec ?? 0) > 0;
-    this.me.visible = !(safe && !roll && this.dead === 0 && Math.floor(performance.now() / 90) % 2);
+    const seat = this.view === 'driver' && this.dead === 0, CAM = SKY_CAMS[this.dead > 0 && this.view === 'driver' ? 'behind' : this.view];
+    this.me.visible = !seat && !(safe && !roll && this.dead === 0 && Math.floor(performance.now() / 90) % 2);
     const push = 0.7 + v.speed / 40 + (roll ? 1.6 : 0);
     const a0 = run.quest.arsenal!;
     this.craft.show(tierDef(a0).look!);
@@ -214,7 +216,7 @@ export class SkyView extends Stage {
     const c = { x: Math.cos(this.camH), z: Math.sin(this.camH) }, j = () => (this.calm ? 0 : (Math.random() - 0.5) * this.shakeM);
     this.cam.position.set(v.pos.x - c.x * CAM.back + j(), FLY_M + CAM.up + j(), v.pos.y - c.z * CAM.back + j());
     this.cam.up.set(0, 1, 0);
-    this.cam.lookAt(v.pos.x + c.x * CAM.ahead, FLY_M - CAM.down, v.pos.y + c.z * CAM.ahead);
+    this.cam.lookAt(v.pos.x + c.x * CAM.ahead, FLY_M + CAM.look, v.pos.y + c.z * CAM.ahead);
     if (!this.calm) this.cam.rotateZ(-this.bank * 0.16);
     const fov = this.fov() + (this.calm ? 0 : this.kick);
     if (Math.abs(fov - this.cam.fov) > 0.05) { this.cam.fov = fov; this.cam.updateProjectionMatrix(); }
@@ -464,7 +466,7 @@ export class SkyView extends Stage {
   fall(k: number, p: Vec2) { if (this.dead === 0) { this.explode(p, FLY_M, 8); this.shakeM = 2; } this.dead = Math.max(0.001, k); if (Math.random() < 0.5) this.smoke.add({ x: p.x, y: FLY_M - k * 14, z: p.y, vy: 4, sec: 1.2, size: 3, grow: 4, color: 0x424242, alpha: 0.7 }); }
 
   /** Where you are on screen, for the arrows round you. */
-  screen(): { x: number; y: number } { this.v.copy(this.me.position).project(this.cam); return { x: ((this.v.x + 1) / 2) * this.W, y: ((1 - this.v.y) / 2) * this.H }; }
+  screen(): { x: number; y: number } { if (this.view === 'driver' && this.dead === 0) return { x: this.W / 2, y: this.H * 0.62 }; this.v.copy(this.me.position).project(this.cam); return { x: ((this.v.x + 1) / 2) * this.W, y: ((1 - this.v.y) / 2) * this.H }; }
   onScreen(p: Vec2): boolean { this.v.set(p.x, FLY_M, p.y).project(this.cam); return this.v.z < 1 && Math.abs(this.v.x) < 1 && Math.abs(this.v.y) < 1; }
   get heading() { return this.camH; }
   get stats() { return this.gl.info.render; }
