@@ -200,7 +200,7 @@ export class LobbyScene extends Phaser.Scene {
       const code = lobby.code;
       setMatch({ flat: flat(), flatRoom: lobby.flat === true, role: data.role, me: session.id, session, start, names, place, rejoin: () => peerJoin(code), rehost: () => peerHub(code) });
       if (start.place.kind === 'city') this.scene.start('boot', { cityId: start.place.id });
-      else if (loaded) beginCity(this, loaded.city, loaded.map, {}, loaded.index);
+      else if (loaded) beginCity(this, loaded.city, loaded.map, {});
       else if (place && map) beginCity(this, placeCity(place), map, {});
     };
 

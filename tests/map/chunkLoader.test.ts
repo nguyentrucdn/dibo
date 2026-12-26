@@ -1,3 +1,5 @@
+import { surfaceAt } from '../../src/map/spatial';
+import { solidHouses } from '../../src/map/fitHouses';
 import { describe, it, expect } from 'vitest';
 import { ChunkLoader, BACKOFF_SEC, FETCH_TIMEOUT_SEC } from '../../src/map/chunkLoader';
 import { createWorld } from '../../src/map/world';
@@ -151,20 +153,27 @@ describe('ChunkLoader', () => {
   describe('real houses along with a square', () => {
     const box = (x: number, y: number) => [{ x, y }, { x: x + 8, y }, { x: x + 8, y: y + 8 }, { x, y: y + 8 }];
     const withHouses = (houses: (rect: { x0: number }, waitMs: number) => Promise<ReturnType<typeof box>[]>) => {
-      const world = createWorld({ ...base(), houses: [box(580, 200).flatMap(p => [p.x, p.y])] }), answers: ((v: unknown) => void)[] = [];
+      const world = createWorld(solidHouses({ ...base(), houses: [box(580, 200).flatMap(p => [p.x, p.y])] })), answers: ((v: unknown) => void)[] = [];
       return { world, answers, loader: new ChunkLoader(world, () => new Promise(r => { answers.push(r); }), () => 0, undefined, houses) };
     };
-    it('those that fit its streets, and not those the city drew already', async () => {
-      const asked: number[] = [], s = withHouses(async (r, wait) => { asked.push(wait); expect(r.x0).toBe(cellRect(s.world.grid, 2, 1).x0); return [box(650, 130), box(650, 96), box(580, 200)]; });
+    it('those that fit its streets, and not those the city has already; they are solid', async () => {
+      const asked: number[] = [], s = withHouses(async (_r, wait) => { asked.push(wait); return [box(650, 130), box(650, 96), box(580, 200)]; });
       s.loader.update(nearEast); expect(asked).toEqual([0]);   // on their way while the streets are
       s.answers[0](json(s.world.map)); await new Promise(r => setTimeout(r, 5));
-      const [got] = s.loader.takeApplied(); expect(got.part.houses).toEqual([box(650, 130).flatMap(p => [p.x, p.y])]);
+      const [got] = s.loader.takeApplied(), own = got.part.areas.filter(a => a.id.includes('ov')); expect(own.map(a => a.ring)).toEqual([box(650, 130)]); expect(got.part.overture).toBe(true);
+      expect(surfaceAt(s.world.index, { x: 654, y: 134 })).toBe('building');
       expect(asked).toHaveLength(2); expect(asked[1]).toBeLessThanOrEqual(2000);
+    });
+    it('one that reaches over the edge belongs to one square and is drawn in both', async () => {
+      const s = withHouses(async () => { const { x0 } = cellRect(s.world.grid, 2, 1); return [box(x0 - 6, 160), box(x0 - 2, 190)]; });
+      s.loader.update(nearEast); s.answers[0](json(s.world.map)); await new Promise(r => setTimeout(r, 5));
+      const [{ part }] = s.loader.takeApplied(), ov = (l: { id: string; ring: { y: number }[] }[]) => l.filter(a => a.id.includes('ov')).map(a => a.ring[0].y);
+      expect(ov(part.areas)).toEqual([190]); expect(ov(part.draw.areas)).toEqual(expect.arrayContaining([160, 190]));
     });
     it('without them the square comes all the same', async () => {
       const s = withHouses(async () => { throw new Error('gone'); });
       s.loader.update(nearEast); s.answers[0](json(s.world.map)); await new Promise(r => setTimeout(r, 5));
-      const [got] = s.loader.takeApplied(); expect(got.key).toBe('2,1'); expect(got.part.houses).toBeUndefined();
+      const [got] = s.loader.takeApplied(); expect(got.key).toBe('2,1'); expect(got.part.overture).toBeUndefined();
     });
   });
 });

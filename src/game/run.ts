@@ -3,6 +3,7 @@ import { hullAt } from './hull';
 import { bodyOf } from './ride';
 import { roadAt, surfaceAt } from '../map/spatial';
 import type { Vec2 } from '../map/types';
+import { openStart, roomAt } from './startRoom';
 import { CHAOS_DEFS, pickChaos } from './chaos/select';
 import type { ChaosEvent } from './chaos/types';
 import { revealAround, type Fog } from './fog';
@@ -46,7 +47,10 @@ const BUMP_PENALTY_SEC = 2, BUMP_MOOD = -5;
 const MAX_ARROWS = 4;
 
 export function startRun(env: QuestEnv, fog: Fog, seed: number, kind: QuestKind, weather: WeatherKind = 'sunny'): RunState {
-  const { quest, start } = QUESTS[kind].start(env, seed);
+  const { quest, start: from } = QUESTS[kind].start(env, seed);
+  // Somewhere with room to look round and drive off. (A race starts where its course does; in the air there is room.)
+  const castle = quest.fight?.castle;
+  const start = kind === 'race' || kind === 'sky' ? from : openStart(env.map, env.index, from, [...quest.stops.map(s => s.target), ...(quest.enemies?.enemies ?? []).map(e => e.pos), ...(quest.fight?.monsters ?? []).map(m => m.pos), ...(castle ? [castle.pos] : [])]);
   // Face along the street (whichever way is closer to the first target), not straight at it through buildings.
   const first = quest.stops.find(s => s.status === 'active')?.target ?? start;
   const bearing = Math.atan2(first.y - start.y, first.x - start.x);
@@ -55,6 +59,8 @@ export function startRun(env: QuestEnv, fog: Fog, seed: number, kind: QuestKind,
   if (street) {
     const along = Math.atan2(street.dir.y, street.dir.x);
     heading = Math.cos(along - bearing) >= 0 ? along : along + Math.PI;
+    // (Not with its nose to a wall, if the street goes on the other way.)
+    const ahead = roomAt(env.index, start, heading).ahead; if (ahead < 20 && kind !== 'race' && roomAt(env.index, start, heading + Math.PI).ahead > ahead) heading += Math.PI;
   }
   const chaos = QUESTS[kind].noChaos ? [] : pickChaos(env.map, takeRng(quest), env.level, quest.totalTimeSec);
   // Shooters by the road, seeded from the quest without drawing on its random numbers.

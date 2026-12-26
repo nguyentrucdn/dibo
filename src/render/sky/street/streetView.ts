@@ -44,7 +44,7 @@ export class StreetView extends Stage {
   private ducks = new THREE.InstancedMesh(duckShape(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 }), 60);
   private cat = new THREE.Mesh(catShape(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
   private says: { text: string; sprite: THREE.Sprite } | null = null;
-  private t = 0; private rolled = 0; private camH: number; private lastH: number; private camM = 7; private camUp = 4; private lean = 0; private cut = 0.8; private shake = 0; private wobble = 0;
+  private t = 0; private rolled = 0; private camH: number; private lastH: number; private camM = 7; private camUp = 4; private lean = 0; private shake = 0; private wobble = 0;
   private m4 = new THREE.Matrix4(); private q = new THREE.Quaternion(); private v = new THREE.Vector3(); private s = new THREE.Vector3(); private w = new THREE.Vector3();
   /** From where you look. */
   view: CamId = 'behind';
@@ -52,7 +52,7 @@ export class StreetView extends Stage {
   constructor(host: HTMLElement, heading: number, hour: Hour, style: CityStyle, place: Place, private level: { /** Inside a house. */ solid: (p: Vec2) => boolean; viet: boolean }, private quality: Quality = 'full', /** A battle; `rooms`: where the big things stand. */ fight?: { rooms: Room[] }) {
     const time = { value: 0 }; super(host, hour, style, place, SHADE_M, { ...level, garden: new Garden(time), detail: quality === 'light' ? 2 : 4, tall: !fight }); this.breeze = time;
     this.smoke = new Puffs(fight ? 760 : 260, false); this.sparks = new Puffs(fight ? 1100 : 500, true); this.shooters = new Shooters(this.smoke, this.sparks); this.games = new Games(this.smoke);
-    if (fight) { this.gl.localClippingEnabled = true; this.city.rooms = fight.rooms; this.city.battle = true; this.battle = new Battle({ folk: this.folk, smoke: this.smoke, sparks: this.sparks, dark: (...a) => this.dark(...a), sky: this.mirror?.texture ?? null, roof: p => this.city.roofAt(p), solid: level.solid }); this.shooters.battle = this.battle; this.shooters.throughHouses(); this.scene.add(this.battle.root); }
+    this.gl.localClippingEnabled = true; if (fight) { this.city.rooms = fight.rooms; this.city.battle = true; this.battle = new Battle({ folk: this.folk, smoke: this.smoke, sparks: this.sparks, dark: (...a) => this.dark(...a), sky: this.mirror?.texture ?? null, roof: p => this.city.roofAt(p), solid: level.solid }); this.shooters.battle = this.battle; this.shooters.throughHouses(); this.scene.add(this.battle.root); }
     this.light = quality === 'light';
     this.camH = this.lastH = heading; this.cam.near = 0.25;
     this.gl.toneMapping = THREE.ACESFilmicToneMapping; this.gl.toneMappingExposure = 1.12;
@@ -207,25 +207,22 @@ export class StreetView extends Stage {
     const at = b ? run.vehicle.pos : this.kerb(wait!.target, run.vehicle.heading); this.says.sprite.position.set(at.x, 2.2, at.y); this.says.sprite.material.opacity = b ? Math.min(1, b.ttl * 2) : 1;
   }
 
-  /** Behind you; closer when a house is in the way, and lower under eaves. */
+  /** Behind you, or wherever you chose to look from. */
   private camera(run: RunState, realDt: number) {
     const v = run.vehicle, up = this.lift, k = Math.min(1, up / 12), low = (this.battle ? BATTLE_CAMS : DRIVE_CAMS)[this.view], seat = this.view === 'driver', sky = AIR_CAMS[this.view], mix = (a: number, b: number) => a + (b - a) * k, C: Cam = this.battle ? { back: mix(low.back, sky.back), up: mix(low.up, sky.up), ahead: mix(low.ahead, sky.ahead), look: mix(low.look, sky.look) } : low, solid = this.level.solid; this.camH += wrap(v.heading - this.camH) * (1 - Math.exp(-realDt * (seat ? 9 : 4.5)));
-    const c = { x: Math.cos(this.camH), z: Math.sin(this.camH) }; let free = 2.2;
+    const c = { x: Math.cos(this.camH), z: Math.sin(this.camH) };
     // (With room at both sides, or a corner would stand between you and the camera.)
     const open = (m: number) => [0, -0.9, 0.9].every(o => !solid({ x: v.pos.x - c.x * m - c.z * o, y: v.pos.y - c.z * m + c.x * o }));
-    if (C.back < free) free = C.back; else while (free < C.back && (C.up > 6 || open(free + 0.7))) free += 0.3;
-    const beside = (m: number) => { const x = v.pos.x - c.x * this.camM, y = v.pos.y - c.z * this.camM; return solid({ x: x - c.z * m, y: y + c.x * m }); }, tight = !seat && C.up < 6 && [-2.2, -1.2, 1.2, 2.2].some(beside);
-    this.camUp += ((tight ? 2.35 : C.up) - this.camUp) * Math.min(1, realDt * 4); this.camM += (free - this.camM) * Math.min(1, realDt * (free < this.camM ? 14 : 3));
+    this.camUp += (C.up - this.camUp) * Math.min(1, realDt * 4); this.camM += (C.back - this.camM) * Math.min(1, realDt * 3);
     this.shake = Math.max(0, this.shake - realDt * 1.2); const j = () => (this.calm ? 0 : (Math.random() - 0.5) * this.shake * 0.5);
     // The light comes along in whole steps, so that shadow edges don't shimmer.
     const step = (n: number) => Math.round(n / 4) * 4, sx = step(v.pos.x + c.x * 28), sz = step(v.pos.y + c.z * 28); this.sun.target.position.set(sx, 0, sz); this.sun.position.set(sx, 0, sz).addScaledVector(this.w.set(...this.light0.sunAt).normalize(), 330);
     this.cam.position.set(v.pos.x - c.x * this.camM + j(), 0.1 + up + this.camUp * (seat ? 1 : 0.55 + 0.45 * Math.min(1, this.camM / C.back)) + j(), v.pos.y - c.z * this.camM + j()); this.cam.up.set(0, 1, 0); this.cam.lookAt(v.pos.x + c.x * C.ahead, C.look, v.pos.y + c.z * C.ahead);
     const fov = this.fov() + (this.calm ? 0 : Math.max(0, Math.abs(v.speed) - 8) * (this.battle ? 0.35 : 0.8)); if (Math.abs(fov - this.cam.fov) > 0.05) this.cam.fov = fov; 
-    // When a house is in the way, whatever comes between the camera and you is cut away.
-    let blocked = !seat && up < 6 && this.camM < C.back * 0.85; if (up < 6 && !seat) for (let m = 2; m < this.camM && !blocked; m += 1.5) blocked = !open(m);
-    // (In a battle, from higher up, houses behind you go instead: the street round you stays whole.)
-    if (this.battle) { this.behind += ((blocked ? 0.8 : C.back + Math.max(12, C.up)) - this.behind) * Math.min(1, realDt * 7); this.city.cut.normal.set(c.x, 0, c.z); this.city.cut.constant = -(v.pos.x * c.x + v.pos.y * c.z) + this.behind; blocked = false; }
-    this.cut += ((blocked ? Math.min(this.camM * 0.55, (this.cam.position.y - up) * 1.15) : seat ? 0.25 : 0.8) - this.cut) * Math.min(1, realDt * 6); this.cam.near = Math.max(0.25, this.cut); this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
+    // Houses far behind you are cut away; all of them behind you when one is in the way (the street before you stays whole). You never end up with your nose in your own back.
+    let blocked = false; if (up < 6 && !seat && C.up < 30) for (let m = 1.5; m < C.back + 1.5 && !blocked; m += 1.5) blocked = !open(m);
+    this.behind += ((blocked ? 0.8 : C.back + Math.max(12, C.up)) - this.behind) * Math.min(1, realDt * 7); this.city.cut.normal.set(c.x, 0, c.z); this.city.cut.constant = -(v.pos.x * c.x + v.pos.y * c.z) + this.behind;
+    this.cam.near = seat ? 0.25 : 0.8; this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
     this.smoke.scale.value = this.sparks.scale.value = this.dotPx(); this.faraway(v.pos);
   }
   /** How far you see, and how bright it is, by the weather. (Rain and snow themselves fall in front of everything, drawn by the HUD.) */

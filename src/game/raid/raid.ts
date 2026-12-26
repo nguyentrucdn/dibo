@@ -1,3 +1,4 @@
+import { surfaceAt } from '../../map/spatial';
 import type { Vec2 } from '../../map/types';
 import { STRINGS } from '../../strings';
 import { WEAPON_KINDS } from '../weaponData';
@@ -63,6 +64,13 @@ export const outpostsAt = (level: number) => RAID.outposts + (level >= RAID.four
 /** The times for 3 and 2 stars: a fourth outpost gives you longer. */
 export const starTimes = (outposts: number) => RAID.starSec.map(s => s + RAID.moreSec * (outposts - RAID.outposts));
 
+/** Where a headquarters' tower stands: at its side of it, or the nearest place round it that is not in a house (your shots wouldn't reach it there). */
+function towerSpot(env: QuestEnv, hq: Vec2, a: number, there: readonly Enemy[]): Vec2 {
+  const at = (turn: number, m: number) => ({ x: hq.x + Math.cos(a + turn) * m, y: hq.y + Math.sin(a + turn) * m }), M = BIG.hq.towerM, spots: { p: Vec2; far: number }[] = [];
+  for (let k = -12; k <= 12; k++) for (const m of [M, M - 3, M + 3, M + 6]) { const p = at((k * Math.PI) / 12, m); spots.push({ p, far: dist(p, at(0, M)) }); }
+  return spots.sort((x, y) => x.far - y.far).find(({ p }) => surfaceAt(env.index, p) !== 'building' && there.every(e => e.pos === hq || dist(e.pos, p) >= 8))?.p ?? at(0, M);
+}
+
 /** Puts the outposts and the headquarters into `field`. */
 export function newRaid(env: QuestEnv, field: EnemyField, seed: number, level = 1, team = 1): { raid: RaidState; start: Vec2 } {
   const { start, hq, sites } = raidLayout(env, seed, outpostsAt(level)), tough = toughness(level, team), type = hqAt(level), outpostHp = Math.round(RAID.outpostHp * tough);
@@ -70,7 +78,7 @@ export function newRaid(env: QuestEnv, field: EnemyField, seed: number, level = 
   const core = addEnemy(field, type, hq);
   makeBoss(core, 1); core.hp = core.boss!.maxHp = Math.round(BIG.hq.hp * tough); core.idle = core.locked = true;
   HQ_TOWERS[type].forEach((kind, i) => {
-    const a = Math.PI / 4 + (i * Math.PI) / 2, t = addEnemy(field, kind, { x: hq.x + Math.cos(a) * BIG.hq.towerM, y: hq.y + Math.sin(a) * BIG.hq.towerM });
+    const t = addEnemy(field, kind, towerSpot(env, hq, Math.PI / 4 + (i * Math.PI) / 2, field.enemies));
     t.tower = t.idle = t.locked = true; if (type === 'silo' || type === 'hive') t.cd = 1 + (i % 2) * (type === 'silo' ? 3 : 2) + (type === 'hive' ? i : 0);
     t.hp = t.maxHp = Math.round(RAID.towerHp * tough);
   });

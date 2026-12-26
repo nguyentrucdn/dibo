@@ -26,7 +26,7 @@ export type ChunkGrid = { x0: number; y0: number; cw: number; ch: number; nx: nu
 export const DRAW_PAD_M = 8;
 /** One square: roads, areas and places cut exactly to the cell (for the road graph and the game), plus `draw`, a
  * copy cut a little wider, for its tile only. `houses`: the real ones OpenStreetMap lacks, for the 3D city only. */
-export type ChunkPart = Pick<MapData, 'roads' | 'areas' | 'pois' | 'houses'> & { draw: Pick<MapData, 'roads' | 'areas' | 'trees'> };
+export type ChunkPart = Pick<MapData, 'roads' | 'areas' | 'pois' | 'overture'> & { draw: Pick<MapData, 'roads' | 'areas' | 'trees'> };
 
 export function chunkGrid(map: MapData): ChunkGrid {
   const w = map.bounds.w + 2 * MAP_MARGIN_M, h = map.bounds.h + 2 * MAP_MARGIN_M;

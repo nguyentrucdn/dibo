@@ -24,6 +24,8 @@ export type MapData = {
   pois: Poi[];
   /** 3D only: real trees. */
   trees?: MapTree[];
-  /** 3D only: houses OpenStreetMap doesn't have, from Overture Maps; each x, y, x, y, … They don't stand in your way. */
+  /** Houses OpenStreetMap doesn't have, from Overture Maps; each x, y, x, y, … As kept and sent: to play, see `solidHouses`. */
   houses?: number[][];
+  /** Some of its buildings are from Overture Maps (they must be named). */
+  overture?: true;
 };

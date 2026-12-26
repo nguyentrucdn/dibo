@@ -31,5 +31,12 @@ export function fitHouses(map: Pick<MapData, 'roads' | 'areas'>, rings: Vec2[][]
   }
   return out;
 }
-/** Those houses as buildings, for the 3D city; `prefix` tells one square's from another's. */
+/** Those houses as buildings; `prefix` tells one square's from another's. */
 export const housesOf = (map: Pick<MapData, 'houses'>, prefix = ''): Area[] => (map.houses ?? []).map((h, i) => ({ id: `${prefix}ov${i}`, kind: 'building', ring: Array.from({ length: h.length / 2 }, (_, k) => ({ x: h[k * 2], y: h[k * 2 + 1] })) }));
+
+/** The map to play on: those houses are buildings like any other, so they stand in your way, stop shots, and are on the flat map too. (Sent and kept, they are plain rows of numbers.) */
+export function solidHouses(map: MapData): MapData {
+  if (!map.houses?.length) return map;
+  const { houses: _rows, ...rest } = map;
+  return { ...rest, areas: [...map.areas, ...housesOf(map)], overture: true };
+}

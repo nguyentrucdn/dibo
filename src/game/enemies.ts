@@ -2,6 +2,7 @@ import { mapCache } from '../map/mapCaches';
 import { distToHull, hullAt, type Hull } from './hull';
 import { pushFx, type Fx } from './fx';
 import { bounceBack, dashing, deflecting, hitDecoy, noteStopped, type Abilities } from './abilities';
+import { pointInRing } from '../map/spatial';
 import type { MapData, Vec2 } from '../map/types';
 import type { QuestKind } from './quests/types';
 import { NEW, roomFor } from './newEnemies';
@@ -315,7 +316,11 @@ export function roadsideSpot(map: MapData, rng: Rng, center: Vec2, minM: number,
   const cands = idx.filter(i => { const d = dist(pts[i].p, center); return d >= minM && d <= maxM; }).map(i => pts[i]);
   if (!cands.length) return null;
   const c = cands[Math.floor(rng() * cands.length)], side = rng() < 0.5 ? 1 : -1, off = c.w / 2 + 2.5;
-  return { x: c.p.x - Math.sin(c.dir) * off * side, y: c.p.y + Math.cos(c.dir) * off * side };
+  const at = (m: number) => ({ x: c.p.x - Math.sin(c.dir) * m, y: c.p.y + Math.cos(c.dir) * m });
+  // Not inside a house, where your shots couldn't reach it: rather across the street, or closer to it.
+  const near = map.areas.filter(a => a.kind === 'building' && Math.abs(a.ring[0].x - c.p.x) < 250 && Math.abs(a.ring[0].y - c.p.y) < 250), free = (p: Vec2) => !near.some(a => pointInRing(p, a.ring));
+  for (const m of [off, c.w / 2 + 0.8, c.w / 2 - 0.8, c.w / 4]) for (const s of [side, -side]) if (free(at(m * s))) return at(m * s);
+  return at(0);   // (the street runs under one: its middle is open)
 }
 
 /** Points every ~10 m along every street (long straight segments would otherwise only offer their middle), once per map. */

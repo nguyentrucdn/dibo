@@ -15,6 +15,8 @@ export type AppliedChunk = { key: string; rect: Rect; part: ChunkPart };
 export const BACKOFF_SEC = [5, 10, 20];
 /** A request still unanswered after this long is given up on (counted as a failure), so one stuck call can't stall the map. */
 export const FETCH_TIMEOUT_SEC = 30;
+/** Houses are looked for this far round a square: one that reaches over its edge is drawn in both. */
+const OVER_M = 25;
 /** Once its streets are here, a square waits this long at most for its houses. */
 const HOUSES_WAIT_MS = 1500;
 /** How far ahead of you the edge counts as "in your way". */
@@ -46,19 +48,21 @@ export class ChunkLoader {
     const next = cellsNear(this.world.grid, pos, this.reachM)
       .find(c => !this.world.loaded.has(c.key));
     if (!next) return;
-    const { key, cx, cy } = next, { world } = this, rect = cellRect(world.grid, cx, cy);
+    const { key, cx, cy } = next, { world } = this, rect = cellRect(world.grid, cx, cy), wide = { x0: rect.x0 - OVER_M, y0: rect.y0 - OVER_M, x1: rect.x1 + OVER_M, y1: rect.y1 + OVER_M };
     const ticket = ++this.tickets;
     this.pending = { key, at: t, ticket };
     const current = () => !this.disposed && this.pending?.ticket === ticket;
-    this.housesIn(rect, 0).catch(() => {});
+    this.housesIn(wide, 0).catch(() => {});
     this.fetchChunk(cellBBox(world.map, rect))
       .then(async json => {
         if (!current()) return;
-        const part = parseChunk(json, world.map, cx, cy, world.grid), rings = await this.housesIn(rect, HOUSES_WAIT_MS).catch(() => []);
+        const part = parseChunk(json, world.map, cx, cy, world.grid), rings = await this.housesIn(wide, HOUSES_WAIT_MS).catch(() => []);
         if (!current()) return;
-        // (The city's own houses reach a little past its edge.)
-        const houses = rings.length ? fitHouses({ roads: part.draw.roads, areas: [...part.draw.areas, ...housesOf(world.map)] }, rings) : [];
-        if (houses.length) part.houses = houses;
+        // (Those that are there already reach a little past their squares.)
+        const there = world.map.areas.filter(a => a.kind === 'building' && a.ring.some(p => p.x > wide.x0 && p.x < wide.x1 && p.y > wide.y0 && p.y < wide.y1));
+        const found = rings.length ? housesOf({ houses: fitHouses({ roads: [...world.map.roads, ...part.draw.roads], areas: [...part.draw.areas, ...there] }, rings) }, `${key}:`) : [];
+        const own = found.filter(({ ring }) => { const x = ring.reduce((s, p) => s + p.x, 0) / ring.length, y = ring.reduce((s, p) => s + p.y, 0) / ring.length; return x >= rect.x0 && x < rect.x1 && y >= rect.y0 && y < rect.y1; });
+        part.areas.push(...own); part.draw.areas.push(...found, ...there.filter(a => a.id.includes('ov'))); if (own.length) part.overture = true;
         addChunk(world, key, part);
         this.fails.delete(key);
         this.streak = 0;

@@ -131,7 +131,7 @@ export class BreakthroughScene extends Phaser.Scene {
         if (gone()) return;
         const facts = city && map ? (await fetchJson<Record<string, Fact>>(city.factsUrl)) ?? {} : {};
         if (gone()) return;
-        if (city && map) { beginCity(this, city, map, facts, undefined, { breakthrough: true }); return; }
+        if (city && map) { beginCity(this, city, map, facts, { breakthrough: true }); return; }
         this.offerRetry(title, status, STRINGS.loadFailed); return;
       }
       const bar = statusBar(this, status);
@@ -139,7 +139,7 @@ export class BreakthroughScene extends Phaser.Scene {
       if (!gone()) bar();
       if (gone()) return;
       // A place whose streets don't reach far enough for a stage counts as unplayable.
-      if (!('fail' in loaded) && stageFits(loaded.map)) { beginCity(this, loaded.city, loaded.map, {}, loaded.index, { breakthrough: true }); return; }
+      if (!('fail' in loaded) && stageFits(loaded.map)) { beginCity(this, loaded.city, loaded.map, {}, { breakthrough: true }); return; }
       // Map servers busy: fly to a built-in city instead (it ships with the game). Not drivable: somewhere else.
       status.setText(STRINGS.placeSkip(next.place.name));
       const visited = [...trip.visited, next.place.id];

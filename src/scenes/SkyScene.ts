@@ -81,7 +81,7 @@ export class SkyScene extends Phaser.Scene {
     this.scene.launch('hud');
     this.hud = this.scene.get('hud') as HudScene;
     this.hud.mates = []; this.hud.wait = null;
-    this.hud.mapBy = getCtx().map.houses?.length ? STRINGS.overtureCredit : STRINGS.osmCredit;
+    this.hud.mapBy = getCtx().map.overture ? STRINGS.overtureCredit : STRINGS.osmCredit;
     this.hud.setStage(null); this.hud.setView('follow'); const cam = () => camOf(loadSettings(getCtx().storage), 'sky'); this.hud.setCam(cam());
     const pickCam = (c: CamId) => { if (this.view) this.view.view = c; this.hud.setCam(c); writeSettings(getCtx().storage, withCam(loadSettings(getCtx().storage), 'sky', c)); }, next = () => pickCam(nextCam(cam()));
     this.hud.setNotice(STRINGS.skyLoading);
@@ -153,8 +153,8 @@ export class SkyScene extends Phaser.Scene {
     l.update(pos);
     // Houses from the exact cut, so none stands twice where squares meet; the ground from the wider one, so it has no seams.
     for (const { key, rect, part } of l.takeApplied()) {
-      if (part.houses) this.hud.mapBy = STRINGS.overtureCredit;
-      view.add(squaresOf({ roads: part.draw.roads, trees: part.draw.trees, houses: part.houses, pois: part.pois, areas: [...part.areas.filter(a => a.kind === 'building'), ...part.draw.areas.filter(a => a.kind !== 'building')] }, rect, `${key}:`));
+      if (part.overture) this.hud.mapBy = STRINGS.overtureCredit;
+      view.add(squaresOf({ roads: part.draw.roads, trees: part.draw.trees, pois: part.pois, areas: [...part.areas.filter(a => a.kind === 'building'), ...part.draw.areas.filter(a => a.kind !== 'building')] }, rect, `${key}:`));
     }
     view.grow(pos);
     const at = l.edgeStatus(pos, heading);

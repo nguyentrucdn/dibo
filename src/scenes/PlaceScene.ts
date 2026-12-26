@@ -131,6 +131,6 @@ export class PlaceScene extends Phaser.Scene {
     if (loadSettings(safeStorage()).quest === 'raid' && !raidFits(loaded)) return done(STRINGS.raidNoRoom);
     const storage = safeStorage();
     writeSave(storage, addRecentPlace(loadSave(storage), place));
-    beginCity(this, loaded.city, loaded.map, {}, loaded.index);
+    beginCity(this, loaded.city, loaded.map, {});
   }
 }
