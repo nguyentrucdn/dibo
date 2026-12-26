@@ -61,7 +61,7 @@ export function squaresOf(map: Pick<MapData, 'areas' | 'roads' | 'trees' | 'hous
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++)
     out.push({ key: `${prefix}${i},${j}`, rect: { x0: rect.x0 + i * w, y0: rect.y0 + j * h, x1: rect.x0 + (i + 1) * w, y1: rect.y0 + (j + 1) * h }, buildings: [], areas: [], roads: [] });
   const cell = (v: number, from: number, size: number, n: number) => Math.max(0, Math.min(n - 1, Math.floor((v - from) / size)));
-  for (const a of [...map.areas, ...housesOf(map)]) {
+  for (const a of [...map.areas, ...housesOf(map, prefix)]) {
     const b = bbox(a.ring);
     if (a.kind === 'building') { out[cell((b.y0 + b.y1) / 2, rect.y0, h, ny) * nx + cell((b.x0 + b.x1) / 2, rect.x0, w, nx)].buildings.push(a); continue; }
     for (const s of out) if (hits(b, s.rect)) s.areas.push(a);

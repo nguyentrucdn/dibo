@@ -30,6 +30,7 @@ import { buildMapTiles, mapPxPerM, worldBounds } from '../render/drawMap';
 import { ChunkTiles } from '../render/chunkTiles';
 import { ChunkLoader } from '../map/chunkLoader';
 import { cellRect } from '../map/chunks';
+import { realHouses } from '../map/overture';
 import { fetchOverpass } from '../map/places';
 import { createWorld, type World } from '../map/world';
 import type { MapData, Vec2 } from '../map/types';
@@ -424,7 +425,7 @@ export class RunScene extends Phaser.Scene {
     const world = createWorld(base);
     this.env.map = world.map;
     this.env.index = world.index;
-    const loader = new ChunkLoader(world, b => fetchOverpass(b, { maxAttempts: 1 }), () => this.time.now / 1000);
+    const loader = new ChunkLoader(world, b => fetchOverpass(b, { maxAttempts: 1 }), () => this.time.now / 1000, undefined, async (rect, ms) => (this.street ? realHouses.near(base.center, rect, ms) : []));   // (the flat map doesn't show them)
     this.endless = { world, loader, tiles: new ChunkTiles(this, world.map, mapPxPerM(base)), cells: world.loaded.size };
   }
 
@@ -434,8 +435,9 @@ export class RunScene extends Phaser.Scene {
     e.loader.update(pos);
     for (const a of e.loader.takeApplied()) {
       e.tiles.add(a.key, a.rect, a.part);
+      if (a.part.houses) this.hud.mapBy = STRINGS.overtureCredit;
       // (Houses from the exact cut, so none stands twice where squares meet; the ground from the wider one, so it has no seams.)
-      this.street?.add(squaresOf({ roads: a.part.draw.roads, trees: a.part.draw.trees, pois: a.part.pois, areas: [...a.part.areas.filter(x => x.kind === 'building'), ...a.part.draw.areas.filter(x => x.kind !== 'building')] }, a.rect, `${a.key}:`));
+      this.street?.add(squaresOf({ roads: a.part.draw.roads, trees: a.part.draw.trees, houses: a.part.houses, pois: a.part.pois, areas: [...a.part.areas.filter(x => x.kind === 'building'), ...a.part.draw.areas.filter(x => x.kind !== 'building')] }, a.rect, `${a.key}:`));
     }
     const added = e.tiles.step(pos);
     if (added.length) this.labels = [...this.labels.filter(l => l.text.active), ...added];

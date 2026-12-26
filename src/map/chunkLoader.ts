@@ -1,10 +1,13 @@
 import { cellBBox, cellKey, cellOf, cellRect, cellsNear, parseChunk, PREFETCH_M, type ChunkPart } from './chunks';
+import { fitHouses, housesOf } from './fitHouses';
 import type { Rect } from './parseOverpass';
 import { insideWorld } from './spatial';
 import type { BBox, Vec2 } from './types';
 import { addChunk, type World } from './world';
 
 export type FetchChunk = (bbox: BBox) => Promise<unknown>;
+/** Outlines of real houses in a square, those that are here within `waitMs`; 0 just sends for them. */
+export type HousesIn = (rect: Rect, waitMs: number) => Promise<Vec2[][]>;
 export type EdgeStatus = 'loading' | 'retrying' | null;
 export type AppliedChunk = { key: string; rect: Rect; part: ChunkPart };
 
@@ -12,6 +15,8 @@ export type AppliedChunk = { key: string; rect: Rect; part: ChunkPart };
 export const BACKOFF_SEC = [5, 10, 20];
 /** A request still unanswered after this long is given up on (counted as a failure), so one stuck call can't stall the map. */
 export const FETCH_TIMEOUT_SEC = 30;
+/** Once its streets are here, a square waits this long at most for its houses. */
+const HOUSES_WAIT_MS = 1500;
 /** How far ahead of you the edge counts as "in your way". */
 const AHEAD_M = 15;
 
@@ -31,7 +36,7 @@ export class ChunkLoader {
   private quietUntil = -Infinity;
   private applied: AppliedChunk[] = [];
 
-  constructor(private world: World, private fetchChunk: FetchChunk, private now: () => number, private reachM = PREFETCH_M) {}
+  constructor(private world: World, private fetchChunk: FetchChunk, private now: () => number, private reachM = PREFETCH_M, private housesIn: HousesIn = async () => []) {}
 
   update(pos: Vec2): void {
     if (this.disposed) return;
@@ -45,10 +50,15 @@ export class ChunkLoader {
     const ticket = ++this.tickets;
     this.pending = { key, at: t, ticket };
     const current = () => !this.disposed && this.pending?.ticket === ticket;
+    this.housesIn(rect, 0).catch(() => {});
     this.fetchChunk(cellBBox(world.map, rect))
-      .then(json => {
+      .then(async json => {
         if (!current()) return;
-        const part = parseChunk(json, world.map, cx, cy, world.grid);
+        const part = parseChunk(json, world.map, cx, cy, world.grid), rings = await this.housesIn(rect, HOUSES_WAIT_MS).catch(() => []);
+        if (!current()) return;
+        // (The city's own houses reach a little past its edge.)
+        const houses = rings.length ? fitHouses({ roads: part.draw.roads, areas: [...part.draw.areas, ...housesOf(world.map)] }, rings) : [];
+        if (houses.length) part.houses = houses;
         addChunk(world, key, part);
         this.fails.delete(key);
         this.streak = 0;

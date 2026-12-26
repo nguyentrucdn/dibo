@@ -31,5 +31,5 @@ export function fitHouses(map: Pick<MapData, 'roads' | 'areas'>, rings: Vec2[][]
   }
   return out;
 }
-/** Those houses as buildings, for the 3D city. */
-export const housesOf = (map: Pick<MapData, 'houses'>): Area[] => (map.houses ?? []).map((h, i) => ({ id: `ov${i}`, kind: 'building', ring: Array.from({ length: h.length / 2 }, (_, k) => ({ x: h[k * 2], y: h[k * 2 + 1] })) }));
+/** Those houses as buildings, for the 3D city; `prefix` tells one square's from another's. */
+export const housesOf = (map: Pick<MapData, 'houses'>, prefix = ''): Area[] => (map.houses ?? []).map((h, i) => ({ id: `${prefix}ov${i}`, kind: 'building', ring: Array.from({ length: h.length / 2 }, (_, k) => ({ x: h[k * 2], y: h[k * 2 + 1] })) }));

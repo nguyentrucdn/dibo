@@ -16,6 +16,7 @@ import { isOver, startRun, stepRun, type RunState } from '../game/run';
 import { loadedSpecial } from '../game/weaponData';
 import { ChunkLoader } from '../map/chunkLoader';
 import { SKY_PREFETCH_M } from '../map/chunks';
+import { realHouses } from '../map/overture';
 import { fetchOverpass } from '../map/places';
 import { streetNameAt } from '../map/spatial';
 import { createWorld } from '../map/world';
@@ -70,7 +71,7 @@ export class SkyScene extends Phaser.Scene {
     const world = createWorld(ctx.map), calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
     this.warp = new TimeWarp(!calm);
     this.env = { map: world.map, index: world.index, featured: new Set(), level: ctx.save.level };
-    this.loader = new ChunkLoader(world, b => fetchOverpass(b, { maxAttempts: 1 }), () => this.time.now / 1000, SKY_PREFETCH_M);
+    this.loader = new ChunkLoader(world, b => fetchOverpass(b, { maxAttempts: 1 }), () => this.time.now / 1000, SKY_PREFETCH_M, (rect, ms) => realHouses.near(world.map.center, rect, ms));
     this.state = startRun(this.env, ctx.fog, (Date.now() ^ (Math.random() * 1e9)) >>> 0, 'sky');
     this.state.quest.counters.high = ctx.save.skyHigh?.[ctx.city.id] ?? 0;
     music.play(trackFor('sky'));
@@ -149,7 +150,10 @@ export class SkyScene extends Phaser.Scene {
     const l = this.loader!;
     l.update(pos);
     // Houses from the exact cut, so none stands twice where squares meet; the ground from the wider one, so it has no seams.
-    for (const { key, rect, part } of l.takeApplied()) view.add(squaresOf({ roads: part.draw.roads, trees: part.draw.trees, pois: part.pois, areas: [...part.areas.filter(a => a.kind === 'building'), ...part.draw.areas.filter(a => a.kind !== 'building')] }, rect, `${key}:`));
+    for (const { key, rect, part } of l.takeApplied()) {
+      if (part.houses) this.hud.mapBy = STRINGS.overtureCredit;
+      view.add(squaresOf({ roads: part.draw.roads, trees: part.draw.trees, houses: part.houses, pois: part.pois, areas: [...part.areas.filter(a => a.kind === 'building'), ...part.draw.areas.filter(a => a.kind !== 'building')] }, rect, `${key}:`));
+    }
     view.grow(pos);
     const at = l.edgeStatus(pos, heading);
     this.hud.setNotice(at === 'loading' ? STRINGS.mapLoading : at === 'retrying' ? STRINGS.mapRetrying : null);

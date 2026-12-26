@@ -14,5 +14,6 @@ describe('real houses the first map does not know', () => {
   it('not one the map has already, one in the water, one on another, a shed or a broken outline', () => {
     expect(fitHouses(map, [box(62, 22), box(-130, 70), box(100, 100, 3, 3), [{ x: 1, y: 1 }]])).toEqual([]); expect(fitHouses(map, [box(100, 100), box(101, 101)])).toHaveLength(1); expect(fitHouses(map, [box(100, 100), box(108, 100)])).toHaveLength(2);
   });
+  it('those of a later square have names of their own', () => expect(housesOf({ houses: [[0, 0, 9, 0, 9, 9]] }, '2,1:')[0].id).toBe('2,1:ov0'));
   it('a map without them has none', () => expect(housesOf({})).toEqual([]));
 });

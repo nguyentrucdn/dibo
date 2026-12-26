@@ -11,8 +11,11 @@
     "add-houses": "tsx scripts/add-houses.ts"
   },
   "dependencies": {
+    "@mapbox/vector-tile": "^3.0.0",
+    "pbf": "^5.2.1",
     "peerjs": "^1.5.5",
     "phaser": "^3.90.0",
+    "pmtiles": "^4.5.0",
     "three": "^0.188.0"
   },
   "devDependencies": {

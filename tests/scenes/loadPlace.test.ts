@@ -1,5 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 vi.mock('../../src/map/places', async (orig) => ({ ...(await orig<typeof import('../../src/map/places')>()), fetchOverpass: vi.fn(async () => { throw new Error('offline'); }) }));
+vi.mock('../../src/map/overture', () => ({ realHouses: { near: vi.fn(async () => []) } }));
+import { fixtureJson, loadFixtureMap } from '../fixtures';
+import { realHouses } from '../../src/map/overture';
+import { fetchOverpass } from '../../src/map/places';
 import { loadPlace } from '../../src/scenes/loadPlace';
 
 describe('loadPlace', () => {
@@ -38,5 +42,20 @@ describe('downloadStatus: what the player sees while a map downloads', () => {
     const pcts: (number | undefined)[] = [];
     await loadPlace({ id: 'w-x', name: 'X', lat: 1, lon: 2 }, (_m, pct) => pcts.push(pct));
     expect(pcts[0]).toBe(0);
+  });
+});
+
+describe('loadPlace brings the real houses too', () => {
+  const place = { id: 'w-x', name: 'X', ...loadFixtureMap().center };
+  const far = [{ x: 9000, y: 9000 }, { x: 9010, y: 9000 }, { x: 9010, y: 9010 }, { x: 9000, y: 9010 }];
+  it('they are part of its map', async () => {
+    vi.mocked(fetchOverpass).mockResolvedValueOnce(fixtureJson); vi.mocked(realHouses.near).mockResolvedValue([far]);
+    const r = await loadPlace(place, () => {}); expect('map' in r && r.map.houses).toEqual([far.flatMap(p => [p.x, p.y])]);
+  });
+  it('none, or an error: the place opens without them', async () => {
+    for (const none of [async () => [], async () => { throw new Error('gone'); }]) {
+      vi.mocked(fetchOverpass).mockResolvedValueOnce(fixtureJson); vi.mocked(realHouses.near).mockImplementation(none);
+      const r = await loadPlace(place, () => {}); expect('map' in r).toBe(true); expect('map' in r && r.map.houses).toBeUndefined();
+    }
   });
 });
