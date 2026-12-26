@@ -2,15 +2,22 @@ import Phaser from 'phaser';
 import type { RunInput } from '../game/run';
 import { carKeysToDrive, joystickToDrive, keysToDrive, pedalStep } from './joystick';
 import { rotateVec, type ViewMode } from '../render/view';
-import { buttonSpots } from './buttonSpots';
+import { STRINGS } from '../strings';
+import { buttonSpots, stickSpot } from './buttonSpots';
 import { specialPress, type PressState } from './specialPress';
 
 const STICK_R = 60;
+/** Dragging this long (s) shows you've found the stick. */
+const FOUND_SEC = 0.4;
 
 /** Keyboard (arrows/WASD + Space, X = SPECIAL) and touch (left-side floating joystick + honk button). The SPECIAL button (Survival) shows on every device, since it carries the ammo count; so do dash (Z) and the skill (C), which show their recharge. */
 export class Controls {
   private keys: Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd' | 'space', Phaser.Input.Keyboard.Key> | null;
   private stick: { id: number; base: Phaser.Math.Vector2; cur: Phaser.Math.Vector2 } | null = null;
+  /** Phones: a faint stick shows where to drag, until you have. */
+  private found = 0;
+  private hintSec = 0;
+  private stickHint: Phaser.GameObjects.Text;
   private honkQueued = false;
   private g: Phaser.GameObjects.Graphics;
   private honkBtn: Phaser.GameObjects.Arc;
@@ -31,13 +38,15 @@ export class Controls {
   private movesOn = false;
   private xKey: Phaser.Input.Keyboard.Key | null;
 
-  constructor(scene: Phaser.Scene) {
+  constructor(private scene: Phaser.Scene) {
     const kb = scene.input.keyboard;
     this.keys = kb ? kb.addKeys({ up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT', w: 'W', a: 'A', s: 'S', d: 'D', space: 'SPACE' }) as never : null;
     // Event-based so a tap shorter than one frame still counts.
     kb?.on('keydown-SPACE', (e: KeyboardEvent) => { if (!e.repeat) this.honkQueued = true; });
     scene.input.addPointer(2);
     this.g = scene.add.graphics().setDepth(10);
+    this.stickHint = scene.add.text(0, 0, STRINGS.stickHint, { fontFamily: 'system-ui, sans-serif', fontSize: '15px', color: '#ffffff', fontStyle: 'bold' }).setStroke('#333333', 4).setOrigin(0.5).setDepth(11).setVisible(false);
+    if (!scene.sys.game.device.input.touch) this.found = FOUND_SEC;
     this.honkBtn = scene.add.circle(0, 0, 34, 0xffffff, 0.75).setStrokeStyle(3, 0x333333, 0.6).setDepth(10).setInteractive();
     this.honkBtn.on('pointerdown', (_p: Phaser.Input.Pointer, _x: number, _y: number, e: Phaser.Types.Input.EventData) => { this.honkQueued = true; this.btnHeld = true; e.stopPropagation(); });
     this.honkBtn.on('pointerup', () => { this.btnHeld = false; });
@@ -97,7 +106,7 @@ export class Controls {
     const { dash: dm, skill: sm } = this.moves, dash = dm.queued, ability = sm.queued;
     dm.queued = sm.queued = false;
     const acts = { honk, special: sp.special, swap: sp.swap, dash, ability };
-    this.drawStick();
+    this.drawStick(dtSec);
     if (this.stick) {
       const v = rotateVec({ x: this.stick.cur.x - this.stick.base.x, y: this.stick.cur.y - this.stick.base.y }, -camRotation);
       return { ...joystickToDrive(v, STICK_R, heading), ...acts };
@@ -149,11 +158,19 @@ export class Controls {
   /** BEEP normally; FIRE in quests that shoot. */
   setActionLabel(text: string) { if (this.honkLabel.text !== text) this.honkLabel.setText(text); }
 
-  private drawStick() {
+  private drawStick(dtSec: number) {
     this.g.clear();
+    const hint = !this.stick && this.found < FOUND_SEC; this.stickHint.setVisible(hint);
+    if (hint) {
+      // It slides up and back, the way your thumb should.
+      const s = stickSpot(this.scene.scale.width, this.scene.scale.height), up = Math.max(0, Math.sin((this.hintSec += dtSec) * 2.6)) * s.r * 0.6;
+      this.stickHint.setPosition(s.x, s.textY);
+      this.g.fillStyle(0xffffff, 0.22).fillCircle(s.x, s.y, s.r).lineStyle(2, 0x333333, 0.4).strokeCircle(s.x, s.y, s.r).fillStyle(0xffffff, 0.7).fillCircle(s.x, s.y - up, 20);
+    }
     if (!this.stick) return;
     const { base, cur } = this.stick;
     const d = Phaser.Math.Clamp(Phaser.Math.Distance.Between(base.x, base.y, cur.x, cur.y), 0, STICK_R);
+    if (d > STICK_R * 0.3) this.found += dtSec;
     const a = Math.atan2(cur.y - base.y, cur.x - base.x);
     this.g.fillStyle(0xffffff, 0.25).fillCircle(base.x, base.y, STICK_R);
     this.g.lineStyle(2, 0x333333, 0.4).strokeCircle(base.x, base.y, STICK_R);

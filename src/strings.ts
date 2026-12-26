@@ -16,6 +16,8 @@ export const STRINGS = {
   stars: (n: number) => '★'.repeat(n) + '☆'.repeat(3 - n),
   totalCoins: (n: number) => `${n} total`,
   mood: 'Package',
+  /** On phones, by the stick, until you've used it. */
+  stickHint: 'Drag to move',
   honkHint: 'Arrows / WASD point where to go · Space = beep (boops sleepy cats, but don’t scare the ducks!) · V = switch view · M = sound · B = music',
   readMore: 'Did you know?',
   close: 'Close',

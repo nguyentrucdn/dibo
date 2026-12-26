@@ -59,7 +59,7 @@ When you play as an attacker in *Defenders vs attackers*, Space uses your skill.
 
 ### Phone
 
-Drag on the left side of the screen to drive. Tap the round buttons to beep or fire, dash, use your skill, and fire missiles or bombs.
+Put your thumb anywhere on the left side of the screen and drag the way you want to go; the farther, the faster. A faint stick shows where until you've used it. Tap the round buttons to beep or fire, dash, use your skill, and fire missiles or bombs.
 
 ## Development
 
