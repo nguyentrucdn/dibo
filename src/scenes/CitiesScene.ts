@@ -15,16 +15,24 @@ export class CitiesScene extends Phaser.Scene {
   constructor() { super('cities'); }
 
   create() {
-    const save = loadSave(safeStorage()), quest = loadSettings(safeStorage()).quest;
+    const save = loadSave(safeStorage()), { quest, home } = loadSettings(safeStorage());
     const W = this.scale.width, H = this.scale.height, cx = W / 2, panelW = Math.min(460, W - 24);
     // The cities, then an Anywhere card.
-    const rows = Math.ceil((CITIES.length + 1) / 2), contentH = 90 + rows * CITY_ROW + 40;
+    const rows = Math.ceil((CITIES.length + 1) / 2), contentH = 90 + (home ? 72 : 0) + rows * CITY_ROW + 40;
     const { tap, setDragged } = tapGuard(this.input);
     let y = Math.max(16, (H - contentH) / 2);
     this.add.text(cx, y, STRINGS.questTitle[quest], { fontFamily: FONT, fontSize: '28px', color: '#ff7a1a', fontStyle: 'bold', align: 'center', wordWrap: { width: panelW } }).setOrigin(0.5, 0).setStroke('#7a3200', 5);
     this.add.text(cx, y + 42, STRINGS.chooseCity, { fontFamily: FONT, fontSize: '15px', color: '#5d4037' }).setOrigin(0.5, 0);
     y += 76;
     const colW = (panelW - 10) / 2;
+    if (home) {
+      // Your own town comes first.
+      const card = this.add.rectangle(cx, y + 31, panelW, 62, 0xff7a1a).setStrokeStyle(2, 0x7a3200).setInteractive({ useHandCursor: true }), left = cx - panelW / 2 + 14;
+      this.add.text(left, y + 9, `📍 ${STRINGS.myTown}`, { fontFamily: FONT, fontSize: '18px', color: '#fff', fontStyle: 'bold' });
+      this.add.text(left, y + 35, [STRINGS.homeSub, ...(save.explored?.[home.id] ? [STRINGS.cityExplored(save.explored[home.id], true)] : [])].join(' · '), { fontFamily: FONT, fontSize: '13px', color: '#fff' });
+      tap(card, () => this.scene.start('place', { place: home }));
+      y += 72;
+    }
     CITIES.forEach((city, i) => {
       const x = cx - panelW / 2 + (i % 2) * (colW + 10), top = y + Math.floor(i / 2) * CITY_ROW;
       const card = this.add.rectangle(x + colW / 2, top + 39, colW, 78, 0xffffff, 0.95).setStrokeStyle(2, 0xd7c4a3).setInteractive({ useHandCursor: true });

@@ -1,11 +1,13 @@
 import Phaser from 'phaser';
 import { raidFits } from '../game/raid/layout';
 import { addRecentPlace, loadSave, loadSettings, writeSave, type SavedPlace } from '../game/save';
+import { homeAt, setHome } from '../game/home';
 import { placeId, searchPlaces } from '../map/places';
 import { STRINGS } from '../strings';
 import { beginCity } from './beginCity';
 import { safeStorage } from './context';
 import { css, domBar, el } from './dom';
+import { canLocate, locate as findMe } from './locate';
 import { loadPlace } from './loadPlace';
 
 /** "Anywhere": search (Nominatim) or geolocate, download that square from Overpass, check it's playable, play. */
@@ -68,16 +70,14 @@ export class PlaceScene extends Phaser.Scene {
     };
     locate.onclick = () => {
       if (this.busy) return;
-      if (!navigator.geolocation) { status.textContent = STRINGS.locateFailed; return; }
+      if (!canLocate()) { status.textContent = STRINGS.locateFailed; return; }
       status.textContent = STRINGS.locating;
-      navigator.geolocation.getCurrentPosition(
-        pos => {
-          const { latitude: lat, longitude: lon } = pos.coords;
-          if (this.root === root) this.toQuest({ id: placeId(lat, lon), name: STRINGS.myLocation, lat, lon });
-        },
-        () => { status.textContent = STRINGS.locateFailed; },
-        { enableHighAccuracy: false, timeout: 15000 },
-      );
+      findMe().then(({ lat, lon }) => {
+        if (this.root !== root) return;
+        const storage = safeStorage(), save = loadSave(storage), home = homeAt(lat, lon, save.places);
+        writeSave(storage, setHome(storage, save, home));
+        this.toQuest(home);
+      }, () => { status.textContent = STRINGS.locateFailed; });
     };
 
     input.focus();

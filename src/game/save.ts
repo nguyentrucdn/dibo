@@ -146,7 +146,7 @@ export function addRecentPlace(s: SaveData, place: SavedPlace): SaveData {
 /** Preferences live apart from progress, so New game doesn't reset them. */
 export type QuestChoice = QuestKind | 'surprise';
 /** `name` is the player name for games with friends (1–12 characters, trimmed); unset until first asked. `sound`: false = muted (unset = on). `music`: false = no background music (unset = on). `skill`: the last one picked for a fighting game. */
-export type Settings = { view: 'map' | 'follow'; quest: QuestChoice; name?: string; sound?: boolean; music?: boolean; skill?: SkillId; /** Battles on the flat map instead of in 3D. */ flatBattles?: true; /** Enemies whose tip you've had. */ met?: string[] };
+export type Settings = { view: 'map' | 'follow'; quest: QuestChoice; name?: string; sound?: boolean; music?: boolean; skill?: SkillId; /** Battles on the flat map instead of in 3D. */ flatBattles?: true; /** Enemies whose tip you've had. */ met?: string[]; /** Your own town (to about 100 m), and whether you've been asked for it. */ home?: SavedPlace; askedHome?: true };
 export const NAME_MAX = 12;
 
 /** A usable player name (trimmed, 1–12 characters), or undefined. */
@@ -159,6 +159,12 @@ export const SETTINGS_KEY = 'dibo.settings';
 const QUEST_KINDS: QuestKind[] = ['classic', 'batch', 'combo', 'fight', 'taxi', 'pup', 'race', 'survival', 'raid', 'sky'];
 const QUEST_CHOICES: readonly string[] = [...QUEST_KINDS, 'surprise'];
 
+function cleanPlace(v: unknown): SavedPlace | undefined {
+  if (typeof v !== 'object' || v === null) return undefined;
+  const { id, name, lat, lon } = v as Record<string, unknown>;
+  return typeof id === 'string' && typeof name === 'string' && typeof lat === 'number' && typeof lon === 'number' && Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { id, name, lat, lon } : undefined;
+}
+
 /** Each field falls back on its own, so an unknown quest never costs you your view choice. */
 export function loadSettings(storage: Storage): Settings {
   let v: Record<string, unknown> = {};
@@ -166,7 +172,7 @@ export function loadSettings(storage: Storage): Settings {
     const raw: unknown = JSON.parse(storage.getItem(SETTINGS_KEY) ?? 'null');
     if (raw && typeof raw === 'object') v = raw as Record<string, unknown>;
   } catch { /* defaults */ }
-  const name = cleanName(v.name), met = Array.isArray(v.met) ? [...new Set(v.met.filter(isTipKind))] : [];
+  const name = cleanName(v.name), met = Array.isArray(v.met) ? [...new Set(v.met.filter(isTipKind))] : [], home = cleanPlace(v.home);
   return {
     view: v.view === 'follow' ? 'follow' : 'map',
     quest: typeof v.quest === 'string' && QUEST_CHOICES.includes(v.quest) ? (v.quest as QuestChoice) : 'classic',
@@ -176,6 +182,8 @@ export function loadSettings(storage: Storage): Settings {
     ...(v.flatBattles === true ? { flatBattles: true as const } : {}),
     ...(isSkill(v.skill) ? { skill: v.skill } : {}),
     ...(met.length ? { met } : {}),
+    ...(home ? { home } : {}),
+    ...(v.askedHome === true ? { askedHome: true as const } : {}),
   };
 }
 

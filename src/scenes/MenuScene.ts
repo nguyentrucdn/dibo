@@ -1,10 +1,12 @@
 import { music } from '../audio/music';
 import Phaser from 'phaser';
-import { continueCity, defaultSave, loadSave, loadSettings, writeSave, writeSettings, type SaveData } from '../game/save';
+import { continueCity, defaultSave, loadSave, loadSettings, writeSave, writeSettings, type SaveData, type SavedPlace } from '../game/save';
 import { sfx } from '../audio/sfx';
+import { asksHome, homeAt, moveHome, setHome, stillHome } from '../game/home';
 import { WORLD_PLACES } from '../map/worldPlaces';
 import { menuTiles, type TileId } from './menuModel';
 import { CITIES } from '../map/cities';
+import { canLocate, locate, mayLocate } from './locate';
 import { tapGuard } from './tapGuard';
 import { STRINGS } from '../strings';
 import { safeStorage } from './context';
@@ -34,13 +36,15 @@ export class MenuScene extends Phaser.Scene {
     const panelW = Math.min(460, W - 24);
     const text = (x: number, y: number, t: string, size: number, color = '#222', bold = true) =>
       this.add.text(x, y, t, { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: bold ? 'bold' : 'normal', align: 'center', wordWrap: { width: panelW - 24 } });
+    const { home } = loadSettings(storage);
     const play = (cityId: string) => {
-      const place = save.places?.find(p => p.id === cityId);
+      const place = save.places?.find(p => p.id === cityId) ?? (home?.id === cityId ? home : undefined);
       if (place) this.scene.start('place', { place });
       else this.scene.start('boot', { cityId });
     };
 
-    const resumeId = continueCity(save, CITIES.map(c => c.id));
+    // Where you left off; before your first run, your own town.
+    const goOn = continueCity(save, CITIES.map(c => c.id)), resumeId = goOn ?? home?.id ?? null;
     const tiles = menuTiles(save, cityNameOf(save), loadSettings(storage).flatBattles);
     const rows = Math.ceil(tiles.length / 2), tileH = H < 640 ? 76 : 92, gap = 10;
     const contentH = 150 + (resumeId ? 70 : 0) + rows * (tileH + gap) + 50;
@@ -73,9 +77,9 @@ export class MenuScene extends Phaser.Scene {
     y += 44;
 
     if (resumeId) {
-      const name = cityNameOf(save)(resumeId);
+      const label = resumeId !== home?.id ? STRINGS.continueIn(cityNameOf(save)(resumeId)) : goOn ? STRINGS.continueHome : STRINGS.playHome;
       const btn = this.add.rectangle(cx, y + 24, panelW, 52, ORANGE).setStrokeStyle(2, DARK).setInteractive({ useHandCursor: true });
-      text(cx, y + 24, `▶  ${STRINGS.continueIn(name)}`, 20, '#fff').setOrigin(0.5);
+      text(cx, y + 24, `▶  ${label}`, 20, '#fff').setOrigin(0.5);
       tap(btn, () => play(resumeId));
       y += 70;
     }
@@ -125,9 +129,49 @@ export class MenuScene extends Phaser.Scene {
       });
     }
     this.input.keyboard?.once('keydown-ENTER', () => (resumeId ? play(resumeId) : this.scene.start('quest', { group: 'deliveries' })));
+    if (asksHome(loadSettings(storage), canLocate())) this.askHome();
+    else if (home && !MenuScene.looked) void this.moved(home);
     const relayout = () => this.scene.restart();
     this.scale.once('resize', relayout);
     this.events.once('shutdown', () => this.scale.off('resize', relayout));
+  }
+
+  /** Looked for you again since the game was opened. */
+  private static looked = false;
+  /** You've travelled: your own town is the one you're in now. (Never asks: only if the browser may tell.) */
+  private async moved(home: SavedPlace) {
+    MenuScene.looked = true;
+    if (!await mayLocate()) return;
+    const at = await locate().catch(() => null); if (!at || stillHome(home, at.lat, at.lon)) return;
+    const storage = safeStorage(), save = loadSave(storage), to = homeAt(at.lat, at.lon, save.places);
+    writeSave(storage, moveHome(storage, save, to));
+    if (this.scene.isActive()) this.scene.restart();
+  }
+
+  /** Once: would you like to start in your own town? The browser asks only after a yes here. */
+  private askHome() {
+    const W = this.scale.width, H = this.scale.height, cx = W / 2, w = Math.min(380, W - 32), storage = safeStorage();
+    const font = (size: number, color: string, bold = false) => ({ fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: bold ? 'bold' : 'normal', align: 'center', wordWrap: { width: w - 40 } });
+    const layer = this.add.container(0, 0).setDepth(10).setScrollFactor(0), shade = this.add.rectangle(0, 0, W, H, 0x000000, 0.45).setOrigin(0).setInteractive();
+    const title = this.add.text(cx, 0, STRINGS.homeAsk, font(20, '#222', true)).setOrigin(0.5, 0), why = this.add.text(cx, 0, STRINGS.homeWhy, font(15, '#444')).setOrigin(0.5, 0);
+    const h = 20 + title.height + 10 + why.height + 18 + 46 + 14 + 24 + 16, top = (H - h) / 2; title.setY(top + 20); why.setY(title.y + title.height + 10);
+    const yesY = why.y + why.height + 18 + 23, box = this.add.graphics().fillStyle(0xffffff, 1).fillRoundedRect(cx - w / 2, top, w, h, 14);
+    const yes = this.add.rectangle(cx, yesY, w - 40, 46, ORANGE).setInteractive({ useHandCursor: true }), yesT = this.add.text(cx, yesY, STRINGS.useMyLocation, font(17, '#fff', true)).setOrigin(0.5);
+    const no = this.add.text(cx, yesY + 23 + 14 + 12, STRINGS.notNow, { ...font(15, '#555'), padding: { x: 30, y: 6 } }).setOrigin(0.5).setInteractive({ useHandCursor: true });
+    layer.add([shade, box, title, why, yes, yesT, no]);
+    const asked = () => writeSettings(storage, { ...loadSettings(storage), askedHome: true }), { tap } = tapGuard(this.input);
+    tap(no, () => { asked(); layer.destroy(); });
+    let busy = false;
+    tap(yes, () => {
+      if (busy) return; busy = true; yesT.setText(STRINGS.locating); yes.setAlpha(0.6);
+      locate().then(({ lat, lon }) => {
+        const save = loadSave(storage); writeSave(storage, setHome(storage, save, homeAt(lat, lon, save.places)));
+        if (this.scene.isActive()) this.scene.restart();
+      }, () => {
+        asked(); if (!layer.active) return;
+        why.setText(`${STRINGS.locateFailed}\n${STRINGS.homeLater}`); yes.setVisible(false).disableInteractive(); yesT.setVisible(false); no.setText(STRINGS.ok).setY(yesY);
+      });
+    });
   }
 
   private confirmNewGame(onErase: () => void) {

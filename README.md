@@ -28,7 +28,7 @@ A casual browser game: deliver food, race and fight cartoon monsters on the real
 - *Defend together* and *Defenders vs attackers*: 2–8 players
 - *Destroy the HQ*: 2–4 players, all on the same team
 
-You can play in one of the built-in cities, or choose **Anywhere** to search for any town or use your location.
+You can play in one of the built-in cities, or choose **Anywhere** to search for any town or use your location. The first time, the game offers to use your location: your own town is then the first map to choose. It's kept on your device, only to about 100 m.
 
 ## Controls
 
