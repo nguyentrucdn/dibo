@@ -102,7 +102,7 @@ describe('fight quest (Monster mayhem)', () => {
     const home = q.fight!.castle.pos, m = q.fight!.monsters[0];
     const away = hanoi.roads.map(r => r.pts[0]).find(p => d(p, home) > 600 && d(p, m.pos) > 300)!;
     const before = d(m.pos, home);
-    for (let t = 0; t < 10; t += 1 / 30) ftick(q, 1 / 30, henv, { pos: away, heading: 0, fire: false });
+    for (let t = 0; t < 20; t += 1 / 30) ftick(q, 1 / 30, henv, { pos: away, heading: 0, fire: false });
     expect(d(m.pos, home)).toBeLessThan(before - 10);
     // Stand right next to one: it turns on you.
     const q2 = quiet(); q2.fight!.castle = { pos: { x: 400, y: 0 }, r: 10, gates: [] };

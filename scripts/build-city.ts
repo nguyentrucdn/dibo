@@ -4,12 +4,13 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { getCity } from '../src/map/cities';
 import { enrich } from '../src/map/enrich';
+import { fitStreets } from '../src/map/fitStreets';
 import { parseOverpass } from '../src/map/parseOverpass';
 import { fetchOverpass } from '../src/map/places';
 
 const city = getCity(process.argv[2] ?? '');
 const json0 = await fetchOverpass(city.bbox, { log: console.log, headers: { 'User-Agent': 'dibo-city-builder' } });
-const fresh = parseOverpass(json0, city.bbox), map = process.argv[3] === 'looks' ? enrich(JSON.parse(readFileSync(`public/${city.dataUrl}`, 'utf8')), fresh) : fresh;
+const fresh = parseOverpass(json0, city.bbox), map = process.argv[3] === 'looks' ? enrich(JSON.parse(readFileSync(`public/${city.dataUrl}`, 'utf8')), fresh) : fitStreets(fresh);
 const round = (v: number) => Math.round(v * 10) / 10;
 const json = JSON.stringify(map, (k, v) => (typeof v === 'number' && k !== 'lat' && k !== 'lon' ? round(v) : v));
 writeFileSync(`public/${city.dataUrl}`, json);

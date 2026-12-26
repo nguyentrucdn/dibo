@@ -1,3 +1,4 @@
+import { fitStreets } from './fitStreets';
 import { MAP_MARGIN_M } from './spatial';
 import { parseOverpass, type Rect } from './parseOverpass';
 import { makeProjection } from './project';
@@ -75,9 +76,9 @@ export function cellBBox(map: MapData, rect: Rect, padM = QUERY_PAD_M): BBox {
 export function parseChunk(json: unknown, map: MapData, cx: number, cy: number, g: ChunkGrid): ChunkPart {
   const rect = cellRect(g, cx, cy);
   const bbox = cellBBox(map, rect), idSuffix = '@' + cellKey(cx, cy);
-  const m = parseOverpass(json, bbox, { center: map.center, clip: rect, idSuffix });
+  const m = fitStreets(parseOverpass(json, bbox, { center: map.center, clip: rect, idSuffix }));
   const pad = { x0: rect.x0 - DRAW_PAD_M, y0: rect.y0 - DRAW_PAD_M, x1: rect.x1 + DRAW_PAD_M, y1: rect.y1 + DRAW_PAD_M };
-  const d = parseOverpass(json, bbox, { center: map.center, clip: pad, idSuffix });
+  const d = fitStreets(parseOverpass(json, bbox, { center: map.center, clip: pad, idSuffix }));
   return { roads: m.roads, areas: m.areas, pois: m.pois, draw: { roads: d.roads, areas: d.areas, ...(d.trees ? { trees: d.trees } : {}) } };
 }
 

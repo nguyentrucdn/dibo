@@ -2,6 +2,7 @@ import type { SavedPlace } from '../game/save';
 import type { CityDef } from '../map/cities';
 import { chunkGrid, cellRect } from '../map/chunks';
 import { fitHouses } from '../map/fitHouses';
+import { fitStreets } from '../map/fitStreets';
 import { realHouses } from '../map/overture';
 import { parseOverpass } from '../map/parseOverpass';
 import { bboxAround, checkPlayable, fetchOverpass, type DownloadProgress } from '../map/places';
@@ -77,7 +78,7 @@ export async function loadPlace(place: SavedPlace, log: (m: string, pct?: number
     log(`${STRINGS.downloadingAround(place.name)} 100%\n${STRINGS.buildingMap}`, 100);
     // Let the screen show it before the (blocking) build.
     await new Promise(r => setTimeout(r, 30));
-    const map = parseOverpass(json, city.bbox);
+    const map = fitStreets(parseOverpass(json, city.bbox));
     const index = createSpatialIndex(map);
     const check = checkPlayable(map, index);
     if (!check.ok) return { fail: check.reason === 'roads' ? STRINGS.tooFewRoads : STRINGS.tooFewPlaces, reason: 'unplayable' };

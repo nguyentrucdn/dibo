@@ -54,7 +54,7 @@ describe('when they come', () => {
     }
   });
   it('the machines come in this order for these seeds (until the first giant slows everything down)', () => {
-    expect([1, 2, 3].map(x => survivalSpawns(x, 149))).toEqual(['8dd79325', '1a3ddb4b', 'a8390d84']);
+    expect([1, 2, 3].map(x => survivalSpawns(x, 149))).toEqual(['1e5bef2d', 'cc1858ce', '549e9bf1']);
   }, 60_000);
   it('they come for you along the streets', () => {
     const s = surv(), m = s.mon('zombie', { x: 100, y: 0 }); s.run(5); expect(d(m.pos, O)).toBeLessThan(90);

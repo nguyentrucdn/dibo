@@ -40,7 +40,7 @@ describe('golden monsters', () => {
     }
     for (const n of [bt, castle, sv]) { expect(n).toBeGreaterThan(5); expect(n).toBeLessThan(80); }
     for (const mode of ['coop', 'versus'] as const) for (let s = 1; s <= 30; s++) expect(startBattle(env, s, mode, [{ id: 'a', name: '', role: 'defender' }]).battle.monsters.some(m => m.golden)).toBe(false);
-    expect(playMatch('coop', 1, 120, 0).end).toBe('a1ee0c5a');
+    expect(playMatch('coop', 1, 120, 0).end).toBe('dcd05305');
   });
   it('always drop an item when you pop them, even an easy one or one you drive over', () => {
     for (let i = 0; i < 10; i++) {
